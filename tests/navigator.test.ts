@@ -70,6 +70,18 @@ describe('navigator', () => {
     expect(log2.length).toBeLessThanOrEqual(1);
     for (const e of log2) expect(e[1]).not.toBe(e[2]);
   });
+  it('القفز بنص انتقال شغّال ما بيكرر إعلان الانتقال', () => {
+    const n = new DepthNavigator();
+    const log: string[] = [];
+    n.events.transition = (a, b) => log.push(`t${a}${b}`);
+    n.enter(0);
+    run(n, 0.3);
+    n.goTo(1);
+    expect(log).toEqual(['t01']);
+    run(n, 4);
+    n.goTo(0);
+    expect(log).toEqual(['t01', 't10']);
+  });
   it('الأحداث: بدء الانتقال والاستقرار', () => {
     const n = new DepthNavigator();
     const log: string[] = [];

@@ -94,8 +94,10 @@ export class DepthNavigator {
     if (target === Math.round(this.D) && !this.anim) return false;
     const dist = Math.abs(target - this.D);
     const dur = seconds ?? (target < this.D ? this.zoomOut : this.zoomIn) * (0.55 + 0.45 * Math.min(dist, 3) / 1.5);
+    // لو في انتقال شغّال فوجهته أصلاً معلَنة: ما نكرر الصوت
+    const announceFrom = this.anim ? Math.round(this.anim.to) : undefined;
     this.anim = null;
-    this.startAnim(target, dur);
+    this.startAnim(target, dur, announceFrom);
     return true;
   }
 

@@ -94,7 +94,12 @@ export class App {
       });
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) this.audio?.disable();
-        else if (this.settings.bool('sound.on')) void this.audio?.enable().catch(() => this.audioFailed());
+        else if (this.settings.bool('sound.on')) {
+          void this.audio?.enable().then(
+            () => (this.settings.bool('sound.on') ? undefined : this.audio?.disable()),
+            () => this.audioFailed(),
+          );
+        }
       });
     }
     this.applyInsets(true);
@@ -165,6 +170,7 @@ export class App {
           this.audio.setConfig(this.audioCfg());
           void this.audio.enable().then(
             () => {
+              if (!this.settings.bool('sound.on')) return this.audio?.disable();
               this.audio?.setDepth(this.engine.nav.D);
               this.audio?.welcome();
             },
