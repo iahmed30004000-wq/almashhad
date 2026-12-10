@@ -1,0 +1,9 @@
+node_modules
+dist
+.git
+.github
+capture-out
+media
+docs
+tests
+*.md

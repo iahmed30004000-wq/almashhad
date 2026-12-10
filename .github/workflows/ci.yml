@@ -1,0 +1,78 @@
+# الفحص وبس: بيشتغل على كل طلب دمج لـ main، وما إله صلاحية دمج ولا نشر (التوكن قراءة فقط وما بنمرّر أي سر).
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: typecheck · lint · test · secrets · build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run scan:secrets
+      - run: npm run build
+      - name: The built site runs without a server (classic script, relative paths)
+        run: |
+          test -f dist/index.html
+          ! grep -E 'type="module"' dist/index.html
+          ! grep -E '(src|href)="/' dist/index.html
+
+  browser:
+    name: browser smoke (real Chromium, no console errors)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run smoke
+
+  image:
+    name: image builds, starts, answers /api/health
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build --build-arg APP_VERSION=${GITHUB_SHA::7} -t almashhad:test .
+      - name: Start the image and wait for /api/health
+        run: |
+          docker run -d --name app -p 3000:3000 almashhad:test
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/health || true)
+            [ "$code" = "200" ] && curl -s http://localhost:3000/api/health && echo && break
+            sleep 1
+            [ "$i" = "30" ] && docker logs app && exit 1
+          done
+          curl -sf http://localhost:3000/ | grep -q '<canvas'
+          docker inspect --format '{{.Config.User}}' almashhad:test | grep -qx node

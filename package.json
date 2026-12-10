@@ -1,0 +1,38 @@
+{
+  "name": "almashhad",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "المشهد — دماغ محتوى الفيديو: الكون العصبي (المرحلة 1: الشكل فقط)",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "vite build",
+    "preview": "vite preview --port 3000",
+    "start": "node server/server.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . --max-warnings 0",
+    "test": "vitest run",
+    "scan:secrets": "node scripts/scan-secrets.mjs",
+    "smoke": "node scripts/smoke.mjs",
+    "capture": "node scripts/capture/run.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.187.0",
+    "eslint": "^10.16.0",
+    "playwright": "^1.63.0",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "@fontsource-variable/changa": "^5.3.1",
+    "@fontsource/ibm-plex-sans-arabic": "^5.3.1",
+    "three": "^0.187.0"
+  }
+}

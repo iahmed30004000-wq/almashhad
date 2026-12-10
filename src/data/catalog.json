@@ -1,0 +1,272 @@
+{
+  "_note": "بيانات تجريبية مخترعة (المرحلة 1). منتج جديد = سطر جديد بهالقائمة وبيطلع عنقود بحاله. مكتبة جديدة = سطر جديد بالمكتبات. ما في ولا شي ثابت بالكود.",
+  "general": {
+    "id": "general",
+    "name": "عام",
+    "color": "#cdb8ff"
+  },
+  "products": [
+    {
+      "id": "earbuds",
+      "name": "سماعة لاسلكية",
+      "color": "#46d9ff",
+      "weight": 1.15
+    },
+    {
+      "id": "vacuum",
+      "name": "مكنسة يدوية",
+      "color": "#4df0b4",
+      "weight": 0.9
+    },
+    {
+      "id": "backpack",
+      "name": "حقيبة ظهر",
+      "color": "#ff8a4c",
+      "weight": 0.7
+    },
+    {
+      "id": "camera",
+      "name": "كاميرا مراقبة",
+      "color": "#6d8bff",
+      "weight": 1.0
+    },
+    {
+      "id": "perfume",
+      "name": "عطر رجالي",
+      "color": "#ff5fa8",
+      "weight": 0.8
+    },
+    {
+      "id": "watch",
+      "name": "ساعة ذكية",
+      "color": "#b06bff",
+      "weight": 1.05
+    },
+    {
+      "id": "airfryer",
+      "name": "قلاية هوائية",
+      "color": "#ffc861",
+      "weight": 0.95
+    },
+    {
+      "id": "nightlamp",
+      "name": "مصباح ليلي",
+      "color": "#9be85a",
+      "weight": 0.6
+    }
+  ],
+  "libraries": [
+    {
+      "id": "combos",
+      "name": "التركيبات الرابحة",
+      "color": "#ffc861",
+      "prefix": "تركيبة",
+      "scope": "product",
+      "counts": [
+        18,
+        46
+      ],
+      "states": {
+        "win": 0.24,
+        "test": 0.3,
+        "planned": 0.28,
+        "tired": 0.18
+      },
+      "sources": [
+        "تجميع تلقائي",
+        "اقتراح وكيل"
+      ]
+    },
+    {
+      "id": "transcripts",
+      "name": "التفريغات",
+      "color": "#7fc8ff",
+      "prefix": "تفريغ",
+      "scope": "product",
+      "counts": [
+        26,
+        70
+      ],
+      "states": {
+        "ok": 0.62,
+        "new": 0.2,
+        "tired": 0.18
+      },
+      "sources": [
+        "فيديو مرجع",
+        "فيديو إعلان"
+      ]
+    },
+    {
+      "id": "clips",
+      "name": "اللقطات",
+      "color": "#6d8bff",
+      "prefix": "مقطع",
+      "scope": "product",
+      "counts": [
+        40,
+        110
+      ],
+      "states": {
+        "ok": 0.5,
+        "win": 0.07,
+        "test": 0.15,
+        "new": 0.15,
+        "tired": 0.13
+      },
+      "sources": [
+        "مقتطع من رابط",
+        "مولّد بالذكاء الاصطناعي",
+        "تصوير مباشر"
+      ]
+    },
+    {
+      "id": "dakheela",
+      "name": "اللقطات الدخيلة",
+      "color": "#b06bff",
+      "prefix": "لقطة",
+      "scope": "both",
+      "counts": [
+        30,
+        80
+      ],
+      "generalCounts": [
+        90,
+        150
+      ],
+      "states": {
+        "ok": 0.55,
+        "new": 0.15,
+        "test": 0.1,
+        "tired": 0.2
+      },
+      "sources": [
+        "من الإنترنت",
+        "مولّدة"
+      ]
+    },
+    {
+      "id": "links",
+      "name": "الروابط",
+      "color": "#46d9ff",
+      "prefix": "رابط",
+      "scope": "both",
+      "counts": [
+        34,
+        90
+      ],
+      "generalCounts": [
+        70,
+        110
+      ],
+      "states": {
+        "new": 0.2,
+        "ok": 0.5,
+        "test": 0.08,
+        "refused": 0.12,
+        "tired": 0.1
+      },
+      "sources": [
+        "حساب خارجي",
+        "بحث يومي",
+        "إضافة يدوية"
+      ]
+    },
+    {
+      "id": "hooks",
+      "name": "الهوكات",
+      "color": "#ff5fa8",
+      "prefix": "هوك",
+      "scope": "both",
+      "counts": [
+        30,
+        84
+      ],
+      "generalCounts": [
+        110,
+        160
+      ],
+      "states": {
+        "win": 0.1,
+        "test": 0.22,
+        "new": 0.2,
+        "ok": 0.3,
+        "tired": 0.18
+      },
+      "sources": [
+        "رائج للمنتج",
+        "ذكاء اصطناعي",
+        "أول ثواني مرجع"
+      ],
+      "generalSources": [
+        "رائج عام",
+        "ذكاء اصطناعي"
+      ]
+    },
+    {
+      "id": "productVideos",
+      "name": "فيديوهات المنتج",
+      "color": "#4df0b4",
+      "prefix": "فيديو",
+      "scope": "product",
+      "counts": [
+        16,
+        42
+      ],
+      "states": {
+        "ok": 0.45,
+        "win": 0.1,
+        "test": 0.2,
+        "planned": 0.1,
+        "tired": 0.15
+      },
+      "sources": [
+        "المورّد",
+        "تصوير داخلي"
+      ]
+    },
+    {
+      "id": "endings",
+      "name": "النهايات والدعوة للشراء",
+      "color": "#ff8a4c",
+      "prefix": "نهاية",
+      "scope": "product",
+      "counts": [
+        14,
+        36
+      ],
+      "states": {
+        "win": 0.14,
+        "test": 0.24,
+        "ok": 0.34,
+        "tired": 0.28
+      },
+      "sources": [
+        "كتابة وكيل",
+        "من مرجع"
+      ]
+    },
+    {
+      "id": "points",
+      "name": "نقاط البيع",
+      "color": "#9be85a",
+      "prefix": "نقطة",
+      "scope": "product",
+      "counts": [
+        18,
+        48
+      ],
+      "states": {
+        "ok": 0.5,
+        "win": 0.12,
+        "test": 0.2,
+        "new": 0.1,
+        "tired": 0.08
+      },
+      "sources": [
+        "تحليل المنتج",
+        "تعليقات الزبائن"
+      ]
+    }
+  ]
+}
