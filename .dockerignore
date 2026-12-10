@@ -1,0 +1,13 @@
+node_modules
+dist
+.git
+.github
+capture-out
+media
+docs
+tests
+*.md
+
+**/.env
+**/.env.*
+!.env.example

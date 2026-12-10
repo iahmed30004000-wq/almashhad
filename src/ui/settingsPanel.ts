@@ -1,0 +1,151 @@
+// درج الإعدادات: بيتبنى من المخطط (schema.ts)، فأي قيمة جديدة بتظهر لحالها.
+import { DEFS, GROUPS, type Def, type GroupId } from '../settings/schema';
+import { CATALOG } from '../settings/catalog';
+import type { SettingsStore } from '../settings/store';
+import { T } from '../i18n/ar';
+import { clear, el } from './dom';
+
+export interface SettingsHooks {
+  store: SettingsStore;
+  sound: (kind: string, on: boolean, extra?: number) => void;
+}
+
+export class SettingsPanel {
+  readonly root: HTMLElement;
+  private body: HTMLElement;
+  private store: SettingsStore;
+  private h: SettingsHooks;
+  private openGroup: GroupId | null = 'libs';
+  onClose: () => void = () => {};
+
+  constructor(h: SettingsHooks) {
+    this.h = h;
+    this.store = h.store;
+    const close = el('button', { class: 'x', type: 'button', 'aria-label': T.close, text: '✕' });
+    close.addEventListener('click', () => this.onClose());
+    this.body = el('div', { class: 'p-body s-body' });
+    this.root = el('aside', { class: 'drawer', 'aria-label': T.allSettings, 'aria-hidden': 'true', inert: true }, el('header', { class: 'p-head' }, el('div', { class: 'p-ht' }, el('div', { class: 'p-kind', text: T.settings }), el('div', { class: 'p-title', text: T.allSettings })), close), this.body);
+    this.draw();
+    this.store.subscribe((key) => {
+      if (this.root.classList.contains('open') && !this.root.contains(document.activeElement)) this.sync(key);
+    });
+  }
+
+  show(): void {
+    this.root.classList.add('open');
+    this.root.removeAttribute('inert');
+    this.root.setAttribute('aria-hidden', 'false');
+    this.sync();
+  }
+  hide(): void {
+    this.root.classList.remove('open');
+    this.root.setAttribute('inert', '');
+    this.root.setAttribute('aria-hidden', 'true');
+  }
+  get open(): boolean {
+    return this.root.classList.contains('open');
+  }
+
+  private sync(_key?: string): void {
+    // أبسط وأضمن: رسم من جديد لما تتغير القيم من برّا (مفاتيح الشريط)
+    const st = this.body.scrollTop;
+    this.draw();
+    this.body.scrollTop = st;
+  }
+
+  private draw(): void {
+    clear(this.body);
+    const order: GroupId[] = ['libs', ...GROUPS.map((g) => g.id).filter((g) => g !== 'libs')];
+    for (const gid of order) {
+      const g = GROUPS.find((x) => x.id === gid);
+      if (!g) continue;
+      const defs = DEFS.filter((d) => d.group === gid);
+      if (!defs.length) continue;
+      const open = this.openGroup === gid;
+      const head = el('button', { class: 'g-head', type: 'button', 'aria-expanded': String(open) }, el('span', { text: g.label }), el('i', { 'aria-hidden': 'true' }));
+      head.addEventListener('click', () => {
+        this.openGroup = open ? null : gid;
+        this.sync();
+      });
+      const sec = el('section', { class: `g${open ? ' open' : ''}` }, head);
+      if (open) {
+        const content = el('div', { class: 'g-body' });
+        if (gid === 'libs') content.append(this.libChips());
+        else for (const d of defs) content.append(this.control(d));
+        const reset = el('button', { class: 'ghost', type: 'button', text: T.resetGroup });
+        reset.addEventListener('click', () => {
+          this.store.reset(defs.map((d) => d.key));
+          this.sync();
+        });
+        content.append(reset);
+        sec.append(content);
+      }
+      this.body.append(sec);
+    }
+  }
+
+  // أنواع المكتبات: نجمة بتشتعل وتنطفي، كل وحدة بنغمتها
+  private libChips(): HTMLElement {
+    const wrap = el('div', { class: 'libchips' });
+    CATALOG.libraries.forEach((l, i) => {
+      const key = `lib.${l.id}.visible`;
+      const on = this.store.bool(key);
+      const color = this.store.str(`color.lib.${l.id}`);
+      const b = el('button', { class: `lc${on ? ' on' : ''}`, type: 'button', role: 'switch', 'aria-checked': String(on), style: `--c:${color}` }, el('i', { class: 'lc-star', 'aria-hidden': 'true' }), el('span', { text: l.name }));
+      b.addEventListener('click', () => {
+        const next = !this.store.bool(key);
+        this.store.set(key, next);
+        this.h.sound('lib', next, i);
+        b.classList.toggle('on', next);
+        b.setAttribute('aria-checked', String(next));
+        b.classList.remove('pop');
+        void b.offsetWidth;
+        b.classList.add('pop');
+      });
+      wrap.append(b);
+    });
+    return wrap;
+  }
+
+  private control(d: Def): HTMLElement {
+    const id = `s-${d.key.replace(/[^a-z0-9]/gi, '-')}`;
+    const lab = el('label', { for: id, text: d.label });
+    const row = el('div', { class: `ctl ${d.kind}` });
+    const hint = d.hint ? el('small', { class: 'c-hint', text: d.hint }) : null;
+    if (d.kind === 'bool') {
+      const b = el('button', { id, class: 'tg', type: 'button', role: 'switch', 'aria-checked': String(this.store.bool(d.key)), 'aria-label': d.label }, el('i'));
+      b.addEventListener('click', () => {
+        const v = !this.store.bool(d.key);
+        this.store.set(d.key, v);
+        b.setAttribute('aria-checked', String(v));
+        this.h.sound(d.key === 'sound.on' ? 'sound' : 'generic', v);
+      });
+      row.append(lab, b);
+    } else if (d.kind === 'range') {
+      const out = el('output', { for: id, text: this.fmt(d, this.store.num(d.key)) });
+      const inp = el('input', { id, type: 'range', min: d.min, max: d.max, step: d.step, value: this.store.num(d.key) });
+      inp.addEventListener('input', () => {
+        const v = Number(inp.value);
+        this.store.set(d.key, v);
+        out.textContent = this.fmt(d, v);
+      });
+      row.append(lab, out, inp);
+    } else if (d.kind === 'color') {
+      const inp = el('input', { id, type: 'color', value: this.store.str(d.key) });
+      inp.addEventListener('input', () => this.store.set(d.key, inp.value));
+      row.append(lab, inp);
+    } else {
+      const sel = el('select', { id });
+      for (const o of d.options) sel.append(el('option', { value: o.value, text: o.label, selected: this.store.str(d.key) === o.value }));
+      sel.addEventListener('change', () => this.store.set(d.key, sel.value));
+      row.append(lab, sel);
+    }
+    if (hint) row.append(hint);
+    return row;
+  }
+
+  private fmt(d: Def & { kind: 'range' }, v: number): string {
+    const dec = d.step < 0.01 ? 3 : d.step < 0.1 ? 2 : d.step < 1 ? 2 : 0;
+    return `${Number(v.toFixed(dec))}${d.unit ? ` ${d.unit}` : ''}`;
+  }
+}

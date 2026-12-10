@@ -1,0 +1,13 @@
+node_modules/
+dist/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+coverage/
+# تسجيلات وصور ثقيلة تُولَّد بالأمر npm run capture — الملفات المعتمدة بتنحط بمجلد media/ عن قصد
+capture-out/
+test-results/
+
+.claude/settings.local.json
