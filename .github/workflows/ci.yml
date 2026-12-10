@@ -36,8 +36,8 @@ jobs:
       - name: The built site runs without a server (classic script, relative paths)
         run: |
           test -f dist/index.html
-          ! grep -E 'type="module"' dist/index.html
-          ! grep -E '(src|href)="/' dist/index.html
+          if grep -qE 'type="module"' dist/index.html; then echo 'module script found'; exit 1; fi
+          if grep -qE '(src|href)="/' dist/index.html; then echo 'absolute path found'; exit 1; fi
 
   browser:
     name: browser smoke (real Chromium, no console errors)

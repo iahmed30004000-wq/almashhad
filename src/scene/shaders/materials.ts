@@ -326,6 +326,7 @@ void main(){
       float sd = 1./float(N)*2.*h;
       acc += T*em*sd*2.35;
       T *= exp(-dens*sd*3.6);
+      if (T < 0.02) break;
     }
   }
   // توهّج خارجي ناعم للغشاء

@@ -12,7 +12,7 @@ const startedAt = Date.now();
 
 let version = 'dev';
 try {
-  version = JSON.parse(await readFile(join(here, '..', 'package.json'), 'utf8')).version ?? 'dev';
+  version = process.env.APP_VERSION && process.env.APP_VERSION !== 'dev' ? process.env.APP_VERSION : (JSON.parse(await readFile(join(here, '..', 'package.json'), 'utf8')).version ?? 'dev');
 } catch {
   /* بدون package.json بالصورة؟ نكمل */
 }
@@ -33,7 +33,7 @@ const TYPES = {
   '.map': 'application/json',
 };
 
-const CSP = ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self'", "connect-src 'self'", "media-src 'self' blob:", "worker-src 'self' blob:", "object-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"].join('; ');
+const CSP = ["default-src 'self'", "script-src 'self'", "style-src 'self' 'unsafe-inline'", "img-src 'self' data: blob:", "font-src 'self'", "connect-src 'self'", "media-src 'self'", "worker-src 'self'", "object-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"].join('; ');
 
 const SECURITY = {
   'content-security-policy': CSP,
@@ -59,7 +59,12 @@ export function createApp() {
         const body = JSON.stringify({ status: 'ok', name: 'almashhad', version, uptime: Math.round((Date.now() - startedAt) / 1000) });
         return send(res, 200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, req.method === 'HEAD' ? undefined : body);
       }
-      let rel = decodeURIComponent(url.pathname);
+      let rel;
+      try {
+        rel = decodeURIComponent(url.pathname);
+      } catch {
+        return send(res, 400, { 'content-type': 'text/plain; charset=utf-8' }, 'Bad Request');
+      }
       if (rel.endsWith('/')) rel += 'index.html';
       const file = normalize(join(root, rel));
       if (file !== root && !file.startsWith(root + sep)) return send(res, 403, {}, 'Forbidden');
@@ -78,7 +83,9 @@ export function createApp() {
         'cache-control': hashed ? 'public, max-age=31536000, immutable' : 'no-cache',
       });
       if (req.method === 'HEAD') return res.end();
-      createReadStream(file).pipe(res);
+      const stream = createReadStream(file);
+      stream.on('error', () => res.destroy());
+      stream.pipe(res);
     } catch (err) {
       console.error('server error', err);
       send(res, 500, { 'content-type': 'text/plain; charset=utf-8' }, 'Server Error');

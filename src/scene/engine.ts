@@ -116,6 +116,9 @@ export class Engine {
   private focusScreen: [number, number] = [0.5, 0.5];
   private tmpV = new THREE.Vector3();
   private rootQuat = new THREE.Quaternion();
+  private eulerTmp = new THREE.Euler();
+  private mat4Tmp = new THREE.Matrix4();
+  private quatTmp = new THREE.Quaternion();
   private bgQuat = new THREE.Quaternion();
   private bgMat3 = new THREE.Matrix3();
   private segsCache: (Segment | null)[] = [null, null, null];
@@ -474,7 +477,7 @@ export class Engine {
     const speedN = c.reduce ? 0 : clamp(Math.abs(this.nav.velocity) / 0.8, 0, 1);
     this.roll += (0 - this.roll) * Math.min(1, dt * 1.2);
     const rollShow = this.roll + c.cinema * 0.045 * Math.sin(this.time * 0.9) * speedN + c.cinema * 0.03 * this.nav.velocity * (c.reduce ? 0 : 1);
-    this.rootQuat.setFromEuler(new THREE.Euler(this.pitch, this.yaw, rollShow, 'YXZ'));
+    this.rootQuat.setFromEuler(this.eulerTmp.set(this.pitch, this.yaw, rollShow, 'YXZ'));
     this.root.quaternion.copy(this.rootQuat);
 
     // نقل الطبقات
@@ -584,9 +587,9 @@ export class Engine {
     const tanH = Math.tan((this.camera.fov * Math.PI) / 360);
     (u.uTan.value as THREE.Vector2).set(tanH * asp, tanH);
     this.bgQuat.identity().slerp(this.rootQuat, 0.4).invert();
-    this.bgMat3.setFromMatrix4(new THREE.Matrix4().makeRotationFromQuaternion(this.bgQuat));
+    this.bgMat3.setFromMatrix4(this.mat4Tmp.makeRotationFromQuaternion(this.bgQuat));
 
-    this.starfield.quaternion.copy(new THREE.Quaternion().slerp(this.rootQuat, 0.55));
+    this.starfield.quaternion.copy(this.quatTmp.identity().slerp(this.rootQuat, 0.55));
     this.starfield.scale.setScalar(1 + 0.12 * D);
     this.starfieldMat.uniforms.uFade.value = 0.9 * introFade * (1 - 0.35 * smoothstep(1.5, 3, D));
     this.starfieldMat.uniforms.uScale.value = 1;

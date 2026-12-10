@@ -17,6 +17,7 @@ import {
   type Shared,
 } from '../gl';
 import { mix, whiten, type Palette } from '../palette';
+import { T } from '../../i18n/ar';
 import { shuffleTriples, type Anchor, type FrameCtx, type Layer, type LayerDeps } from './layer';
 
 const STATE_CODE: Record<ItemState, number> = { ok: 0, win: 1, test: 2, new: 3, planned: 4, tired: 5, refused: 6 };
@@ -130,7 +131,7 @@ export class RegionLayer implements Layer {
           const pc = palette.product[prod.id];
           bill.add(end, pc, 0.7, 1.4, 0, 0);
           bill.add(end, whiten(pc, 0.7), 0.7, 0.45, 0, 0);
-          this.usedAnchors.push({ id: `used:${pi}`, text: prod.name, sub: 'منتج يستخدمه', pos: end, radius: 1.2, kind: 'usedBy', color: palette.productHex[prod.id] });
+          this.usedAnchors.push({ id: `used:${pi}`, text: prod.name, sub: T.usedByLabel, pos: end, radius: 1.2, kind: 'usedBy', color: palette.productHex[prod.id] });
         }
         const start = this.edge(it.pos, end, it.size * 0.8);
         rib.line(organicPath(start, end, r, 0.1, 4, 6), (t) => 0.014 * (1.1 - 0.5 * t), palette.product[prod.id], 0.32, { speed: range(r, 0.6, 1.1), period: 7, phase: r() });

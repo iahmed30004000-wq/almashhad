@@ -41,6 +41,7 @@ export class QualityController {
   private ceiling: Tier = 'high';
   private emaFps = 60;
   private warm = 1.2;
+  /** reason: down | res-down | res-up | up | manual */
   onChange: (tier: Tier, resScale: number, reason: string) => void = () => {};
 
   constructor(cfg: QualityConfig, initial: Tier) {
@@ -110,11 +111,11 @@ export class QualityController {
       this.failedUps++;
       this.cooldown = this.cfg.upHold * Math.min(4, 1 + this.failedUps);
       this.reset();
-      this.onChange(this.tier, this.resScale, `هبوط الإطارات إلى ${Math.round(this.emaFps)}`);
+      this.onChange(this.tier, this.resScale, 'down');
     } else if (this.emaFps < this.cfg.minFps * 1.15 && this.resScale > 0.55) {
       this.resScale = Math.max(0.55, this.resScale * 0.85);
       this.reset();
-      this.onChange(this.tier, this.resScale, 'تخفيض الدقة للطوارئ');
+      this.onChange(this.tier, this.resScale, 'res-down');
     }
   }
 
@@ -122,14 +123,14 @@ export class QualityController {
     if (this.resScale < 1) {
       this.resScale = Math.min(1, this.resScale / 0.85);
       this.reset();
-      this.onChange(this.tier, this.resScale, 'استرجاع الدقة');
+      this.onChange(this.tier, this.resScale, 'res-up');
       return;
     }
     const i = TIERS.indexOf(this.tier);
     if (i < TIERS.length - 1 && i + 1 < TIERS.indexOf(this.ceiling) + (this.failedUps < 2 ? 1 : 0)) {
       this.tier = TIERS[i + 1];
       this.reset();
-      this.onChange(this.tier, this.resScale, 'ثبات الإطارات');
+      this.onChange(this.tier, this.resScale, 'up');
     } else {
       this.highTime = 0;
     }

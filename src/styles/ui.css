@@ -272,3 +272,14 @@
   .logo, .sw *, .tcard.on { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
   .panel, .drawer { transition-duration: 0.01ms; }
 }
+
+/* أهداف اللمس: ما تقل عن 40px (مساحة اللمس أكبر من الشكل المرئي) */
+.x { width: 44px; height: 44px; }
+.cr { min-height: 40px; }
+.grip { min-height: 40px; padding-top: 14px; }
+.fc { min-height: 40px; }
+.ghost { min-height: 44px; }
+.ctl select { min-height: 44px; }
+.ctl input[type='color'] { height: 40px; width: 52px; }
+.tg { position: relative; }
+.tg::after { content: ''; position: absolute; inset: -9px -6px; }

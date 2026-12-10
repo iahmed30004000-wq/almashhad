@@ -7,3 +7,7 @@ media
 docs
 tests
 *.md
+
+.env
+.env.*
+!.env.example

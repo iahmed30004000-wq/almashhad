@@ -56,6 +56,17 @@ describe('الإعدادات', () => {
     expect(broken.num('look.glow')).toBe(1);
   });
 
+  it('الصوت ما بينحفظ: بيبدأ مطفي بعد كل فتحة', () => {
+    const st = mem();
+    const s = new SettingsStore(st);
+    s.set('sound.on', true);
+    s.set('look.labels', false);
+    expect(JSON.parse(st.raw.get('mashhad.settings.v1') as string)['sound.on']).toBeUndefined();
+    expect(new SettingsStore(st).bool('sound.on')).toBe(false);
+    const forced = new SettingsStore(mem({ 'mashhad.settings.v1': JSON.stringify({ 'sound.on': true }) }));
+    expect(forced.bool('sound.on')).toBe(false);
+  });
+
   it('بيبلّغ المشتركين عند التغيير', () => {
     const s = new SettingsStore(null);
     const seen: string[] = [];

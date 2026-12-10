@@ -182,6 +182,7 @@ export class Post {
 
   /** حجم المخزن الفعلي بالبكسل، وعدد مستويات التوهج (0 = بلا). */
   resize(w: number, h: number, levels: number): void {
+    if (this.rt && w === this.w && h === this.h && levels === this.levels && this.chain.length === levels) return;
     this.w = w;
     this.h = h;
     this.levels = levels;

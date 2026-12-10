@@ -52,6 +52,24 @@ describe('navigator', () => {
     expect(n.D).toBe(0);
     expect(n.path[0]).toBeNull();
   });
+  it('إنهاء القرص: حدث انتقال واحد فقط، وولا حدث لو رجع لنفس المستوى', () => {
+    const n = new DepthNavigator();
+    const log: string[] = [];
+    n.events.transition = (a, b) => log.push(`t${a}${b}`);
+    n.beginGesture();
+    for (let i = 0; i < 20; i++) n.dragDepth(0.03, () => 4);
+    n.endGesture();
+    expect(log).toEqual(['t01']);
+    run(n, 4);
+    const m = new DepthNavigator();
+    const log2: string[] = [];
+    m.events.transition = (a, b) => log2.push(`t${a}${b}`);
+    m.beginGesture();
+    m.dragDepth(0.12, () => 2);
+    m.endGesture();
+    expect(log2.length).toBeLessThanOrEqual(1);
+    for (const e of log2) expect(e[1]).not.toBe(e[2]);
+  });
   it('الأحداث: بدء الانتقال والاستقرار', () => {
     const n = new DepthNavigator();
     const log: string[] = [];

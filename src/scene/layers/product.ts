@@ -18,6 +18,7 @@ import {
   type Shared,
 } from '../gl';
 import { mix, rgbToHex, whiten, type Palette } from '../palette';
+import { T } from '../../i18n/ar';
 import { addFilament } from './filaments';
 import { shuffleTriples, type Anchor, type FrameCtx, type Layer, type LayerDeps } from './layer';
 
@@ -181,7 +182,7 @@ export class ProductLayer implements Layer {
       grp.add(halMesh);
       this.pathGroup.add(grp);
       const mid = pts[Math.floor(pts.length / 2)];
-      this.pathAnchors.push({ id: `path:${pi}`, text: `${path.name}${path.win ? ' ★' : ''}`, sub: path.win ? 'تيار ذهبي' : 'تجريبي', pos: [mid[0], mid[1] + 0.9, mid[2]], radius: 1.0, kind: 'path', color: rgbToHex(col) });
+      this.pathAnchors.push({ id: `path:${pi}`, text: `${path.name}${path.win ? ' ★' : ''}`, sub: path.win ? T.goldCurrent : T.trialShort, pos: [mid[0], mid[1] + 0.9, mid[2]], radius: 1.0, kind: 'path', color: rgbToHex(col) });
     });
     this.pathGroup.visible = this.pathsOn;
     this.applySelection();

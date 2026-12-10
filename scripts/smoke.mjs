@@ -63,7 +63,7 @@ try {
     check((await level()) === 3, `${name}: entered an item (neuron)`);
     check((await page.locator('.panel .act[disabled]').count()) > 0, `${name}: item panel has disabled placeholder actions`);
     await page.waitForTimeout(3500); // نبضة عصبية كاملة
-    await page.screenshot({ path: `/tmp/smoke-${name}.png` }).catch(() => {});
+    await page.screenshot({ path: `test-results/smoke-${name}.png` }).catch(() => {});
 
     // رجوع
     await page.keyboard.press('Escape');

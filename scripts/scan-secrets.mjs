@@ -16,7 +16,7 @@ const RULES = [
   ['hard-coded secret assignment', /\b(?:api[_-]?key|secret|passw(?:or)?d|token|auth)\w*\s*[:=]\s*["'][A-Za-z0-9/+_=-]{20,}["']/i],
 ];
 const SKIP_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.woff', '.woff2', '.mp4', '.webm', '.mp3', '.wav', '.pdf', '.zip']);
-const SKIP_FILES = new Set(['package-lock.json', 'scan-secrets.mjs']);
+const SKIP_FILES = new Set(['package-lock.json', 'scripts/scan-secrets.mjs']);
 const MAX_BYTES = 2_000_000;
 
 const files = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
@@ -27,7 +27,7 @@ const hits = [];
 for (const f of files) {
   const name = basename(f);
   if (/^\.env(\..+)?$/.test(name) && name !== '.env.example') hits.push([f, 0, 'an environment file is tracked (only .env.example may be)']);
-  if (SKIP_EXT.has(extname(f).toLowerCase()) || SKIP_FILES.has(name)) continue;
+  if (SKIP_EXT.has(extname(f).toLowerCase()) || SKIP_FILES.has(f)) continue;
   let text;
   try {
     if (statSync(f).size > MAX_BYTES) continue;
@@ -38,8 +38,10 @@ for (const f of files) {
   if (text.includes('\0')) continue;
   const lines = text.split('\n');
   lines.forEach((line, i) => {
-    if (line.length > 4000) return;
-    for (const [label, re] of RULES) if (re.test(line)) hits.push([f, i + 1, label]);
+    // الأسطر الطويلة بنفحصها على قطع متداخلة
+    const chunks = [];
+    for (let o = 0; o < line.length || o === 0; o += 3000) chunks.push(line.slice(o, o + 4000));
+    for (const c of chunks) for (const [label, re] of RULES) if (re.test(c)) hits.push([f, i + 1, label]);
   });
 }
 

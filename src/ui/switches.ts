@@ -57,7 +57,7 @@ const QUALITY_ORDER = ['auto', 'high', 'medium', 'low'] as const;
 const QUALITY_LIT: Record<string, number> = { auto: 4, high: 4, medium: 3, low: 2 };
 
 export function buildSwitches(h: SwitchHooks, getTier: () => string): { root: HTMLElement; refresh: () => void } {
-  const root = el('div', { class: 'strip', role: 'toolbar', 'aria-label': 'المفاتيح' });
+  const root = el('div', { class: 'strip', role: 'toolbar', 'aria-label': T.controls });
   const refreshers: (() => void)[] = [];
 
   for (const s of BOOL_SPECS) {
@@ -74,7 +74,7 @@ export function buildSwitches(h: SwitchHooks, getTier: () => string): { root: HT
       void b.offsetWidth;
       b.classList.add('pop');
       h.sound(s.id, on);
-      h.toast(`${label}: ${on ? 'شغّال' : 'مطفي'}`);
+      h.toast(`${label}: ${on ? T.switchOn : T.switchOff}`);
     });
     sync();
     root.append(b);

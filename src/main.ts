@@ -16,18 +16,26 @@ const capture = new URLSearchParams(location.search).has('capture');
 function hasWebgl(): boolean {
   try {
     const c = document.createElement('canvas');
-    return !!(c.getContext('webgl2') ?? c.getContext('webgl'));
+    return !!c.getContext('webgl2');
   } catch {
     return false;
   }
 }
 
+const fallback = () => showFallback(root, buildWorld().products.map((p) => ({ name: p.name, count: p.count })));
+
 if (!hasWebgl()) {
-  showFallback(root, buildWorld().products.map((p) => ({ name: p.name, count: p.count })));
+  fallback();
 } else {
-  const app = new App(root, canvas, { capture });
-  (window as unknown as { __app: App }).__app = app;
-  if (!capture) app.start();
-  // للتصوير الآلي: تركيب الصوت خارج الوقت الحقيقي (OfflineAudioContext)
-  else (window as unknown as { __audioKit: unknown }).__audioKit = { AudioEngine, audioConfigFrom };
+  try {
+    const app = new App(root, canvas, { capture });
+    (window as unknown as { __app: App }).__app = app;
+    if (!capture) app.start();
+    // للتصوير الآلي: تركيب الصوت خارج الوقت الحقيقي (OfflineAudioContext)
+    else (window as unknown as { __audioKit: unknown }).__audioKit = { AudioEngine, audioConfigFrom };
+  } catch (err) {
+    console.error(err);
+    root.replaceChildren();
+    fallback();
+  }
 }

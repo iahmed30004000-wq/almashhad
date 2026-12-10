@@ -27,6 +27,7 @@ export class DepthNavigator {
   velocity = 0;
   private anim: { from: number; to: number; t: number; dur: number } | null = null;
   private gesture = false;
+  private gestureFrom = 0;
   private lastD = 0;
   private settledLevel = 0;
   private zoomIn = 2.8;
@@ -57,7 +58,7 @@ export class DepthNavigator {
     return n;
   }
 
-  private startAnim(to: number, seconds: number): void {
+  private startAnim(to: number, seconds: number, announceFrom?: number): void {
     const from = this.D;
     if (Math.abs(to - from) < 1e-4) {
       this.D = to;
@@ -65,7 +66,8 @@ export class DepthNavigator {
       return;
     }
     this.anim = { from, to, t: 0, dur: seconds };
-    this.events.transition?.(Math.round(from), Math.round(to), seconds);
+    const a = announceFrom ?? Math.round(from);
+    if (a !== Math.round(to)) this.events.transition?.(a, Math.round(to), seconds);
   }
 
   /** ادخل للابن index من المستوى الحالي. */
@@ -98,6 +100,7 @@ export class DepthNavigator {
   }
 
   beginGesture(): void {
+    this.gestureFrom = Math.round(this.D);
     this.anim = null;
     this.gesture = true;
   }
@@ -133,8 +136,7 @@ export class DepthNavigator {
     if (L < LEVEL_COUNT - 1 && this.path[L] !== null && (frac > 0.34 || (v > 0.35 && frac > 0.06))) target = L + 1;
     if (v < -0.35 && frac < 0.94) target = L;
     const dur = (target > this.D ? this.zoomIn : this.zoomOut) * Math.max(0.35, Math.abs(target - this.D));
-    this.startAnim(target, Math.max(0.5, dur));
-    this.events.transition?.(Math.round(this.D), target, Math.max(0.5, dur));
+    this.startAnim(target, Math.max(0.5, dur), this.gestureFrom);
   }
 
   private finish(level: number): void {

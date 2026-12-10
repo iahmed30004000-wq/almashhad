@@ -30,7 +30,7 @@ export class Hud {
 
   constructor(p: HudParts) {
     this.engine = p.engine;
-    this.crumb = el('nav', { class: 'crumb', 'aria-label': 'المسار' });
+    this.crumb = el('nav', { class: 'crumb', 'aria-label': T.pathCrumb });
     const gear = el('button', { class: 'ib gear', type: 'button', 'aria-label': T.settings }, el('i'));
     gear.addEventListener('click', p.showSettings);
     this.listBtn = el('button', { class: 'ib list', type: 'button', 'aria-label': T.list }, el('i'));
@@ -117,7 +117,6 @@ export class Hud {
     }
     const D = e.nav.D;
     this.dots.forEach((d, i) => {
-      d.style.setProperty('--k', String(Math.max(0, 1 - Math.abs(D - i))));
       d.classList.toggle('on', Math.abs(D - i) < 0.5);
     });
     this.drawLabels(labels);

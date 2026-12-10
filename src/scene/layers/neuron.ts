@@ -20,6 +20,7 @@ import {
   type Shared,
 } from '../gl';
 import { mix, whiten, type Palette, type RGB } from '../palette';
+import { T } from '../../i18n/ar';
 import type { Anchor, FrameCtx, Layer, LayerDeps } from './layer';
 
 /** رأس الحركة: لما نبني محور العصبون، ونشغّل الإشارة الكهربائية (جهد الفعل) عليه. */
@@ -390,10 +391,10 @@ export class NeuronLayer implements Layer {
 
     this.content.add(dustMesh, bmesh, dmesh, amesh, bbm, smesh, soma, dynMesh, pm);
     this.partAnchors = [
-      { id: 'part:soma', text: 'جسم الخلية', pos: [0, 0, 0], radius: rho, kind: 'part' },
-      { id: 'part:dend', text: 'الزوائد الشجرية', pos: [-2.8, -3.6, 0.5], radius: 2, kind: 'part' },
-      { id: 'part:axon', text: 'المحور العصبي', pos: [axon[Math.floor(axon.length * 0.5)][0] + 0.9, axon[Math.floor(axon.length * 0.5)][1], axon[Math.floor(axon.length * 0.5)][2]], radius: 2, kind: 'part' },
-      { id: 'part:syn', text: 'نقاط التشابك', pos: [E[0] + 1.7, E[1] + 2.6, E[2]], radius: 2, kind: 'part' },
+      { id: 'part:soma', text: T.parts.soma, pos: [0, 0, 0], radius: rho, kind: 'part' },
+      { id: 'part:dend', text: T.parts.dend, pos: [-2.8, -3.6, 0.5], radius: 2, kind: 'part' },
+      { id: 'part:axon', text: T.parts.axon, pos: [axon[Math.floor(axon.length * 0.5)][0] + 0.9, axon[Math.floor(axon.length * 0.5)][1], axon[Math.floor(axon.length * 0.5)][2]], radius: 2, kind: 'part' },
+      { id: 'part:syn', text: T.parts.syn, pos: [E[0] + 1.7, E[1] + 2.6, E[2]], radius: 2, kind: 'part' },
     ];
     this.setDensity(this.density);
     this.t = 0.2;

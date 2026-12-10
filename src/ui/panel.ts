@@ -39,7 +39,7 @@ export class Panel {
 
   constructor(ctx: PanelCtx) {
     this.ctx = ctx;
-    this.grip = el('button', { class: 'grip', type: 'button', 'aria-label': 'توسيع اللوحة أو تصغيرها' }, el('i'));
+    this.grip = el('button', { class: 'grip', type: 'button', 'aria-label': T.panelToggle }, el('i'));
     this.grip.addEventListener('click', () => this.setExpanded(!this.expanded));
     this.closeBtn = el('button', { class: 'x', type: 'button', 'aria-label': T.close, text: '✕' });
     this.closeBtn.addEventListener('click', () => this.onClose());
@@ -47,7 +47,7 @@ export class Panel {
     this.crumb = el('div', { class: 'p-kind' });
     const head = el('header', { class: 'p-head' }, el('div', { class: 'p-ht' }, this.crumb, this.title), this.closeBtn);
     this.body = el('div', { class: 'p-body' });
-    this.root = el('aside', { class: 'panel', 'aria-label': 'لوحة العمل', 'aria-hidden': 'true', inert: true }, this.grip, head, this.body);
+    this.root = el('aside', { class: 'panel', 'aria-label': T.panelLabel, 'aria-hidden': 'true', inert: true }, this.grip, head, this.body);
   }
 
   setExpanded(v: boolean): void {
@@ -96,26 +96,26 @@ export class Panel {
   // ───────── الكون: قائمة المنتجات
   private universe(): void {
     this.crumb.textContent = T.universe;
-    this.title.textContent = 'كل المنتجات';
+    this.title.textContent = T.allProducts;
     const w = this.ctx.world;
     const list = el('ul', { class: 'rows' });
     w.products.forEach((p, i) => {
       const c = this.ctx.productColor(p.id);
       const win = p.paths.filter((x) => x.win).length;
-      const row = el('li', {}, this.rowBtn(c, p.isGeneral ? `${p.name} (لقطات وهوكات مشتركة)` : p.name, `${T.librariesCount(p.regions.length)} · ${T.itemsCount(p.count)}${win ? ` · ${win} مسار رابح` : ''}`, () => this.ctx.enter(i)));
+      const row = el('li', {}, this.rowBtn(c, p.isGeneral ? `${p.name} (${T.sharedNote})` : p.name, `${T.librariesCount(p.regions.length)} · ${T.itemsCount(p.count)}${win ? ` · ${T.pathWinCount(win)}` : ''}`, () => this.ctx.enter(i)));
       list.append(row);
     });
-    this.body.append(this.hint('اختر منتج للدخول لعنقوده.'), list, this.actions('product', true));
+    this.body.append(this.hint(T.pickProduct), list, this.actions('product', true));
   }
 
   // ───────── منتج
   private productView(p: Product): void {
-    this.crumb.textContent = p.isGeneral ? 'عنقود عام' : 'عنقود منتج';
+    this.crumb.textContent = p.isGeneral ? T.clusterGeneral : T.clusterProduct;
     this.title.textContent = p.name;
     this.title.style.setProperty('--c', this.ctx.productColor(p.id));
     const wins = p.paths.filter((x) => x.win).length;
-    this.body.append(this.stats([[nf(p.regions.length), 'مكتبة'], [nf(p.count), 'قطعة'], [nf(p.paths.length), 'مسار'], [nf(wins), 'رابح']]));
-    this.body.append(this.section('المكتبات'));
+    this.body.append(this.stats([[nf(p.regions.length), T.library], [nf(p.count), T.item], [nf(p.paths.length), T.statPaths], [nf(wins), T.pathWin]]));
+    this.body.append(this.section(T.librariesTitle));
     const list = el('ul', { class: 'rows' });
     p.regions.forEach((r, i) => {
       list.append(el('li', {}, this.rowBtn(this.ctx.libColor(r.lib), r.name, T.itemsCount(r.items.length), () => this.ctx.enter(i), 'star')));
@@ -145,10 +145,10 @@ export class Panel {
 
   // ───────── مسار فيديو
   private pathView(p: Product, pa: VideoPath): void {
-    this.crumb.textContent = `${p.name} · ${pa.win ? 'مسار رابح' : 'مسار قيد التجربة'}`;
+    this.crumb.textContent = `${p.name} · ${pa.win ? T.pathWinFull : T.pathTrialFull}`;
     this.title.textContent = pa.name;
     this.title.style.setProperty('--c', pa.win ? 'var(--gold)' : 'var(--cyan)');
-    this.body.append(this.stats([[nf(pa.steps.length), 'خطوة'], [nf(pa.videos), 'فيديو'], [pa.win ? 'رابح' : 'تجربة', 'الحالة']]));
+    this.body.append(this.stats([[nf(pa.steps.length), T.statSteps], [nf(pa.videos), T.statVideos], [pa.win ? T.pathWin : T.statTrial, T.statState]]));
     this.body.append(this.section(T.pathSteps));
     const list = el('ol', { class: 'steps' });
     pa.steps.forEach((s, k) => {
@@ -159,22 +159,22 @@ export class Panel {
       );
     });
     this.body.append(list);
-    const back = el('button', { class: 'ghost', type: 'button', text: '‹ كل مسارات المنتج' });
+    const back = el('button', { class: 'ghost', type: 'button', text: T.backToPaths });
     back.addEventListener('click', () => this.ctx.selectPath(-1));
     this.body.append(back, this.actions('path'));
   }
 
   // ───────── مكتبة
   private libraryView(p: Product, r: Region): void {
-    this.crumb.textContent = `${p.name} › مكتبة`;
+    this.crumb.textContent = `${p.name} › ${T.library}`;
     this.title.textContent = r.name;
     this.title.style.setProperty('--c', this.ctx.libColor(r.lib));
     const counts: Record<string, number> = {};
     for (const it of r.items) counts[it.state] = (counts[it.state] ?? 0) + 1;
-    this.body.append(this.stats([[nf(r.items.length), 'قطعة'], [nf(counts.win ?? 0), T.states.win], [nf(counts.test ?? 0), T.states.test], [nf(counts.refused ?? 0), 'مرفوض']]));
+    this.body.append(this.stats([[nf(r.items.length), T.item], [nf(counts.win ?? 0), T.states.win], [nf(counts.test ?? 0), T.states.test], [nf(counts.refused ?? 0), T.refusedShort]]));
 
     const search = el('input', { class: 'search', type: 'search', placeholder: T.search, 'aria-label': T.search, value: this.filter.q });
-    const chips = el('div', { class: 'fchips', role: 'group', 'aria-label': 'فلترة بالحالة' });
+    const chips = el('div', { class: 'fchips', role: 'group', 'aria-label': T.filterByState });
     const states = ['', ...STATE_ORDER.filter((s) => counts[s])];
     const list = el('ul', { class: 'rows items' });
     const draw = () => {
@@ -188,7 +188,7 @@ export class Panel {
         const meta = `${T.states[it.state] ?? it.state} · ${T.usedTimes(it.uses)}`;
         list.append(el('li', {}, this.rowBtn(this.ctx.libColor(r.lib), it.name, meta, () => this.ctx.enter(i), `dot s-${it.state}`)));
       });
-      if (!n) list.append(el('li', { class: 'empty', text: 'ما في نتائج' }));
+      if (!n) list.append(el('li', { class: 'empty', text: T.noResults }));
     };
     const drawChips = () => {
       clear(chips);
@@ -220,7 +220,7 @@ export class Panel {
     this.body.append(
       this.kv([
         [T.rank, `#${nf(it.rank + 1)}`],
-        ['مرات الاستخدام', nf(it.uses)],
+        [T.usesLabel, nf(it.uses)],
         [T.source, it.source],
         [T.addedBy, it.addedBy],
       ]),

@@ -1,6 +1,8 @@
 import { DEFS, DEF_BY_KEY, defaults, type Def, type Values } from './schema';
 
 const STORAGE_KEY = 'mashhad.settings.v1';
+/** إعدادات ما بتنحفظ بين الجلسات: الصوت لازم يبدأ مطفي ويتشغّل بلمسة وحدة */
+const SESSION_ONLY = new Set(['sound.on']);
 
 type Listener = (key: string, value: boolean | number | string) => void;
 
@@ -23,7 +25,7 @@ export class SettingsStore {
       const saved = JSON.parse(raw) as Values;
       for (const [k, v] of Object.entries(saved)) {
         const def = DEF_BY_KEY.get(k);
-        if (def) this.values[k] = coerce(def, v);
+        if (def && !SESSION_ONLY.has(k)) this.values[k] = coerce(def, v);
       }
     } catch {
       /* تخزين تالف: نبدأ من القيم الأولية */
@@ -33,7 +35,7 @@ export class SettingsStore {
   private save(): void {
     if (!this.storage) return;
     const diff: Values = {};
-    for (const d of DEFS) if (this.values[d.key] !== d.default) diff[d.key] = this.values[d.key];
+    for (const d of DEFS) if (!SESSION_ONLY.has(d.key) && this.values[d.key] !== d.default) diff[d.key] = this.values[d.key];
     try {
       if (Object.keys(diff).length === 0) this.storage.removeItem(STORAGE_KEY);
       else this.storage.setItem(STORAGE_KEY, JSON.stringify(diff));

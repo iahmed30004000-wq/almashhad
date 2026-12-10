@@ -125,6 +125,7 @@ export class AudioEngine {
   }
 
   disable(): void {
+    this.stopSpikeGlide();
     const t = this.now();
     this.master.gain.cancelScheduledValues(t);
     this.master.gain.setTargetAtTime(0, t, 0.18);
@@ -332,6 +333,7 @@ export class AudioEngine {
   // ───────── الانتقالات السينمائية
   /** from/to مستويات. dur ثواني. */
   transition(from: number, to: number, dur: number): void {
+    if (from === 3 && to < 3) this.stopSpikeGlide();
     const t = this.now();
     const down = to > from;
     const lvl = Math.max(from, to); // أعمق مستوى طرف بالانتقال

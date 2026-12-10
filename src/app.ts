@@ -151,17 +151,29 @@ export class App {
     return audioConfigFrom((k) => (k === 'sound.scale' ? this.settings.str(k) : this.settings.num(k)));
   }
 
+  private audioFailed(): void {
+    this.settings.set('sound.on', false, false);
+    this.hud.toast(T.audioFailed);
+  }
+
   private onSetting(key: string): void {
     this.refreshStrip();
     if (key === 'sound.on') {
       if (this.settings.bool('sound.on')) {
-        this.audio ??= this.makeAudio();
-        this.audio.setConfig(this.audioCfg());
-        void this.audio.enable().then(() => {
-          this.audio?.setDepth(this.engine.nav.D);
-          this.audio?.welcome();
-        });
-        this.hud.setHint('', false);
+        try {
+          this.audio ??= this.makeAudio();
+          this.audio.setConfig(this.audioCfg());
+          void this.audio.enable().then(
+            () => {
+              this.audio?.setDepth(this.engine.nav.D);
+              this.audio?.welcome();
+            },
+            () => this.audioFailed(),
+          );
+          this.hud.setHint('', false);
+        } catch {
+          this.audioFailed();
+        }
       } else this.audio?.disable();
     } else if (key.startsWith('sound.') && this.audio) this.audio.setConfig(this.audioCfg());
     if (key === 'look.demoBadge') this.hud.badge.hidden = !this.settings.bool(key);
@@ -195,7 +207,7 @@ export class App {
     };
     e.events.quality = (tier, reason) => {
       this.refreshStrip();
-      if (this.settings.str('quality.mode') === 'auto' && reason !== 'init') this.hud.toast(T.qualityStepped(T.quality[tier] ?? tier));
+      if (this.settings.str('quality.mode') === 'auto' && reason === 'down') this.hud.toast(T.qualityStepped(T.quality[tier] ?? tier));
     };
     e.events.spike = {
       fire: () => this.sound((x) => x.spikeFire()),
@@ -206,7 +218,7 @@ export class App {
 
   private titleCardFor(level: number): void {
     const n = this.engine.names();
-    if (level === 1 && n.product) this.hud.titleCard(1, n.product, 'عنقود', n.productColor);
+    if (level === 1 && n.product) this.hud.titleCard(1, n.product, T.cluster, n.productColor);
     else if (level === 2 && n.library) this.hud.titleCard(2, n.library, n.product ?? '', n.libraryColor);
     else if (level === 3 && n.item) this.hud.titleCard(3, n.item.name, `${n.library ?? ''} · ${n.product ?? ''}`, n.libraryColor);
   }

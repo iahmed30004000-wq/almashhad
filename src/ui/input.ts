@@ -82,6 +82,7 @@ export function attachInput(target: HTMLElement, engine: Engine, hooks: InputHoo
     } else if (pts.size === 1) {
       // رفعنا إصبع من القرصة: أنهِ حركة العمق وكمّل التدوير بالإصبع الباقي
       engine.zoomEnd();
+      engine.dragStart();
       const rest = [...pts.values()][0];
       rest.moved = true;
       rest.sx = rest.x;
