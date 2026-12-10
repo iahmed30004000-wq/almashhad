@@ -97,6 +97,8 @@ export class NeuronLayer implements Layer {
   private density = 1;
   private steps = 28;
   private landscape = false;
+  /** رقم دورة آخر شرارة انطلقت (عشان ما تتكرر بنفس الدورة) */
+  private firedCycle = -1;
   private rand: Rand = mulberry32(5);
   private partAnchors: Anchor[] = [];
   readonly events: NeuronEvents = {};
@@ -157,6 +159,7 @@ export class NeuronLayer implements Layer {
     this.nodeArcs = [];
     this.particles = null;
     this.dynamic = null;
+    this.firedCycle = -1;
     this.dustPoints = null;
     this.somaMat = null;
     const it = this.item;
@@ -403,7 +406,9 @@ export class NeuronLayer implements Layer {
   }
 
   anchors(): Anchor[] {
-    return this.partAnchors;
+    if (!this.landscape) return this.partAnchors;
+    // العصبون ملفوف -90° على Z بالشاشة العريضة: الأسماء لازم تلفّ معه
+    return this.partAnchors.map((a) => ({ ...a, pos: [a.pos[1], -a.pos[0], a.pos[2]] as V3 }));
   }
 
   private burst(b: Bouton, now: number, targetIdx: number): void {
@@ -463,7 +468,9 @@ export class NeuronLayer implements Layer {
         spikeAmt = Math.exp(-ft / 0.7);
         head = ft * speed;
         trail = 1;
-        if (!this.spike.active) {
+        const cycle = Math.floor(this.t / every);
+        if (!this.spike.active && this.firedCycle !== cycle) {
+          this.firedCycle = cycle;
           this.spike.active = true;
           this.spike.fireCount++;
           this.lastNode = -1;

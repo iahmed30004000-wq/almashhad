@@ -7,6 +7,7 @@ import './styles/base.css';
 import './styles/ui.css';
 import { App, showFallback } from './app';
 import { buildWorld } from './data/model';
+import { AudioEngine, audioConfigFrom } from './audio/engine';
 
 const root = document.getElementById('app') as HTMLElement;
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
@@ -27,4 +28,6 @@ if (!hasWebgl()) {
   const app = new App(root, canvas, { capture });
   (window as unknown as { __app: App }).__app = app;
   if (!capture) app.start();
+  // للتصوير الآلي: تركيب الصوت خارج الوقت الحقيقي (OfflineAudioContext)
+  else (window as unknown as { __audioKit: unknown }).__audioKit = { AudioEngine, audioConfigFrom };
 }

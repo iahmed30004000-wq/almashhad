@@ -4,7 +4,7 @@ import { SettingsStore } from './settings/store';
 import { buildWorld } from './data/model';
 import { Engine } from './scene/engine';
 import { AudioEngine, audioConfigFrom } from './audio/engine';
-import { T, nf } from './i18n/ar';
+import { T } from './i18n/ar';
 import { el } from './ui/dom';
 import { buildSwitches } from './ui/switches';
 import { Hud } from './ui/hud';
@@ -84,14 +84,8 @@ export class App {
     this.settings.subscribe((key) => this.onSetting(key));
     if (!this.capture) {
       attachInput(root, this.engine, {
-        onTap: (r) => {
-          if (r === 'enter' || r === 'select') this.sound((s) => s.pick(this.engine.nav.path.filter((x) => x !== null).length));
-          if (r === 'none') this.sound((s) => s.tap());
-        },
-        onInteract: () => {
-          this.hintUntil = 0;
-          this.hud.setHint('', false);
-        },
+        onTap: (r) => this.afterTap(r),
+        onInteract: () => this.interact(),
         onKey: (k) => this.onKey(k),
       });
       addEventListener('resize', () => {
@@ -106,6 +100,18 @@ export class App {
     this.applyInsets(true);
     this.hintUntil = this.engine.time + 9;
     this.hud.setHint(T.hintGesture, true);
+  }
+
+  /** نتيجة لمسة: صوت الاختيار أو النقرة. */
+  afterTap(r: 'enter' | 'fire' | 'select' | 'none'): void {
+    if (r === 'enter' || r === 'select') this.sound((s) => s.pick(this.engine.nav.path.filter((x) => x !== null).length));
+    if (r === 'none') this.sound((s) => s.tap());
+  }
+
+  /** أول تفاعل بيخفي الإرشاد. */
+  interact(): void {
+    this.hintUntil = 0;
+    this.hud.setHint('', false);
   }
 
   private hasStored(key: string): boolean {
@@ -250,6 +256,7 @@ export class App {
     const top = Math.round(this.hud.top.getBoundingClientRect().bottom) + 6;
     this.engine.setInsets(bottom, side, top, instant);
     this.root.style.setProperty('--inset-b', `${bottom}px`);
+    this.root.style.setProperty('--top-h', `${top}px`);
   }
 
   private onKey(k: string): boolean {
@@ -349,5 +356,4 @@ export function showFallback(root: HTMLElement, products: { name: string; count:
   root.replaceChildren(
     el('main', { class: 'fallback' }, el('h1', { text: T.appName }), el('p', { text: T.noWebgl }), el('ul', {}, ...products.map((p) => el('li', { text: `${p.name} · ${T.itemsCount(p.count)}` })))),
   );
-  void nf;
 }

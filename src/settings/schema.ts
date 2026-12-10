@@ -115,7 +115,7 @@ export const DEFS: Def[] = [
   // ───────── الصوت
   { key: 'sound.on', group: 'sound', kind: 'bool', label: 'الصوت', default: false },
   { key: 'sound.master', group: 'sound', kind: 'range', label: 'مستوى الصوت العام', default: 0.7, min: 0, max: 1, step: 0.01 },
-  { key: 'sound.ambient', group: 'sound', kind: 'range', label: 'همس الفضاء', default: 0.6, min: 0, max: 1, step: 0.01 },
+  { key: 'sound.ambient', group: 'sound', kind: 'range', label: 'همس الفضاء', default: 0.3, min: 0, max: 1, step: 0.01 },
   { key: 'sound.effects', group: 'sound', kind: 'range', label: 'مؤثرات الانتقال والمفاتيح', default: 0.85, min: 0, max: 1, step: 0.01 },
   { key: 'sound.nerve', group: 'sound', kind: 'range', label: 'صوت تيار العصبون', default: 0.7, min: 0, max: 1, step: 0.01 },
   {

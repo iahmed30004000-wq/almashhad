@@ -349,6 +349,15 @@ export class Engine {
     if (instant) this.inset = { bottom, side, top };
   }
 
+  /** موقع عنصر المستوى على الشاشة (بكسل CSS)، للتصوير الآلي ودليل اللمس. */
+  anchorScreen(level: number, index: number): { x: number; y: number } | null {
+    const a = this.layers[level].anchors()[index];
+    if (!a) return null;
+    const p = this.project(level, a.pos);
+    const r = this.canvas.getBoundingClientRect();
+    return { x: p.x + r.left, y: p.y + r.top };
+  }
+
   canvasRect(): DOMRect {
     return this.canvas.getBoundingClientRect();
   }

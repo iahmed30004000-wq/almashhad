@@ -151,7 +151,7 @@
 @keyframes card { 0% { opacity: 0; filter: blur(10px); transform: translate(-50%, 14px) scale(0.96); } 18% { opacity: 1; filter: blur(0); transform: translate(-50%, 0) scale(1); } 75% { opacity: 1; filter: blur(0); } 100% { opacity: 0; filter: blur(6px); transform: translate(-50%, -8px) scale(1.02); } }
 .hint-bar { position: fixed; z-index: 3; left: 50%; bottom: calc(var(--safe-b) + var(--inset-b, 0px) + 22px); transform: translate(-50%, 8px); padding: 8px 16px; font-size: 13px; color: var(--ink); background: var(--glass); border: 1px solid var(--line); border-radius: 999px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); opacity: 0; pointer-events: none; transition: opacity 0.6s, transform 0.6s var(--ease); max-width: calc(100vw - 32px); text-align: center; }
 .hint-bar.on { opacity: 1; transform: translate(-50%, 0); }
-.toast { position: fixed; z-index: 6; left: 50%; top: calc(var(--safe-t) + 128px); transform: translate(-50%, -6px); padding: 7px 16px; font-size: 13px; background: rgba(10, 16, 36, 0.92); border: 1px solid rgba(111, 227, 255, 0.35); border-radius: 999px; opacity: 0; pointer-events: none; transition: opacity 0.3s, transform 0.3s var(--ease); white-space: nowrap; }
+.toast { position: fixed; z-index: 6; left: 50%; top: calc(var(--top-h, 150px) + 6px); transform: translate(-50%, -6px); padding: 7px 16px; font-size: 13px; background: rgba(10, 16, 36, 0.92); border: 1px solid rgba(111, 227, 255, 0.35); border-radius: 999px; opacity: 0; pointer-events: none; transition: opacity 0.3s, transform 0.3s var(--ease); white-space: nowrap; }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
 
 /* ───────── اللوحات */
