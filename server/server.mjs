@@ -53,7 +53,12 @@ function send(res, status, headers, body) {
 export function createApp() {
   return createServer(async (req, res) => {
     try {
-      const url = new URL(req.url ?? '/', 'http://x');
+      let url;
+      try {
+        url = new URL(req.url ?? '/', 'http://x');
+      } catch {
+        return send(res, 400, { 'content-type': 'text/plain; charset=utf-8' }, 'Bad Request');
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { allow: 'GET, HEAD' }, 'Method Not Allowed');
       if (url.pathname === '/api/health') {
         const body = JSON.stringify({ status: 'ok', name: 'almashhad', version, uptime: Math.round((Date.now() - startedAt) / 1000) });
