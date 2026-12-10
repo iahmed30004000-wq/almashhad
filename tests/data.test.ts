@@ -58,3 +58,19 @@ describe('ملف البيانات demo.json', () => {
     expect(() => buildWorld(bad)).toThrow(/ملف البيانات غلط/);
   });
 });
+
+describe('المدقّق مع مدخلات مكسورة', () => {
+  it('بيرجّع أخطاء بالعربي ولا بيرمي استثناء', () => {
+    const weird = [
+      { version: 1, layoutSeed: 1, products: [null] },
+      { version: 1, layoutSeed: 1, products: [{ id: 'general', libraries: 5, paths: null }] },
+      { version: 1, layoutSeed: 1, products: [{ id: 'general', libraries: [null, { id: 'hooks' }], paths: [null, { id: 'x', steps: [null] }] }] },
+      { version: 1, layoutSeed: 1, products: [{ id: 'general', libraries: [{ id: 'hooks', items: [null, 3] }], paths: [] }] },
+    ];
+    for (const w of weird) {
+      let e: string[] = [];
+      expect(() => (e = validateData(w, ids))).not.toThrow();
+      expect(e.length).toBeGreaterThan(0);
+    }
+  });
+});

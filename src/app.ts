@@ -82,7 +82,7 @@ export class App {
     root.append(this.drawer.root);
 
     this.wireEngine();
-    if (!this.capture && new URLSearchParams(location.search).has('perf')) {
+    if (!this.capture && new URLSearchParams(location.search).get('perf') === '1') {
       this.perf = new PerfCheck(this.engine, this.settings);
       root.append(this.perf.root);
       this.engine.events.frame = (dt) => this.perf?.frame(dt);

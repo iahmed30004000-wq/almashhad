@@ -450,7 +450,7 @@ export class Engine {
     this.stats.frameMs += (dt * 1000 - this.stats.frameMs) * 0.1;
     this.stats.fps = this.quality.fps;
     this.stats.calls = this.renderer.info.render.calls;
-    this.events.frame?.(dt);
+    this.events.frame?.(this.realDt > 0 ? this.realDt : dt);
   }
 
   private update(dt: number): void {

@@ -62,6 +62,7 @@ export interface CatalogIds {
 }
 
 const isInt = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= 0;
+const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
 /** يرجّع قائمة أخطاء بالعربي (فاضية = سليم). */
 export function validateData(d: unknown, ids: CatalogIds): string[] {
@@ -72,38 +73,61 @@ export function validateData(d: unknown, ids: CatalogIds): string[] {
   if (!isInt(o.layoutSeed)) err.push('layoutSeed لازم عدد صحيح');
   if (!Array.isArray(o.products)) return [...err, 'products لازم مصفوفة'];
   const seenP = new Set<string>();
-  for (const p of o.products) {
-    const pid = String(p?.id);
+  for (const p of o.products as unknown[]) {
+    if (!isObj(p)) {
+      err.push('منتج مش كائن');
+      continue;
+    }
+    const pid = String(p.id);
     if (!ids.products.includes(pid)) err.push(`منتج مجهول: ${pid}`);
     if (seenP.has(pid)) err.push(`منتج مكرر: ${pid}`);
     seenP.add(pid);
-    const libs = new Map<string, DataItem[]>();
-    for (const l of p.libraries ?? []) {
-      if (!ids.libraries.includes(l.id)) err.push(`${pid}: مكتبة مجهولة ${l.id}`);
-      if (libs.has(l.id)) err.push(`${pid}: مكتبة مكررة ${l.id}`);
-      libs.set(l.id, l.items ?? []);
+    if (!Array.isArray(p.libraries)) err.push(`${pid}: libraries لازم مصفوفة`);
+    if (!Array.isArray(p.paths)) err.push(`${pid}: paths لازم مصفوفة`);
+    const libs = new Map<string, number>();
+    for (const l of Array.isArray(p.libraries) ? (p.libraries as unknown[]) : []) {
+      if (!isObj(l) || !Array.isArray(l.items)) {
+        err.push(`${pid}: مكتبة غلط الشكل`);
+        continue;
+      }
+      const lid = String(l.id);
+      if (!ids.libraries.includes(lid)) err.push(`${pid}: مكتبة مجهولة ${lid}`);
+      if (libs.has(lid)) err.push(`${pid}: مكتبة مكررة ${lid}`);
+      const n = l.items.length;
+      libs.set(lid, n);
       const ranks = new Set<number>();
-      (l.items ?? []).forEach((it, i) => {
-        const at = `${pid}/${l.id}[${i}]`;
+      (l.items as unknown[]).forEach((raw, i) => {
+        const at = `${pid}/${lid}[${i}]`;
+        if (!isObj(raw)) {
+          err.push(`${at}: مش كائن`);
+          return;
+        }
+        const it = raw as Partial<DataItem>;
         if (typeof it.name !== 'string' || !it.name.trim()) err.push(`${at}: اسم فاضي`);
-        if (!STATES.includes(it.state)) err.push(`${at}: حالة غلط ${String(it.state)}`);
+        if (!STATES.includes(it.state as ItemState)) err.push(`${at}: حالة غلط ${String(it.state)}`);
         if (!isInt(it.uses)) err.push(`${at}: uses لازم عدد صحيح ≥ 0`);
-        if (!isInt(it.rank) || it.rank >= l.items.length || ranks.has(it.rank)) err.push(`${at}: rank لازم يكون فريد من 0 إلى ${l.items.length - 1}`);
+        if (!isInt(it.rank) || it.rank >= n || ranks.has(it.rank)) err.push(`${at}: rank لازم يكون فريد من 0 إلى ${n - 1}`);
         else ranks.add(it.rank);
-        if (!Array.isArray(it.ties) || it.ties.some((t) => !isInt(t) || t >= l.items.length || t === i)) err.push(`${at}: ties خارج المكتبة أو للقطعة نفسها`);
+        if (!Array.isArray(it.ties) || it.ties.some((t) => !isInt(t) || t >= n || t === i)) err.push(`${at}: ties خارج المكتبة أو للقطعة نفسها`);
         if (!Array.isArray(it.usedBy) || it.usedBy.some((u) => !ids.products.includes(u))) err.push(`${at}: usedBy فيه منتج مجهول`);
       });
     }
     const pathIds = new Set<string>();
-    for (const pa of p.paths ?? []) {
-      if (pathIds.has(pa.id)) err.push(`${pid}: مسار مكرر ${pa.id}`);
-      pathIds.add(pa.id);
-      if (!isInt(pa.videos)) err.push(`${pid}/${pa.id}: videos لازم عدد صحيح`);
-      if (!pa.steps?.length) err.push(`${pid}/${pa.id}: بدون خطوات`);
-      for (const s of pa.steps ?? []) {
-        const items = libs.get(s.library);
-        if (!items) err.push(`${pid}/${pa.id}: مكتبة غير موجودة بالمنتج ${s.library}`);
-        else if (!isInt(s.item) || s.item >= items.length) err.push(`${pid}/${pa.id}: قطعة غير موجودة ${s.library}[${s.item}]`);
+    for (const pa of Array.isArray(p.paths) ? (p.paths as unknown[]) : []) {
+      if (!isObj(pa)) {
+        err.push(`${pid}: مسار مش كائن`);
+        continue;
+      }
+      const paid = String(pa.id);
+      if (pathIds.has(paid)) err.push(`${pid}: مسار مكرر ${paid}`);
+      pathIds.add(paid);
+      if (!isInt(pa.videos)) err.push(`${pid}/${paid}: videos لازم عدد صحيح`);
+      if (!Array.isArray(pa.steps) || !pa.steps.length) err.push(`${pid}/${paid}: بدون خطوات`);
+      for (const s of Array.isArray(pa.steps) ? (pa.steps as unknown[]) : []) {
+        const st = isObj(s) ? s : {};
+        const n = libs.get(String(st.library));
+        if (n === undefined) err.push(`${pid}/${paid}: مكتبة غير موجودة بالمنتج ${String(st.library)}`);
+        else if (!isInt(st.item) || st.item >= n) err.push(`${pid}/${paid}: قطعة غير موجودة ${String(st.library)}[${String(st.item)}]`);
       }
     }
   }

@@ -54,6 +54,8 @@ export class PerfCheck {
   private idx = -1;
   private running = false;
   private begun = false;
+  private pending = false;
+  private pendingFor = 0;
   private engine: Engine;
   private settings: SettingsStore;
   private scratch = new Float32Array(MAX_FRAMES);
@@ -65,11 +67,11 @@ export class PerfCheck {
     this.startBtn.addEventListener('click', () => this.start());
     this.copyBtn = el('button', { class: 'perf-copy', type: 'button', text: T.perf.copy, hidden: true });
     this.copyBtn.addEventListener('click', () => void this.copy());
-    const close = el('button', { class: 'x perf-x', type: 'button', 'aria-label': T.perf.close, text: '✕' });
+    const close = el('button', { class: 'x perf-x', type: 'button', 'aria-label': T.perf.close, text: T.perf.closeMark });
     close.addEventListener('click', () => this.root.remove());
     this.status = el('p', { class: 'perf-status', role: 'status', 'aria-live': 'polite' });
     this.body = el('div', { class: 'perf-body' });
-    this.out = el('textarea', { class: 'perf-json', readonly: true, rows: 4, 'aria-label': 'JSON', hidden: true });
+    this.out = el('textarea', { class: 'perf-json', readonly: true, rows: 4, 'aria-label': T.perf.jsonLabel, hidden: true });
     this.root = el(
       'section',
       { class: 'perf', 'aria-label': T.perf.title },
@@ -105,7 +107,8 @@ export class PerfCheck {
 
   /** نادِها كل إطار من حلقة المحرك بالزمن الحقيقي. */
   frame(dt: number): void {
-    if (!this.running || dt <= 0 || dt > 1) return;
+    if (!this.running || dt <= 0) return;
+    dt = Math.min(dt, 10);
     const nav = this.engine.nav;
     if (!this.begun) {
       if (nav.settled && nav.level === 0) {
@@ -115,6 +118,13 @@ export class PerfCheck {
       return;
     }
     const seg = this.segs[this.idx];
+    if (this.pending) {
+      // الانتقال ما قبل يبدأ (مثلاً لسا بنص حركة): جرّب بكل إطار، وبعد 5 ثواني الفحص بيفشل بوضوح
+      this.pendingFor += dt;
+      if (this.startMove(seg.step.kind)) this.pending = false;
+      else if (this.pendingFor > 5) return this.abort();
+      return;
+    }
     seg.secs += dt;
     if (seg.skipped < SKIP) seg.skipped++;
     else if (seg.n < MAX_FRAMES) seg.ms[seg.n++] = dt * 1000;
@@ -130,9 +140,24 @@ export class PerfCheck {
     if (this.idx >= this.segs.length) return this.finish();
     const { kind } = this.segs[this.idx].step;
     this.status.textContent = `${this.idx + 1} / ${this.segs.length}`;
-    // الانتقال يبدأ من أول إطار بالمقطع
-    if (kind === 'enter') this.engine.nav.enter(this.idx === 1 ? 1 : 0);
-    else if (kind === 'exit') this.engine.nav.exit();
+    // الانتقال يبدأ من أول إطار بالمقطع (ولو رفضه المحرك نعيد المحاولة)
+    this.pending = kind !== 'rest';
+    this.pendingFor = 0;
+    if (this.pending && this.startMove(kind)) this.pending = false;
+  }
+
+  private startMove(kind: Step['kind']): boolean {
+    const nav = this.engine.nav;
+    return kind === 'enter' ? nav.enter(this.idx === 1 ? 1 : 0) : nav.exit();
+  }
+
+  private abort(): void {
+    this.running = false;
+    this.pending = false;
+    this.status.textContent = T.perf.failed;
+    this.status.classList.add('bad');
+    this.startBtn.disabled = false;
+    this.startBtn.textContent = T.perf.again;
   }
 
   private label(s: Step): string {

@@ -222,6 +222,7 @@ export function regionEdges(p: Product): { a: number; b: number; w: number }[] {
 
 export const DEMO = demoJson as unknown as DemoData;
 
+/** layoutSeed غير layoutSeed الملف بيحرّك المواضع بس؛ روابط القطع (ties) محسوبة على مواضع بذرة الملف. */
 export function buildWorld(data: DemoData = DEMO, layoutSeed: number = data.layoutSeed): World {
   const problems = validateData(data, { products: [CATALOG.general.id, ...CATALOG.products.map((p) => p.id)], libraries: CATALOG.libraries.map((l) => l.id) });
   if (problems.length) throw new Error(`ملف البيانات غلط: ${problems.slice(0, 5).join(' | ')}`);
