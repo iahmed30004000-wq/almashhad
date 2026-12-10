@@ -1,6 +1,7 @@
 // بيانات تجريبية مخترعة بالكامل (نموذج). ما في ولا اتصال بأي نظام. كل شي مولّد من بذرة ثابتة.
 // البنية: الكون ← عنقود منتج (+ عنقود «عام») ← مكتبة (منطقة مسمّاة) ← عنصر ← عصبون.
 // قوائم المنتجات والمكتبات من catalog.json، مش من الكود.
+import { T } from '../i18n/ar';
 import { CATALOG, type LibraryDef } from '../settings/catalog';
 import { clamp, dist, gauss, hashStr, int, mulberry32, pick, range, unitSphere, type Rand, type V3 } from './rng';
 
@@ -81,7 +82,6 @@ export const R_REGION = 9;
 export const R_NEURON = 2.2;
 
 const STATE_RANK: Record<ItemState, number> = { win: 0, test: 0.25, new: 0.4, ok: 0.5, planned: 0.6, tired: 0.9, refused: 1 };
-const AGENTS = ['وكيل التجميع', 'وكيل البحث', 'وكيل الكتابة', 'أحمد'];
 
 function pickState(r: Rand, mix: Record<string, number>): ItemState {
   const entries = Object.entries(mix);
@@ -167,7 +167,7 @@ function buildItems(def: LibraryDef, productIndex: number, productName: string, 
       size: 0.17 + 0.2 * (1 - rk) ** 1.3 + (states[i] === 'win' ? 0.06 : 0),
       productName,
       source: pick(r, sources),
-      addedBy: pick(r, AGENTS),
+      addedBy: pick(r, T.agents),
       ties: [],
       usedBy: [...new Set(usedBy)],
       seed: Math.floor(r() * 4294967295),
@@ -298,7 +298,7 @@ function buildPaths(regions: Region[], productIndex: number, r: Rand): VideoPath
     steps.push(pickFrom(endings, lo, hi, used));
     return { id, name, productIndex, steps, win, videos: win ? 6 + Math.floor(r() * 9) : 2 + Math.floor(r() * 4) };
   };
-  return [mk(`p${productIndex}-win`, 'المسار الرابح', true, 0, 0.12), mk(`p${productIndex}-test`, 'مسار قيد التجربة', false, 0.25, 0.55)];
+  return [mk(`p${productIndex}-win`, T.pathNameWin, true, 0, 0.12), mk(`p${productIndex}-test`, T.pathNameTest, false, 0.25, 0.55)];
 }
 
 export function buildWorld(seed = 20261210): World {

@@ -94,7 +94,7 @@ export class App {
       });
       document.addEventListener('visibilitychange', () => {
         if (document.hidden) this.audio?.disable();
-        else if (this.settings.bool('sound.on')) void this.audio?.enable();
+        else if (this.settings.bool('sound.on')) void this.audio?.enable().catch(() => this.audioFailed());
       });
     }
     this.applyInsets(true);

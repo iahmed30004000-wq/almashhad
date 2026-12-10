@@ -18,6 +18,8 @@ export interface Palette {
   bgDeep: RGB;
   nebA: RGB;
   nebB: RGB;
+  bioA: RGB;
+  bioB: RGB;
 }
 
 export function readPalette(s: SettingsStore): Palette {
@@ -45,6 +47,8 @@ export function readPalette(s: SettingsStore): Palette {
     bgDeep: hexToRgb(s.str('color.bgDeep')),
     nebA: hexToRgb(s.str('color.nebulaA')),
     nebB: hexToRgb(s.str('color.nebulaB')),
+    bioA: hexToRgb(s.str('color.bioA')),
+    bioB: hexToRgb(s.str('color.bioB')),
   };
 }
 

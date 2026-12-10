@@ -177,8 +177,8 @@ export class Engine {
         uDeep: { value: new THREE.Color() },
         uNebA: { value: new THREE.Color() },
         uNebB: { value: new THREE.Color() },
-        uBioA: { value: new THREE.Color('#e0407a') },
-        uBioB: { value: new THREE.Color('#2fa89a') },
+        uBioA: { value: new THREE.Color() },
+        uBioB: { value: new THREE.Color() },
         uViewRot: { value: this.bgMat3 },
         uTan: { value: new THREE.Vector2(1, 1) },
         uDepth: { value: 0 },
@@ -304,6 +304,8 @@ export class Engine {
     u.uDeep.value.setRGB(...this.palette.bgDeep);
     u.uNebA.value.setRGB(...this.palette.nebA);
     u.uNebB.value.setRGB(...this.palette.nebB);
+    u.uBioA.value.setRGB(...this.palette.bioA);
+    u.uBioB.value.setRGB(...this.palette.bioB);
   }
 
   // ───────── الجودة والحجم

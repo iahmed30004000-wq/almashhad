@@ -103,6 +103,9 @@ export const T = {
   trialShort: 'تجريبي',
   usedByLabel: 'منتج يستخدمه',
   audioFailed: 'ما قدرنا نشغّل الصوت على هالجهاز',
+  agents: ['وكيل التجميع', 'وكيل البحث', 'وكيل الكتابة', 'أحمد'],
+  pathNameWin: 'المسار الرابح',
+  pathNameTest: 'مسار قيد التجربة',
   titleCard: (level: number, name: string) => `${['', 'عنقود', 'مكتبة', 'قطعة'][level] ?? ''} ${name}`.trim(),
 } as const;
 

@@ -100,7 +100,8 @@ export class DepthNavigator {
   }
 
   beginGesture(): void {
-    this.gestureFrom = Math.round(this.D);
+    // لو في انتقال شغّال فهو أصلاً معلَن: نعتبر وجهته نقطة البداية
+    this.gestureFrom = this.anim ? Math.round(this.anim.to) : Math.round(this.D);
     this.anim = null;
     this.gesture = true;
   }

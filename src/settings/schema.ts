@@ -94,6 +94,8 @@ export const DEFS: Def[] = [
   { key: 'color.bgDeep', group: 'color', kind: 'color', label: 'لون عمق الكون', default: '#02030a' },
   { key: 'color.nebulaA', group: 'color', kind: 'color', label: 'ضباب الكون (أول)', default: '#2a3bff' },
   { key: 'color.nebulaB', group: 'color', kind: 'color', label: 'ضباب الكون (ثاني)', default: '#a32bd6' },
+  { key: 'color.bioA', group: 'color', kind: 'color', label: 'لون الحياة العضوية (أول)', default: '#e0407a' },
+  { key: 'color.bioB', group: 'color', kind: 'color', label: 'لون الحياة العضوية (ثاني)', default: '#2fa89a' },
   { key: 'color.path', group: 'color', kind: 'color', label: 'لون تيار مسار الفيديو', default: '#6fe3ff' },
   { key: 'color.spark', group: 'color', kind: 'color', label: 'لون شرارة العصبون', default: '#e9fbff' },
 
