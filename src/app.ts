@@ -328,6 +328,8 @@ export class App {
 
   // ───────── الإطار
   /** بعد كل engine.step: حدّث الواجهة والصوت. */
+  private wasSpiking = false;
+
   tick(): void {
     const e = this.engine;
     this.hud.frame(e.labels());
@@ -337,7 +339,10 @@ export class App {
         this.audio.setDepth(D);
         this.lastDepthSent = D;
       }
-      if (e.neuron.spike.active) this.audio.spikeProgress(e.neuron.spike.progress);
+      const spiking = e.neuron.spike.active;
+      if (spiking) this.audio.spikeProgress(e.neuron.spike.progress);
+      else if (this.wasSpiking) this.audio.stopSpikeGlide();
+      this.wasSpiking = spiking;
     }
     if (this.hintUntil && e.time > this.hintUntil) {
       this.hintUntil = 0;
