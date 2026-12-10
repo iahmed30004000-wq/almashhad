@@ -283,3 +283,15 @@
 .ctl input[type='color'] { height: 40px; width: 52px; }
 .tg { position: relative; }
 .tg::after { content: ''; position: absolute; inset: -9px -6px; }
+
+/* فحص الأداء على الجهاز (?perf=1) */
+.perf { position: fixed; z-index: 60; inset-inline-start: 10px; top: 10px; width: min(460px, calc(100vw - 20px)); max-height: 78vh; overflow: auto; padding: 12px 14px; border-radius: 16px; background: rgba(6, 10, 24, 0.94); border: 1px solid var(--line); color: var(--ink); display: grid; gap: 10px; }
+.perf header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.perf-act { display: flex; gap: 8px; flex-wrap: wrap; }
+.perf-go, .perf-copy { min-height: 44px; padding: 8px 16px; border-radius: 12px; border: 1px solid var(--cyan); background: rgba(111, 227, 255, 0.12); color: var(--ink); font: inherit; }
+.perf-go:disabled { opacity: 0.5; }
+.perf-status.bad { color: #ff8b97; }
+.perf-tbl { width: 100%; border-collapse: collapse; font-size: 12px; }
+.perf-tbl th, .perf-tbl td { padding: 5px 6px; text-align: start; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.perf-tbl tr.bad td { color: #ff8b97; }
+.perf-json { width: 100%; background: rgba(0, 0, 0, 0.4); color: var(--dim); border: 1px solid var(--line); border-radius: 10px; font: 11px/1.4 monospace; direction: ltr; }

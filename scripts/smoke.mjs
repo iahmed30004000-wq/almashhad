@@ -44,6 +44,19 @@ try {
       check(before !== after, `${name}: switch ${cls} toggles`);
       await page.click(`.${cls}`);
     }
+    // إيقاف الدوران التلقائي (WCAG 2.2.2): مفتاح ظاهر، وبيوقف الدوران فعلاً
+    const yaw = () => page.evaluate(() => window.__app.engine.yaw);
+    await page.evaluate(() => window.__app.settings.set('motion.autoRotate', true));
+    const yawA = await yaw();
+    await page.waitForTimeout(3500);
+    check(Math.abs((await yaw()) - yawA) > 1e-4, `${name}: self-turning is on by default and turns the scene`);
+    await page.click('.sw-rotate');
+    check((await page.getAttribute('.sw-rotate', 'aria-checked')) === 'false', `${name}: pause switch shows off`);
+    await page.waitForTimeout(300);
+    const yawB = await yaw();
+    await page.waitForTimeout(3000);
+    check(Math.abs((await yaw()) - yawB) < 1e-6, `${name}: paused scene stays still`);
+    await page.click('.sw-rotate');
     await page.click('.sw-quality');
     check(['high', 'medium', 'low', 'auto'].includes(await page.getAttribute('.sw-quality', 'data-mode')), `${name}: quality switch cycles`);
     await page.evaluate(() => window.__app.settings.set('quality.mode', 'auto'));
@@ -110,6 +123,38 @@ try {
 
     await page.waitForTimeout(800);
     check(errors.length === 0, `${name}: no console errors${errors.length ? ` -> ${errors.slice(0, 3).join(' | ')}` : ''}`);
+    await ctx.close();
+  }
+
+  // فحص الأداء على الجهاز: يمشي المستويات ويطلّع جدول وتقرير (بمتصفح برمجي: الأرقام مش للجوال)
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('console', (m) => {
+      if ((m.type() === 'error' || m.type() === 'warning') && !IGNORE.some((r) => r.test(m.text()))) errors.push(`${m.type()}: ${m.text()}`);
+    });
+    page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));
+    await page.goto(`${base}/?perf=1`, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__app, null, { timeout: 20000 });
+    check((await page.locator('.perf').count()) === 1, 'perf: overlay is present with ?perf=1');
+    await page.evaluate(() => window.__app.settings.set('perf.dwellSeconds', 1, false));
+    await page.click('.perf-go');
+    await page.waitForSelector('.perf-tbl', { timeout: 280000 });
+    check((await page.locator('.perf-tbl tbody tr').count()) === 10, 'perf: table has one row per step (4 rests, 3 enters, 3 exits)');
+    const rep = await page.evaluate(() => window.__perfReport);
+    check(rep && rep.rows.length === 10 && rep.rows.every((r) => r.frames > 0), 'perf: report has frames for every step');
+    check(!!(await page.inputValue('.perf-json')), 'perf: copyable JSON is filled');
+    await page.waitForTimeout(500);
+    check(errors.length === 0, `perf: no console errors${errors.length ? ` -> ${errors.slice(0, 3).join(' | ')}` : ''}`);
+    await ctx.close();
+  }
+  {
+    const ctx = await browser.newContext({ viewport: { width: 430, height: 932 } });
+    const page = await ctx.newPage();
+    await page.goto(base, { waitUntil: 'load' });
+    await page.waitForFunction(() => window.__app, null, { timeout: 20000 });
+    check((await page.locator('.perf').count()) === 0, 'perf: overlay absent without ?perf=1');
     await ctx.close();
   }
 } finally {

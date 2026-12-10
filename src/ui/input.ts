@@ -25,7 +25,7 @@ export function attachInput(target: HTMLElement, engine: Engine, hooks: InputHoo
   };
 
   const down = (e: PointerEvent) => {
-    if ((e.target as HTMLElement).closest('.panel,.drawer,.top,.zoom,.hint-bar')) return;
+    if ((e.target as HTMLElement).closest('.panel,.drawer,.top,.zoom,.hint-bar,.perf')) return;
     target.setPointerCapture(e.pointerId);
     pts.set(e.pointerId, { x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, t0: performance.now(), moved: false });
     hooks.onInteract();
@@ -92,7 +92,7 @@ export function attachInput(target: HTMLElement, engine: Engine, hooks: InputHoo
   };
 
   const wheel = (e: WheelEvent) => {
-    if ((e.target as HTMLElement).closest('.panel,.drawer')) return;
+    if ((e.target as HTMLElement).closest('.panel,.drawer,.perf')) return;
     e.preventDefault();
     hooks.onInteract();
     const unit = e.deltaMode === 1 ? 32 : 1;

@@ -17,7 +17,8 @@
     "test": "vitest run",
     "scan:secrets": "node scripts/scan-secrets.mjs",
     "smoke": "node scripts/smoke.mjs",
-    "capture": "node scripts/capture/run.mjs"
+    "capture": "node scripts/capture/run.mjs",
+    "data:gen": "node scripts/gen-demo-data.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
