@@ -53,3 +53,14 @@ npm run capture        # video + screenshots into capture-out/ (approved ones go
 
 Target: Samsung Galaxy S26 Ultra at 60 fps. Weaker devices step down automatically (`src/scene/quality.ts`, every threshold is a
 setting) and never fall below 30 fps on the lowest tier. No allocation per frame. The page makes no request outside its origin.
+
+## Compact instructions
+
+When the conversation is summarised, keep: the main task and its definition of done, the plan and the current step, the important
+decisions, and the files being changed. Drop: exploration, long command output, and file contents that can be re-read. After every
+summary, and at the start of every reply after an interruption, read `docs/STATE.md` first. It is the reference, not memory.
+
+- Update `docs/STATE.md` (60 lines at most) at the end of every step.
+- Wide searches (several files or the whole repository) go to an `Explore` subagent; the main session takes the conclusion only.
+- Read only the part of a file that is needed. Cut long command output with `tail` or `grep`.
+- One task per session. Do not re-read long documents each time.
