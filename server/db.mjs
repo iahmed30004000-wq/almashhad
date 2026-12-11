@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 const MIGRATIONS = fileURLToPath(new URL('./migrations/', import.meta.url));
 
 export function createPool(databaseUrl) {
+  // تقني: حجم التجمّع وأزمنة الاتصال والاستعلام
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 4000, query_timeout: 3000, idleTimeoutMillis: 30000 });
   pool.on('error', (e) => console.error('db idle error', e.code ?? e.message));
   return pool;

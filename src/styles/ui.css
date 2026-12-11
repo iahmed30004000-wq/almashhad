@@ -295,3 +295,11 @@
 .perf-tbl th, .perf-tbl td { padding: 5px 6px; text-align: start; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .perf-tbl tr.bad td { color: #ff8b97; }
 .perf-json { width: 100%; background: rgba(0, 0, 0, 0.4); color: var(--dim); border: 1px solid var(--line); border-radius: 10px; font: 11px/1.4 monospace; direction: ltr; }
+
+/* إعدادات النظام (الخادم) بدرج الإعدادات */
+.g-head.static { cursor: default; }
+.srv-row { display: grid; grid-template-columns: 1fr auto; gap: 8px 10px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+.srv-row label { grid-column: 1 / -1; font-size: 14px; }
+.srv-row input { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; font-size: 16px; width: 100%; }
+.srv-row button { min-height: 44px; min-width: 64px; }
+.srv-row .hint { grid-column: 1 / -1; min-height: 18px; }

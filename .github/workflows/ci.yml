@@ -50,6 +50,7 @@ jobs:
           docker build -f docker/backup.Dockerfile -t bk-check .
           docker run --rm --network host -v "$PWD/scripts:/s:ro" -e DATABASE_URL="$TEST_DATABASE_URL" -e SCRATCH_DATABASE_URL=postgres://postgres@127.0.0.1:5432/mashhad_scratch bk-check sh /s/backup-check.sh
       - run: npm run scan:secrets
+      - run: npm run check:numbers
       - run: npm run build
       - name: The built site runs without a server (classic script, relative paths)
         run: |
@@ -122,6 +123,9 @@ jobs:
           curl -sf -c jar -H 'content-type: application/json' -d "{\"email\":\"owner@example.test\",\"password\":\"$PW\"}" http://localhost:3000/api/login
           curl -sf -b jar http://localhost:3000/ | grep -q '<canvas'
           curl -sf -b jar http://localhost:3000/api/me | grep -q owner@example.test
+          TOKEN="$(docker exec app node server/cli.mjs token:create ci-reader settings:read | tail -n1)"
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $TOKEN" http://localhost:3000/api/settings)" = "200" ]
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'content-type: application/json' -H "authorization: Bearer $TOKEN" -d '{"value":5}' http://localhost:3000/api/settings/auth.sessionDays)" = "403" ]
       - name: The backup container backs up, and a restore into an empty database matches
         run: |
           docker volume create bk

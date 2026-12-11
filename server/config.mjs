@@ -17,15 +17,14 @@ export function loadConfig(env = process.env) {
     return null;
   }
   if (!databaseUrl) throw new Error('DATABASE_URL ناقص');
+  // تقني: طول سر التوقيع الأدنى
   if (authSecret.length < 32) throw new Error('AUTH_SECRET لازم 32 حرف على الأقل');
   return {
     databaseUrl,
     authSecret,
-    sessionDays: num(env.SESSION_DAYS, 30, 1, 365),
+    // مدة الجلسة وحدود محاولات الدخول انتقلت لجدول الإعدادات (server/settings.mjs)
+    // تقني: حدود تكلفة bcrypt (الافتراضي 12)
     bcryptCost: num(env.BCRYPT_COST, 12, 4, 15),
-    loginMaxFailsPerIp: num(env.LOGIN_MAX_FAILS_PER_IP, 8, 1, 1000),
-    loginMaxFailsPerEmail: num(env.LOGIN_MAX_FAILS_PER_EMAIL, 50, 1, 10000),
-    loginWindowMinutes: num(env.LOGIN_WINDOW_MINUTES, 15, 1, 1440),
     secureCookie: env.COOKIE_SECURE ? env.COOKIE_SECURE !== '0' : production,
     trustProxy: env.TRUST_PROXY === '1',
   };

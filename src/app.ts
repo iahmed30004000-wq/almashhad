@@ -9,7 +9,7 @@ import { el } from './ui/dom';
 import { buildSwitches } from './ui/switches';
 import { Hud } from './ui/hud';
 import { Panel } from './ui/panel';
-import { SettingsPanel } from './ui/settingsPanel';
+import { SettingsPanel, type ServerSetting } from './ui/settingsPanel';
 import { attachInput } from './ui/input';
 import { PerfCheck } from './ui/perf';
 
@@ -199,7 +199,21 @@ export class App {
     fetch('/api/me', { credentials: 'same-origin' })
       .then((r) => (r.ok ? r.json() : null))
       .then((j: { email?: string } | null) => {
-        if (j && typeof j.email === 'string') this.drawer.setAccount(j.email);
+        if (!j || typeof j.email !== 'string') return;
+        this.drawer.setAccount(j.email);
+        return fetch('/api/settings', { credentials: 'same-origin' })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d: { settings?: ServerSetting[] } | null) => {
+            if (!d?.settings) return;
+            this.drawer.setServer(d.settings, async (key, value) => {
+              try {
+                const r = await fetch(`/api/settings/${key}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }), credentials: 'same-origin' });
+                return r.ok;
+              } catch {
+                return false;
+              }
+            });
+          });
       })
       .catch(() => {});
   }

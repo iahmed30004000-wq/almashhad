@@ -1,0 +1,71 @@
+// الإعدادات التجارية والتشغيلية: صفوف بجدول settings يغيّرها أحمد من شاشة الإعدادات، والخادم بيقراها وقت الاستخدام
+// (بدون نشر). هاد الملف هو المكان الوحيد اللي بتنكتب فيه الأرقام الافتراضية؛ فحص CI (scripts/check-numbers.mjs) بيمنعها من الكود.
+import { recordEvent } from './events.mjs';
+
+export const DEFS = [
+  { key: 'auth.sessionDays', def: 30, min: 1, max: 365 }, // مدة جلسة الدخول بالأيام
+  { key: 'auth.maxFailsPerIp', def: 8, min: 1, max: 1000 }, // محاولات دخول فاشلة قبل الإيقاف المؤقت (لكل عنوان)
+  { key: 'auth.maxFailsPerEmail', def: 50, min: 1, max: 10000 }, // نفس الشي لكل إيميل
+  { key: 'auth.windowMinutes', def: 15, min: 1, max: 1440 }, // نافذة العدّ بالدقايق
+];
+
+const BY_KEY = new Map(DEFS.map((d) => [d.key, d]));
+
+export function checkValue(def, value) {
+  return typeof value === 'number' && Number.isInteger(value) && value >= def.min && value <= def.max;
+}
+
+/** ttlMs: كم ثانية نخزّن القراءة بالذاكرة (التغيير من نفس العملية بيبطّلها فوراً؛ من عملية ثانية بيبان بعد المدة). */
+export function createSettings({ pool, ttlMs, now = Date.now }) {
+  let cache = null;
+  let at = 0;
+  async function load() {
+    if (cache && now() - at < ttlMs) return cache;
+    const rows = (await pool.query('SELECT key, value, changed_by, changed_at FROM settings')).rows;
+    const stored = new Map(rows.map((r) => [r.key, r]));
+    const m = new Map();
+    for (const d of DEFS) {
+      const r = stored.get(d.key);
+      // قيمة تالفة أو برّا المدى بالقاعدة ما بتُستعمل: الافتراضي أأمن من قيمة غلط
+      const ok = r && checkValue(d, r.value);
+      m.set(d.key, { ...d, value: ok ? r.value : d.def, changedBy: ok ? r.changed_by : null, changedAt: ok ? r.changed_at : null });
+    }
+    cache = m;
+    at = now();
+    return m;
+  }
+  return {
+    async get(key) {
+      const e = (await load()).get(key);
+      if (!e) throw new Error(`إعداد غير معروف: ${key}`);
+      return e.value;
+    },
+    async all() {
+      return [...(await load()).values()].map(({ key, def, min, max, value, changedBy, changedAt }) => ({ key, value, default: def, min, max, changedBy, changedAt }));
+    },
+    /** تغيير إعداد + حدث بنفس المعاملة. بيرمي { status, code } لو المفتاح أو القيمة غلط. */
+    async set(key, value, actor) {
+      const d = BY_KEY.get(key);
+      if (!d) throw Object.assign(new Error('unknown_key'), { status: 404 });
+      if (!checkValue(d, value)) throw Object.assign(new Error('bad_value'), { status: 422 });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const prev = (await client.query('SELECT value FROM settings WHERE key = $1 FOR UPDATE', [key])).rows[0]?.value ?? d.def;
+        await client.query(
+          `INSERT INTO settings (key, value, changed_by) VALUES ($1, $2, $3)
+           ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, changed_by = EXCLUDED.changed_by, changed_at = now()`,
+          [key, JSON.stringify(value), actor],
+        );
+        await recordEvent(client, { actor, verb: 'setting.update', entity: 'setting', entityId: key, summary: `${prev} → ${value}` });
+        await client.query('COMMIT');
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        client.release();
+      }
+      cache = null;
+    },
+  };
+}
