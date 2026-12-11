@@ -6,13 +6,13 @@ import { listEvents } from './events.mjs';
 const DEFAULT_LIMIT = 50; // تقني: عدد الأحداث الافتراضي بالرد
 const MAX_LIMIT = 200; // تقني: أقصى عدد بالرد
 
-export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens'];
+export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links'];
 export const principalOfSession = (email) => ({ kind: 'session', name: email, scopes: SCOPES });
 
 const fail = (status, error) => ({ status, body: { error } });
 
 /** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
-export async function route({ method, path, query, principal, body, settings, tokens, pool }) {
+export async function route({ method, path, query, principal, body, settings, tokens, pool, links }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
   // (sessionOnly = الطالب هو جلسة أحمد)
@@ -63,6 +63,30 @@ export async function route({ method, path, query, principal, body, settings, to
       throw e;
     }
     return { status: 200, body: { ok: true } };
+  }
+
+  // ---- المرحلة 5: المنتجات، الحسابات الخارجية («صفحاتي» والمصادر الممنوعة)، الروابط
+  if (links && path === '/api/products') {
+    if (method === 'GET') return need('catalog:read') ? { status: 200, body: { products: await links.listProducts() } } : fail(403, 'forbidden');
+    if (method === 'POST') return need('catalog:write') ? links.saveProduct((await body()) ?? {}, principal.name) : fail(403, 'forbidden');
+  }
+  if (links && path === '/api/accounts') {
+    if (method === 'GET') return need('catalog:read') ? { status: 200, body: { accounts: await links.listAccounts({ own: query.get('own') === '1' }) } } : fail(403, 'forbidden');
+    // «صفحاتي» والمصادر الممنوعة بتحدّد شو بينرفض: التعديل لجلسة أحمد بس (توكن ما بيقدر يشيل صفحة من القائمة)
+    if (method === 'POST') return sessionOnly && need('catalog:write') ? links.saveAccount((await body()) ?? {}, principal.name) : fail(403, 'forbidden');
+  }
+  if (links && path === '/api/links') {
+    if (method === 'GET') {
+      if (!need('links:read')) return fail(403, 'forbidden');
+      const n = Number.parseInt(query.get('limit') ?? '', 10);
+      return { status: 200, body: { links: await links.listLinks(n, { session: sessionOnly }) } };
+    }
+    if (method === 'POST') {
+      if (!need('links:write')) return fail(403, 'forbidden');
+      const data = (await body()) ?? {};
+      if (typeof data.url !== 'string') return fail(422, 'bad_url');
+      return links.addLink({ url: data.url, productCode: typeof data.productCode === 'string' ? data.productCode : undefined, account: typeof data.account === 'string' ? data.account : undefined }, principal.name, { session: sessionOnly, detail: sessionOnly || need('catalog:read') });
+    }
   }
   return fail(405, 'method_not_allowed');
 }

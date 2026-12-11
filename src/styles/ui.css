@@ -303,3 +303,9 @@
 .srv-row input { min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; font-size: 16px; width: 100%; }
 .srv-row button { min-height: 44px; min-width: 64px; }
 .srv-row .hint { grid-column: 1 / -1; min-height: 18px; }
+
+/* صفحاتي (قائمة الحسابات الممنوع الجلب منها) */
+.own-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); }
+.own-add { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.own-add select, .own-add input { min-height: 44px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; font-size: 16px; min-width: 0; }
+.own-add button { min-height: 44px; min-width: 64px; }

@@ -9,6 +9,7 @@ import { createPool, migrate } from './db.mjs';
 import { createAuth } from './auth.mjs';
 import { createSettings } from './settings.mjs';
 import { createTokens } from './tokens.mjs';
+import { createLinks } from './links.mjs';
 import { API_PREFIXES, principalOfSession, route } from './api.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -106,7 +107,7 @@ const sameOriginJson = (req) => isJson(req) && sameOrigin(req);
  * options.auth: مخرجات createAuth أو null (بدون دخول: تطوير وفحص المتصفح). options.pool: للـ health.
  * بدون auth الموقع مفتوح؛ وبالإنتاج loadConfig بيمنع هالحالة إلا بـ ALLOW_OPEN=1.
  */
-export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null } = {}) {
+export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null } = {}) {
   let dbCache = { at: 0, v: 'off' };
   const dbState = async () => {
     if (!pool) return 'off';
@@ -201,6 +202,7 @@ export function createApp({ auth = null, pool = null, trustProxy = false, settin
             settings,
             tokens,
             pool,
+            links,
             body: async () => {
               try {
                 return JSON.parse(await readBody(req));
@@ -280,7 +282,8 @@ export async function startFromEnv(env = process.env) {
   const settings = createSettings({ pool, ttlMs: SETTINGS_TTL_MS });
   const auth = createAuth({ pool, config, settings });
   const tokens = createTokens({ pool });
-  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens }), pool, auth, config, settings, tokens };
+  const links = createLinks({ pool });
+  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links }), pool, auth, config, settings, tokens, links };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

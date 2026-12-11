@@ -14,7 +14,7 @@ export default tseslint.config(
   },
   {
     files: ['scripts/**', 'server/**', 'tests/**'],
-    languageOptions: { globals: { URL: 'readonly', fetch: 'readonly', window: 'readonly', document: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly', getComputedStyle: 'readonly', CSSAnimation: 'readonly', OfflineAudioContext: 'readonly', btoa: 'readonly', Buffer: 'readonly', TextEncoder: 'readonly', location: 'readonly' } },
+    languageOptions: { globals: { URL: 'readonly', fetch: 'readonly', window: 'readonly', document: 'readonly', setTimeout: 'readonly', clearTimeout: 'readonly', getComputedStyle: 'readonly', CSSAnimation: 'readonly', OfflineAudioContext: 'readonly', btoa: 'readonly', Buffer: 'readonly', TextEncoder: 'readonly', location: 'readonly', AbortSignal: 'readonly', URLSearchParams: 'readonly' } },
     rules: { 'no-console': 'off' },
   },
 );
