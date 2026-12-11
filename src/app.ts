@@ -197,11 +197,12 @@ export class App {
   private loadAccount(): void {
     if (this.capture || !/^https?:$/.test(location.protocol)) return;
     const get = (url: string) => fetch(url, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null));
-    // الطلبين بالتوازي: من هو المسجّل + إعدادات الخادم (الثاني بيفشل 401 بدون دخول وبنتجاهله)
-    Promise.all([get('/api/me'), get('/api/settings')])
-      .then(([me, st]: [{ email?: string } | null, { settings?: ServerSetting[] } | null]) => {
+    // بالتسلسل: /api/settings بنطلبه بس لما الخادم يقول إن في حساب (بوضع التجربة المفتوح ما في هالمسار، ولا نبغى 404 بالكونسول)
+    get('/api/me')
+      .then(async (me: { email?: string } | null) => {
         if (!me || typeof me.email !== 'string') return;
         this.drawer.setAccount(me.email);
+        const st: { settings?: ServerSetting[] } | null = await get('/api/settings');
         if (!st?.settings) return;
         this.drawer.setServer(st.settings, async (key, value) => {
           try {
