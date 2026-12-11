@@ -9,7 +9,7 @@ import { el } from './ui/dom';
 import { buildSwitches } from './ui/switches';
 import { Hud } from './ui/hud';
 import { Panel } from './ui/panel';
-import { SettingsPanel, type ServerSetting } from './ui/settingsPanel';
+import { SettingsPanel, type OwnAccount, type ServerSetting } from './ui/settingsPanel';
 import { attachInput } from './ui/input';
 import { PerfCheck } from './ui/perf';
 
@@ -202,6 +202,23 @@ export class App {
       .then(async (me: { email?: string } | null) => {
         if (!me || typeof me.email !== 'string') return;
         this.drawer.setAccount(me.email);
+        const loadOwn = async (): Promise<OwnAccount[] | null> => {
+          const a: { accounts?: (OwnAccount & { isOwn?: boolean })[] } | null = await get('/api/accounts').catch(() => null);
+          return a?.accounts ? a.accounts.filter((x) => x.isOwn).map(({ platform, handle }) => ({ platform, handle })) : null;
+        };
+        const own = await loadOwn();
+        if (own) {
+          this.drawer.setOwnPages(own, {
+            save: async (platform, handle, isOwn) => {
+              try {
+                const r = await fetch('/api/accounts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ platform, handle, isOwn }), credentials: 'same-origin' });
+                return r.ok ? await loadOwn() : null;
+              } catch {
+                return null;
+              }
+            },
+          });
+        }
         const st: { settings?: ServerSetting[] } | null = await get('/api/settings');
         if (!st?.settings) return;
         this.drawer.setServer(st.settings, async (key, value) => {

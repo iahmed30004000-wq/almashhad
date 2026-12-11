@@ -2,7 +2,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { recordEvent } from './events.mjs';
 
-export const SCOPES = ['settings:read', 'settings:write', 'events:read'];
+export const SCOPES = ['settings:read', 'settings:write', 'events:read', 'catalog:read', 'catalog:write', 'links:read', 'links:write'];
 const PREFIX = 'msh_';
 const SHORT_ID = 8; // تقني: طول بداية المعرّف بالاسم بالسجل
 const MAX_ACTIVE = 50; // تقني: سقف التوكنات الفعّالة

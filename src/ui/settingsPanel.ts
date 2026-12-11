@@ -13,6 +13,15 @@ export interface ServerSetting {
   max: number;
 }
 
+export interface OwnAccount {
+  platform: string;
+  handle: string;
+}
+export interface OwnPagesApi {
+  /** يرجّع القائمة المحدّثة، أو null لو فشل */
+  save: (platform: string, handle: string, isOwn: boolean) => Promise<OwnAccount[] | null>;
+}
+
 export interface SettingsHooks {
   store: SettingsStore;
   sound: (kind: string, on: boolean, extra?: number) => void;
@@ -25,6 +34,8 @@ export class SettingsPanel {
   private h: SettingsHooks;
   private openGroup: GroupId | null = 'libs';
   private account: string | null = null;
+  private ownPages: OwnAccount[] | null = null;
+  private ownApi: OwnPagesApi | null = null;
   private server: ServerSetting[] | null = null;
   private saveServer: ((key: string, value: number) => Promise<boolean>) | null = null;
   onClose: () => void = () => {};
@@ -93,6 +104,7 @@ export class SettingsPanel {
       }
       this.body.append(sec);
     }
+    if (this.ownPages && this.ownApi) this.body.append(this.ownBox(this.ownPages, this.ownApi));
     if (this.server && this.saveServer) this.body.append(this.serverBox(this.server, this.saveServer));
     if (this.account) this.body.append(this.accountBox(this.account));
   }
@@ -102,6 +114,48 @@ export class SettingsPanel {
     this.server = list;
     this.saveServer = save;
     if (!this.root.contains(document.activeElement)) this.sync();
+  }
+
+  /** «صفحاتي»: الحسابات اللي ممنوع نجيب منها روابط (قرار 7). بتتعبّى مرة وحدة وبتتعدّل من هون. */
+  setOwnPages(list: OwnAccount[] | null, api: OwnPagesApi | null): void {
+    this.ownPages = list;
+    this.ownApi = api;
+    if (!this.root.contains(document.activeElement)) this.sync();
+  }
+
+  private ownBox(list: OwnAccount[], api: OwnPagesApi): HTMLElement {
+    const status = el('p', { class: 'hint', role: 'status' });
+    const apply = async (platform: string, handle: string, isOwn: boolean): Promise<void> => {
+      status.textContent = '';
+      const next = await api.save(platform, handle, isOwn);
+      if (!next) {
+        status.textContent = T.ownPages.failed;
+        return;
+      }
+      this.ownPages = next;
+      this.sync();
+    };
+    const body = el('div', { class: 'g-body' }, el('p', { class: 'hint', text: T.ownPages.help }));
+    for (const a of list) {
+      const rm = el('button', { class: 'ghost', type: 'button', text: T.ownPages.remove });
+      rm.addEventListener('click', () => void apply(a.platform, a.handle, false));
+      body.append(el('div', { class: 'own-row' }, el('span', { text: `${T.ownPages.platforms[a.platform] ?? a.platform} · ` }, el('bdi', { dir: 'ltr', text: `@${a.handle}` })), rm));
+    }
+    if (!list.length) body.append(el('p', { class: 'hint', text: T.ownPages.empty }));
+    const sel = el('select', { 'aria-label': T.ownPages.platform });
+    for (const [k, v] of Object.entries(T.ownPages.platforms)) sel.append(el('option', { value: k, text: v }));
+    const input = el('input', { type: 'text', inputmode: 'text', dir: 'ltr', placeholder: T.ownPages.handlePlaceholder, 'aria-label': T.ownPages.handle, autocapitalize: 'none', autocomplete: 'off' });
+    const add = el('button', { class: 'ghost', type: 'button', text: T.ownPages.add });
+    add.addEventListener('click', () => {
+      const h = input.value.trim();
+      if (!h) {
+        status.textContent = T.ownPages.needHandle;
+        return;
+      }
+      void apply(sel.value, h, true);
+    });
+    body.append(el('div', { class: 'own-add' }, sel, input, add), status);
+    return el('section', { class: 'g open own' }, el('div', { class: 'g-head static' }, el('span', { text: T.ownPages.title })), body);
   }
 
   private serverBox(list: ServerSetting[], save: (key: string, value: number) => Promise<boolean>): HTMLElement {
