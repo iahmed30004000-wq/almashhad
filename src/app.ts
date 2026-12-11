@@ -11,6 +11,7 @@ import { Hud } from './ui/hud';
 import { Panel } from './ui/panel';
 import { SettingsPanel } from './ui/settingsPanel';
 import { attachInput } from './ui/input';
+import { PerfCheck } from './ui/perf';
 
 type SoundApi = Pick<AudioEngine, 'enable' | 'disable' | 'setDepth' | 'transition' | 'pick' | 'tap' | 'spikeFire' | 'spikeProgress' | 'stopSpikeGlide' | 'node' | 'arrive' | 'switchSound' | 'welcome' | 'setConfig'>;
 
@@ -81,6 +82,11 @@ export class App {
     root.append(this.drawer.root);
 
     this.wireEngine();
+    if (!this.capture && new URLSearchParams(location.search).get('perf') === '1') {
+      this.perf = new PerfCheck(this.engine, this.settings);
+      root.append(this.perf.root);
+      this.engine.events.frame = (dt) => this.perf?.frame(dt);
+    }
     this.settings.subscribe((key) => this.onSetting(key));
     if (!this.capture) {
       attachInput(root, this.engine, {
@@ -334,6 +340,7 @@ export class App {
 
   // ───────── الإطار
   /** بعد كل engine.step: حدّث الواجهة والصوت. */
+  private perf: PerfCheck | null = null;
   private wasSpiking = false;
 
   tick(): void {

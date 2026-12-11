@@ -1,9 +1,11 @@
-// بيانات تجريبية مخترعة بالكامل (نموذج). ما في ولا اتصال بأي نظام. كل شي مولّد من بذرة ثابتة.
+// عالم العرض: بيُبنى من ملف البيانات (demo.json، شكله بـ shape.ts) + مواضع مكانية ثابتة من البذرة.
+// البيانات نفسها (أسماء، حالات، ترتيب، روابط، مسارات) ما بتتولّد هون: بتيجي من الملف.
 // البنية: الكون ← عنقود منتج (+ عنقود «عام») ← مكتبة (منطقة مسمّاة) ← عنصر ← عصبون.
 // قوائم المنتجات والمكتبات من catalog.json، مش من الكود.
-import { T } from '../i18n/ar';
-import { CATALOG, type LibraryDef } from '../settings/catalog';
-import { clamp, dist, gauss, hashStr, int, mulberry32, pick, range, unitSphere, type Rand, type V3 } from './rng';
+import { CATALOG } from '../settings/catalog';
+import demoJson from './demo.json';
+import { validateData, type DemoData } from './shape';
+import { clamp, dist, gauss, hashStr, int, mulberry32, range, unitSphere, type Rand, type V3 } from './rng';
 
 export type ItemState = 'win' | 'test' | 'new' | 'planned' | 'tired' | 'refused' | 'ok';
 
@@ -81,19 +83,6 @@ export const R_PRODUCT = 8;
 export const R_REGION = 9;
 export const R_NEURON = 2.2;
 
-const STATE_RANK: Record<ItemState, number> = { win: 0, test: 0.25, new: 0.4, ok: 0.5, planned: 0.6, tired: 0.9, refused: 1 };
-
-function pickState(r: Rand, mix: Record<string, number>): ItemState {
-  const entries = Object.entries(mix);
-  const total = entries.reduce((a, [, w]) => a + w, 0);
-  let x = r() * total;
-  for (const [s, w] of entries) {
-    x -= w;
-    if (x <= 0) return s as ItemState;
-  }
-  return entries[0][0] as ItemState;
-}
-
 /** توزيع عضوي لنقاط داخل كتلة (فصوص) ثم تنافر خفيف. */
 function scatterInBlob(r: Rand, n: number, radius: number, ranks: number[]): V3[] {
   const lumps: V3[] = [];
@@ -136,57 +125,12 @@ function scatterInBlob(r: Rand, n: number, radius: number, ranks: number[]): V3[
   return pts;
 }
 
-function buildItems(def: LibraryDef, productIndex: number, productName: string, isGeneral: boolean, regionIndex: number, count: number, baseId: number, seed: number, productCount: number): Item[] {
-  const r = mulberry32(seed);
-  const states: ItemState[] = [];
-  for (let i = 0; i < count; i++) states.push(pickState(r, def.states));
-  const order = states.map((s, i) => ({ i, k: STATE_RANK[s] + r() * 0.35 })).sort((a, b) => a.k - b.k);
-  const ranks: number[] = new Array<number>(count);
-  order.forEach((o, idx) => (ranks[o.i] = count > 1 ? idx / (count - 1) : 0));
-  const pos = scatterInBlob(r, count, R_REGION, ranks);
-  const sources = isGeneral && def.generalSources ? def.generalSources : def.sources;
-  const items: Item[] = [];
-  for (let i = 0; i < count; i++) {
-    const rk = ranks[i];
-    const num = 1 + Math.floor(r() * 1999);
-    const usedBy: number[] = [];
-    if (isGeneral && r() < 0.5) {
-      const k = 1 + Math.floor(r() * 3);
-      for (let t = 0; t < k; t++) usedBy.push(1 + Math.floor(r() * productCount));
-    }
-    items.push({
-      id: baseId + i,
-      lib: def.id,
-      productIndex,
-      regionIndex,
-      name: `${def.prefix} ${num}`,
-      state: states[i],
-      uses: Math.max(0, Math.round((1 - rk) ** 2 * 40 * (0.5 + r()))),
-      rank: rk,
-      pos: pos[i],
-      size: 0.17 + 0.2 * (1 - rk) ** 1.3 + (states[i] === 'win' ? 0.06 : 0),
-      productName,
-      source: pick(r, sources),
-      addedBy: pick(r, T.agents),
-      ties: [],
-      usedBy: [...new Set(usedBy)],
-      seed: Math.floor(r() * 4294967295),
-    });
-  }
-  for (let i = 0; i < count; i++) {
-    const near = items
-      .map((o, j) => ({ j, d: j === i ? Infinity : dist(items[i].pos, o.pos) }))
-      .sort((a, b) => a.d - b.d)
-      .slice(0, 6);
-    const k = 1 + Math.floor(r() * 2.4);
-    const set = new Set<number>();
-    for (let t = 0; t < k && t < near.length; t++) set.add(near[Math.floor(r() * Math.min(near.length, 4))].j);
-    if (r() < 0.18 && count > 12) set.add(Math.floor(r() * count));
-    set.delete(i);
-    items[i].ties = [...set];
-  }
-  return items;
+/** مواضع القطع بمكتبة: ثابتة من البذرة والعدد والترتيب (نفس الدالة بالمولّد وبالعرض). */
+export function layoutItems(rseed: number, ranks: number[]): V3[] {
+  return scatterInBlob(mulberry32(rseed ^ 0xa5a5), ranks.length, R_REGION, ranks);
 }
+
+export const STATE_RANK: Record<ItemState, number> = { win: 0, test: 0.25, new: 0.4, ok: 0.5, planned: 0.6, tired: 0.9, refused: 1 };
 
 /** مواضع مكتبات منتج: «التركيبات» بالمنتصف، والباقي حولها (أبعاد غير منتظمة). */
 function layoutRegions(r: Rand, counts: number[], centerIdx: number): { pos: V3; radius: number }[] {
@@ -276,34 +220,16 @@ export function regionEdges(p: Product): { a: number; b: number; w: number }[] {
   return out;
 }
 
-/** مسارين مخترعين لكل منتج: واحد رابح (هوك ← لقطتين ← نهاية) وواحد عادي قيد التجربة. */
-function buildPaths(regions: Region[], productIndex: number, r: Rand): VideoPath[] {
-  const by = (lib: string) => regions.findIndex((x) => x.lib === lib);
-  const hooks = by('hooks');
-  const clips = by('clips');
-  const endings = by('endings');
-  const pv = by('productVideos');
-  if (hooks < 0 || clips < 0 || endings < 0) return [];
-  const pickFrom = (ri: number, rankMin: number, rankMax: number, used: Set<string>): PathStep => {
-    const items = regions[ri].items;
-    const cands = items.map((it, i) => ({ it, i })).filter((c) => c.it.rank >= rankMin && c.it.rank <= rankMax && c.it.state !== 'refused' && !used.has(`${ri}:${c.i}`));
-    const c = cands.length ? cands[Math.floor(r() * cands.length)] : { i: Math.floor(r() * items.length) };
-    used.add(`${ri}:${c.i}`);
-    return { region: ri, item: c.i };
-  };
-  const used = new Set<string>();
-  const mk = (id: string, name: string, win: boolean, lo: number, hi: number): VideoPath => {
-    const steps: PathStep[] = [pickFrom(hooks, lo, hi, used), pickFrom(clips, lo, hi, used), pickFrom(clips, lo, hi, used)];
-    if (pv >= 0) steps.push(pickFrom(pv, lo, hi, used));
-    steps.push(pickFrom(endings, lo, hi, used));
-    return { id, name, productIndex, steps, win, videos: win ? 6 + Math.floor(r() * 9) : 2 + Math.floor(r() * 4) };
-  };
-  return [mk(`p${productIndex}-win`, T.pathNameWin, true, 0, 0.12), mk(`p${productIndex}-test`, T.pathNameTest, false, 0.25, 0.55)];
-}
+export const DEMO = demoJson as unknown as DemoData;
 
-export function buildWorld(seed = 20261210): World {
+/** layoutSeed غير layoutSeed الملف بيحرّك المواضع بس؛ روابط القطع (ties) محسوبة على مواضع بذرة الملف. */
+export function buildWorld(data: DemoData = DEMO, layoutSeed: number = data.layoutSeed): World {
+  const problems = validateData(data, { products: [CATALOG.general.id, ...CATALOG.products.map((p) => p.id)], libraries: CATALOG.libraries.map((l) => l.id) });
+  if (problems.length) throw new Error(`ملف البيانات غلط: ${problems.slice(0, 5).join(' | ')}`);
+  const seed = layoutSeed;
   const r = mulberry32(seed);
   const defs = [CATALOG.general, ...CATALOG.products];
+  const productIndexById = new Map(defs.map((d, i) => [d.id, i]));
   const outerCount = defs.length - 1;
   const dirs: V3[] = [];
   const golden = Math.PI * (3 - Math.sqrt(5));
@@ -317,28 +243,54 @@ export function buildWorld(seed = 20261210): World {
   const products: Product[] = defs.map((pd, pi) => {
     const isGeneral = pi === 0;
     const pseed = hashStr(pd.id) ^ seed;
-    const pr = mulberry32(pseed ^ 0x3c3c);
-    const w = pd.weight ?? 1;
-    const libs = CATALOG.libraries.filter((l) => (isGeneral ? l.scope !== 'product' : l.scope !== 'general'));
-    const counts = libs.map((l) => {
-      const [a, b] = isGeneral ? (l.generalCounts ?? l.counts) : l.counts;
-      return Math.max(6, Math.round(range(pr, a, b) * (isGeneral ? 1 : w)));
-    });
-    const centerIdx = libs.findIndex((l) => l.id === 'combos');
+    const dp = data.products.find((x) => x.id === pd.id) as DemoData['products'][number];
+    const libDefs = dp.libraries.map((l) => CATALOG.libraries.find((x) => x.id === l.id) as (typeof CATALOG.libraries)[number]);
+    const counts = dp.libraries.map((l) => l.items.length);
+    const centerIdx = dp.libraries.findIndex((l) => l.id === 'combos');
     const layout = layoutRegions(mulberry32(pseed ^ 0x51), counts, centerIdx);
-    const regions: Region[] = libs.map((l, ri) => {
+    const regions: Region[] = dp.libraries.map((dl, ri) => {
+      const l = libDefs[ri];
       const rseed = hashStr(`${pd.id}:${l.id}`) ^ seed;
-      const items = buildItems(l, pi, pd.name, isGeneral, ri, counts[ri], baseId, rseed, outerCount);
-      baseId += counts[ri];
+      const n = dl.items.length;
+      const ranks = dl.items.map((it) => (n > 1 ? it.rank / (n - 1) : 0));
+      const pos = layoutItems(rseed, ranks);
+      const ir = mulberry32(rseed ^ 0x77);
+      const items: Item[] = dl.items.map((di, i) => ({
+        id: baseId + i,
+        lib: l.id,
+        productIndex: pi,
+        regionIndex: ri,
+        name: di.name,
+        state: di.state,
+        uses: di.uses,
+        rank: ranks[i],
+        pos: pos[i],
+        size: 0.17 + 0.2 * (1 - ranks[i]) ** 1.3 + (di.state === 'win' ? 0.06 : 0),
+        productName: pd.name,
+        source: di.source,
+        addedBy: di.addedBy,
+        ties: di.ties,
+        usedBy: di.usedBy.map((u) => productIndexById.get(u) as number),
+        seed: Math.floor(ir() * 4294967295),
+      }));
+      baseId += n;
       return { index: ri, lib: l.id, name: l.name, productIndex: pi, pos: layout[ri].pos, radius: layout[ri].radius, items, seed: rseed };
     });
+    const paths: VideoPath[] = dp.paths.map((pa) => ({
+      id: pa.id,
+      name: pa.name,
+      productIndex: pi,
+      win: pa.win,
+      videos: pa.videos,
+      steps: pa.steps.map((s) => ({ region: regions.findIndex((x) => x.lib === s.library), item: s.item })),
+    }));
     let pos: V3 = [0, 0, 0];
     if (!isGeneral) {
       const d = range(r, 6.6, 9.6);
       pos = [dirs[pi - 1][0] * d, dirs[pi - 1][1] * d, dirs[pi - 1][2] * d];
     }
     const total = regions.reduce((a, c) => a + c.items.length, 0);
-    return { index: pi, id: pd.id, name: pd.name, isGeneral, color: pd.color, pos, radius: 0.75 + 0.55 * Math.cbrt(total / 400), regions, paths: isGeneral ? [] : buildPaths(regions, pi, pr), count: total, links: [], seed: pseed };
+    return { index: pi, id: pd.id, name: pd.name, isGeneral, color: pd.color, pos, radius: 0.75 + 0.55 * Math.cbrt(total / 400), regions, paths, count: total, links: [], seed: pseed };
   });
   // خيوط الكون: «عام» بالمنتصف مربوط بكل منتج (سماكة حسب كم عنصر عام استُخدم فيه)، والمنتجات بجيرانها
   const general = products[0];

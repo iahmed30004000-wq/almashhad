@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildWorld, R_PRODUCT, R_UNIVERSE } from '../src/data/model';
+import { buildWorld, DEMO, R_PRODUCT, R_UNIVERSE } from '../src/data/model';
 import { CATALOG, LIBRARY_IDS, MAX_LIBRARY_KINDS } from '../src/settings/catalog';
 
 const world = buildWorld();
@@ -9,7 +9,7 @@ describe('البيانات التجريبية', () => {
     const again = buildWorld();
     expect(again.products.map((p) => p.name)).toEqual(world.products.map((p) => p.name));
     expect(again.products[1].regions[0].items[0]).toEqual(world.products[1].regions[0].items[0]);
-    expect(buildWorld(7).products[1].regions[0].items[0].pos).not.toEqual(world.products[1].regions[0].items[0].pos);
+    expect(buildWorld(DEMO, 7).products[1].regions[0].items[0].pos).not.toEqual(world.products[1].regions[0].items[0].pos);
   });
 
   it('المشاهير محذوفة بالكامل: لا مكتبة ولا منطقة ولا قطعة', () => {

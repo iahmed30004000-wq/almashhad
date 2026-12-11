@@ -34,6 +34,8 @@ export interface EngineEvents {
   transition?: (from: number, to: number, seconds: number) => void;
   settle?: (level: number) => void;
   quality?: (tier: Tier, reason: string) => void;
+  /** كل إطار بزمنه الحقيقي (للفحص على الجهاز فقط) */
+  frame?: (dt: number) => void;
   select?: (sel: { kind: 'path'; index: number } | null) => void;
   spike?: { fire?: () => void; node?: (i: number, n: number) => void; arrive?: (i: number) => void };
 }
@@ -221,7 +223,8 @@ export class Engine {
     this.syncShared();
   }
 
-  private gpuInfo() {
+  /** وصف الجهاز والمعالج الرسومي (للجودة الأولى ولتقرير الأداء). */
+  gpuInfo() {
     const gl = this.renderer.getContext();
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const renderer = ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : String(gl.getParameter(gl.RENDERER));
@@ -447,6 +450,7 @@ export class Engine {
     this.stats.frameMs += (dt * 1000 - this.stats.frameMs) * 0.1;
     this.stats.fps = this.quality.fps;
     this.stats.calls = this.renderer.info.render.calls;
+    this.events.frame?.(this.realDt > 0 ? this.realDt : dt);
   }
 
   private update(dt: number): void {

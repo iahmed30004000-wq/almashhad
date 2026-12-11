@@ -156,6 +156,8 @@ export const DEFS: Def[] = [
   { key: 'quality.upAbove', group: 'quality', kind: 'range', label: 'اطلع درجة إذا ثبتت الإطارات فوق', hint: 'نسبة من الهدف', default: 0.97, min: 0.7, max: 1, step: 0.01 },
   { key: 'quality.upHold', group: 'quality', kind: 'range', label: 'مدة الثبات قبل ما يطلع', default: 9, min: 3, max: 30, step: 1, unit: 'ث' },
   { key: 'quality.minFps', group: 'quality', kind: 'range', label: 'أدنى إطارات مقبولة (الجودة الخفيفة)', default: 30, min: 15, max: 45, step: 1, unit: 'إطار/ث' },
+  { key: 'perf.p95Ms', group: 'quality', kind: 'range', label: 'فحص الأداء: أقصى زمن إطار مقبول (الأبطأ 5%)', hint: '22 مللي ثانية ≈ 45 إطار؛ 16.7 = 60 إطار', default: 22, min: 8, max: 50, step: 0.5, unit: 'مللي ث' },
+  { key: 'perf.dwellSeconds', group: 'quality', kind: 'range', label: 'فحص الأداء: مدة الوقوف بكل مستوى', default: 5, min: 1, max: 15, step: 1, unit: 'ث' },
   { key: 'quality.dprHigh', group: 'quality', kind: 'range', label: 'دقة الشاشة — عالية', default: 2.5, min: 1, max: 4, step: 0.05 },
   { key: 'quality.dprMedium', group: 'quality', kind: 'range', label: 'دقة الشاشة — متوسطة', default: 1.75, min: 1, max: 3, step: 0.05 },
   { key: 'quality.dprLow', group: 'quality', kind: 'range', label: 'دقة الشاشة — خفيفة', default: 1.15, min: 0.6, max: 2, step: 0.05 },
