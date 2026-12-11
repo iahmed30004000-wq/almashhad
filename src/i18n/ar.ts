@@ -13,6 +13,7 @@ export const T = {
   zoomIn: 'تقريب',
   zoomOut: 'تبعيد',
   settings: 'الإعدادات',
+  account: { signedInAs: 'مسجّل دخول:', signOut: 'تسجيل الخروج' },
   controls: 'المفاتيح',
   close: 'إغلاق',
   hintSound: 'اضغط لتشغيل الصوت',

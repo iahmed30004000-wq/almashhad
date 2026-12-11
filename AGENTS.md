@@ -47,7 +47,7 @@ npm run capture        # video + screenshots into capture-out/ (approved ones go
 
 - `src/data` invented data and maths (`catalog.json`, `model.ts`) · `src/settings` schema + store · `src/scene` WebGL (depth model,
   layers, post, quality) · `src/audio` synthesised sound (no files) · `src/ui` DOM · `src/app.ts` is the only place they meet.
-- `server/server.mjs` static server + `/api/health` + strict CSP. `scripts/` checks and capture. `Dockerfile` serves on port 3000.
+- `server/` static server + `/api/health` + sign-in (`auth.mjs`) + Postgres (`db.mjs`, `migrations/`) + `cli.mjs`; strict CSP. See `docs/BACKEND.md`, `docs/BACKUP.md`; `deploy/` compose for the server. `scripts/` checks and capture. `Dockerfile` serves on port 3000.
 
 ## Performance contract
 
