@@ -46,7 +46,9 @@ jobs:
       - name: Backup then restore on an empty database gives the same content
         run: |
           psql "postgres://postgres@127.0.0.1:5432/postgres" -c 'CREATE DATABASE mashhad_scratch'
-          DATABASE_URL="$TEST_DATABASE_URL" SCRATCH_DATABASE_URL=postgres://postgres@127.0.0.1:5432/mashhad_scratch sh scripts/backup-check.sh
+          # داخل صورة النسخ (PostgreSQL 16 مثل القاعدة): أدوات الجهاز أحدث من القاعدة وبتطلّع نسخة ما بترجع
+          docker build -f docker/backup.Dockerfile -t bk-check .
+          docker run --rm --network host -v "$PWD/scripts:/s:ro" -e DATABASE_URL="$TEST_DATABASE_URL" -e SCRATCH_DATABASE_URL=postgres://postgres@127.0.0.1:5432/mashhad_scratch bk-check sh /s/backup-check.sh
       - run: npm run scan:secrets
       - run: npm run build
       - name: The built site runs without a server (classic script, relative paths)
