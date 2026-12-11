@@ -23,6 +23,7 @@ const PLAN: Step[] = [
 ];
 const MAX_FRAMES = 4096;
 const SKIP = 6; // إطارات أولية بكل مقطع وقوف (التقاط الأنفاس بعد التبديل)
+const MIN_FRAMES = 10; // أقل عدد إطارات مقيسة لمقطع وقوف
 const MOVE_TIMEOUT = 90; // ثواني حقيقية؛ على جهاز بطيء جداً الانتقال بياخد أطول (الحركة مربوطة بالإطارات)
 
 interface Seg {
@@ -131,7 +132,9 @@ export class PerfCheck {
     else if (seg.n < MAX_FRAMES) seg.ms[seg.n++] = dt * 1000;
     const dwell = this.settings.num('perf.dwellSeconds');
     if (seg.step.kind === 'rest') {
-      if (seg.secs >= dwell) this.next();
+      // مدة الوقوف + حد أدنى من العينات (على جهاز بطيء جداً الثانية الوحدة ما بتعطي إطارات كفاية)
+      if (seg.secs >= dwell && seg.n >= MIN_FRAMES) this.next();
+      else if (seg.secs > MOVE_TIMEOUT) this.abort();
     } else if (seg.secs > MOVE_TIMEOUT) this.abort();
     else if (nav.settled && seg.secs > 0.2) this.next();
   }
