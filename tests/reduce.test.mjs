@@ -78,7 +78,8 @@ describe('reduceUrl — بدون معرّف: العنوان المنظَّف', (
     expect(a.platform).toBe('web');
     expect(a.id).toBeNull();
     expect(a.canonical).toBe('https://example.com/videos/clip.mp4?a=1&b=2');
-    expect(b.canonical).toBe('http://example.com/videos/clip.mp4?a=1&b=2'); // البروتوكول بيبقى (مقصود: ما بنخمّن)
+    expect(reduceUrl('https://www.example.com/videos/clip.mp4?b=2&a=1').canonical).toBe(a.canonical);
+    expect(b.canonical).toBe('https://example.com/videos/clip.mp4?a=1&b=2'); // http وبدون www نفس الصفحة
   });
 });
 
@@ -117,5 +118,52 @@ describe('resolveShort — تحويلات يدوية بقائمة مضيفين �
     expect(await resolveShort('https://vm.tiktok.com/a/', async () => resp(200, null))).toEqual({ error: 'unresolved' });
     expect(await resolveShort('https://vm.tiktok.com/a/', async () => { throw new Error('net'); })).toEqual({ error: 'unresolved' });
     expect(await resolveShort('https://evil.example/a', async () => resp(302, 'https://x.com/a/status/1700000000000000000'))).toEqual({ error: 'unresolved' });
+  });
+});
+
+describe('reduceUrl — حالات الكسر اللي لقاها المراجعون', () => {
+  it('ترميز % مكسور: رفض عادي، مش استثناء', () => {
+    for (const u of ['https://youtube.com/%E0%A4%A', 'https://www.tiktok.com/@%/video/123456', 'https://youtube.com/watch%ZZ']) {
+      expect(reduceUrl(u), u).toEqual({ error: 'bad_url' });
+    }
+    expect(() => reduceUrl('https://www.tiktok.com/@%/video/123456')).not.toThrow();
+  });
+  it('أي نطاق فرعي لمنصة معروفة بيرجع للمنصة (ما بيهرب لـ web)', () => {
+    expect(reduceUrl('https://mbasic.facebook.com/watch/?v=1234567')).toMatchObject({ platform: 'facebook', id: '1234567' });
+    expect(reduceUrl('https://www.m.youtube.com/watch?v=dQw4w9WgXcQ')).toMatchObject({ platform: 'youtube', id: 'dQw4w9WgXcQ' });
+    expect(reduceUrl('https://en-gb.facebook.com/reel/7654321')).toMatchObject({ platform: 'facebook', id: '7654321' });
+  });
+  it('الشكل المختزل بيرجع نفس المعرّف لما يتلصق ثانية (كل المنصات)', () => {
+    for (const u of ['https://youtu.be/dQw4w9WgXcQ', 'https://www.tiktok.com/@a/video/7300000000000000001', 'https://www.instagram.com/u/reel/Cabc12345/', 'https://www.facebook.com/watch/?v=1234567', 'https://twitter.com/u/status/1700000000000000000', 'https://www.snapchat.com/spotlight/AbCdEf12345']) {
+      const a = reduceUrl(u);
+      const b = reduceUrl(a.canonical);
+      expect([b.platform, b.id], u).toEqual([a.platform, a.id]);
+    }
+    expect(reduceUrl('https://www.tiktok.com/@a/photo/7300000000000000009')).toMatchObject({ id: '7300000000000000009', handle: 'a' });
+  });
+  it('حسابات بتبدأ بـ _ أو نقطة مقبولة؛ وفيسبوك ما بيعتبر watch/groups حساب', () => {
+    expect(reduceUrl('https://www.tiktok.com/@_user/video/7300000000000000001').handle).toBe('_user');
+    expect(reduceUrl('https://www.facebook.com/watch/videos/1234567').handle).toBeNull();
+    expect(reduceUrl('https://www.facebook.com/groups/99/videos/1234567').handle).toBeNull();
+    expect(reduceUrl('https://www.facebook.com/somepage/videos/1234567').handle).toBe('somepage');
+  });
+  it('إنستغرام: reels/audio مش فيديو؛ الرمز بعد reel أو بعد اسم الحساب بس', () => {
+    expect(reduceUrl('https://www.instagram.com/reels/audio/1234567890123/')).toEqual({ error: 'bad_url' });
+    expect(reduceUrl('https://www.instagram.com/p/Cabc12345/')).toMatchObject({ id: 'Cabc12345', handle: null });
+  });
+  it('web: t وs وref ما بتنشال (ممكن تكون هوية الصفحة)، #/مسار بيبقى', () => {
+    expect(reduceUrl('https://forum.example.com/viewtopic.php?t=1').canonical).not.toBe(reduceUrl('https://forum.example.com/viewtopic.php?t=2').canonical);
+    expect(reduceUrl('https://app.example.com/#/video/1').canonical).not.toBe(reduceUrl('https://app.example.com/#/video/2').canonical);
+  });
+  it('روابط مختصرة جديدة: fb.me وسناب /t/ بتنحلّ', () => {
+    expect(reduceUrl('https://fb.me/abc')).toMatchObject({ needsResolve: true });
+    expect(reduceUrl('https://www.snapchat.com/t/AbCdEf')).toMatchObject({ needsResolve: true });
+  });
+  it('الحل: منفذ غير افتراضي مرفوض بدون أي طلب', async () => {
+    let called = 0;
+    const resp = (status, location) => ({ status, headers: { get: () => location }, body: { cancel: async () => {} } });
+    const f = async () => (called++, resp(302, 'https://www.tiktok.com/@a/video/7300000000000000001'));
+    expect(await resolveShort('https://vm.tiktok.com:6379/x', f)).toEqual({ error: 'unresolved' });
+    expect(called).toBe(0);
   });
 });

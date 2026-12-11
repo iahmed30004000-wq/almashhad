@@ -79,13 +79,13 @@ export async function route({ method, path, query, principal, body, settings, to
     if (method === 'GET') {
       if (!need('links:read')) return fail(403, 'forbidden');
       const n = Number.parseInt(query.get('limit') ?? '', 10);
-      return { status: 200, body: { links: await links.listLinks(n) } };
+      return { status: 200, body: { links: await links.listLinks(n, { session: sessionOnly }) } };
     }
     if (method === 'POST') {
       if (!need('links:write')) return fail(403, 'forbidden');
       const data = (await body()) ?? {};
       if (typeof data.url !== 'string') return fail(422, 'bad_url');
-      return links.addLink({ url: data.url, productCode: typeof data.productCode === 'string' ? data.productCode : undefined, account: typeof data.account === 'string' ? data.account : undefined }, principal.name);
+      return links.addLink({ url: data.url, productCode: typeof data.productCode === 'string' ? data.productCode : undefined, account: typeof data.account === 'string' ? data.account : undefined }, principal.name, { session: sessionOnly, detail: sessionOnly || need('catalog:read') });
     }
   }
   return fail(405, 'method_not_allowed');

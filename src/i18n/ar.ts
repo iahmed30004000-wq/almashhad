@@ -24,7 +24,7 @@ export const T = {
     remove: 'إزالة',
     needHandle: 'اكتب اسم الحساب',
     failed: 'ما انحفظ، جرّب كمان مرة',
-    platforms: { youtube: 'يوتيوب', tiktok: 'تيك توك', instagram: 'إنستغرام', facebook: 'فيسبوك', x: 'إكس', snapchat: 'سناب شات', web: 'موقع' } as Record<string, string>,
+    platforms: { youtube: 'يوتيوب', tiktok: 'تيك توك', instagram: 'إنستغرام', facebook: 'فيسبوك', x: 'إكس', snapchat: 'سناب شات' } as Record<string, string>,
   },
   server: {
     title: 'إعدادات النظام',

@@ -1,24 +1,28 @@
 // مختزِل الرابط: أي شكل لنفس الفيديو بيرجع لنفس (المنصة، المعرّف). دالة صافية بدون شبكة؛ الروابط القصيرة بترجع needsResolve
 // وبيحلّها resolveShort (الشبكة الوحيدة بهالمرحلة، وبقائمة مضيفين مسموحة بس).
 const MAX_URL = 2048; // تقني: أقصى طول لعنوان
-const TRACKING = /^(utm_[a-z0-9_]*|fbclid|igshid|igsh|si|gclid|gbraid|wbraid|ref|ref_src|ref_url|feature|pp|mibextid|s|t|share_id|_r|_t|sec_uid|u_code|checksum|is_from_webapp|sender_device|sender_web_id|web_id|app|source|rdid|share_app_id|share_link_id|share_item_id|tt_from)$/i;
+// لمواقع عامة بنشيل بس اللي واضح إنه تتبّع (ما بنشيل t وs وref… لأنها ممكن تكون هوية الصفحة)
+const TRACKING = /^(utm_[a-z0-9_]*|mc_[a-z]+|fbclid|igshid|igsh|gclid|gbraid|wbraid|mibextid|msclkid|yclid)$/i;
 
 export const PLATFORMS = ['youtube', 'tiktok', 'instagram', 'facebook', 'x', 'snapchat', 'web'];
 
-const ROOT = (host) => host.replace(/^(www|m|mobile|web|music|touch|vm|vt|l|lm)\./, '');
+const PLATFORM_ROOTS = ['youtube.com', 'youtu.be', 'youtube-nocookie.com', 'tiktok.com', 'instagram.com', 'instagr.am', 'facebook.com', 'fb.com', 'fb.watch', 'fb.me', 'x.com', 'twitter.com', 'snapchat.com', 't.co'];
+/** أي نطاق فرعي لمنصة معروفة (www, m, mbasic, www.m …) بيرجع لنطاق المنصة: ما في طريق يهرب لـ«web» ويكسر القفل. */
+const ROOT = (host) => PLATFORM_ROOTS.find((d) => host === d || host.endsWith(`.${d}`)) ?? host;
 
 const YT_ID = /^[A-Za-z0-9_-]{11}$/;
-const IG_CODE = /^[A-Za-z0-9_-]{5,40}$/; // تقني: شكل رمز إنستغرام
+const IG_CODE = /^[A-Za-z0-9_-]{8,40}$/; // تقني: شكل رمز إنستغرام (الحقيقي 11 أو 28)
 const DIGITS = /^\d{5,30}$/; // تقني: معرّفات رقمية (تيك توك، فيسبوك، X)
 const HANDLE = /^[A-Za-z0-9._-]{1,100}$/; // تقني: أقصى طول لاسم حساب
 
-const SHORT_HOSTS = new Set(['vm.tiktok.com', 'vt.tiktok.com', 'fb.watch', 't.co', 'instagr.am']);
+const FB_RESERVED = new Set(['watch', 'groups', 'people', 'reel', 'share', 'pages', 'events', 'video.php', 'photo', 'photos', 'stories', 'gaming', 'marketplace']);
+const SHORT_HOSTS = new Set(['vm.tiktok.com', 'vt.tiktok.com', 'fb.watch', 'fb.me', 't.co', 'instagr.am']);
 /** مضيفو المنصات المسموح نتبع التحويلات بينها (حماية SSRF): ما بنروح لأي مكان ثاني. */
-export const FOLLOW_HOSTS = ['youtube.com', 'youtu.be', 'tiktok.com', 'instagram.com', 'instagr.am', 'facebook.com', 'fb.watch', 'x.com', 'twitter.com', 't.co', 'snapchat.com'];
+export const FOLLOW_HOSTS = ['youtube.com', 'youtu.be', 'tiktok.com', 'instagram.com', 'instagr.am', 'facebook.com', 'fb.watch', 'fb.me', 'x.com', 'twitter.com', 't.co', 'snapchat.com'];
 export const hostAllowed = (host) => FOLLOW_HOSTS.some((h) => host === h || host.endsWith(`.${h}`));
 
 function cleanHandle(h) {
-  const x = decodeURIComponent(String(h ?? '')).replace(/^@/, '');
+  const x = String(h ?? '').replace(/^@/, '');
   return HANDLE.test(x) ? x.toLowerCase() : null;
 }
 
@@ -27,7 +31,9 @@ function normalizeGeneric(u) {
   const params = [...u.searchParams.entries()].filter(([k]) => !TRACKING.test(k)).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const qs = new URLSearchParams(params).toString();
   const path = u.pathname.replace(/\/+$/, '') || '/';
-  return `${u.protocol}//${u.host.toLowerCase()}${path}${qs ? `?${qs}` : ''}`;
+  const frag = /^#[/!]/.test(u.hash) ? u.hash : ''; // مسارات التطبيقات أحادية الصفحة (#/video/1) هوية، مش زينة
+  // http وhttps ونفس الموقع بدون www هنّ نفس الصفحة
+  return `https://${u.host.toLowerCase().replace(/^www\./, '')}${path}${qs ? `?${qs}` : ''}${frag}`;
 }
 
 function parse(raw) {
@@ -53,6 +59,14 @@ function parse(raw) {
  * handle: صاحب الحساب إذا ظهر بالعنوان (للتحقق من «صفحاتي» والمصادر الممنوعة).
  */
 export function reduceUrl(raw) {
+  try {
+    return reduceInner(raw);
+  } catch {
+    return { error: 'bad_url' }; // ترميز % مكسور وأمثاله: رفض عادي، مش خطأ خادم
+  }
+}
+
+function reduceInner(raw) {
   const p = parse(raw);
   if (!p) return { error: 'bad_url' };
   const { u, host } = p;
@@ -60,7 +74,7 @@ export function reduceUrl(raw) {
   const segs = u.pathname.split('/').filter(Boolean).map((x) => decodeURIComponent(x));
   const q = (k) => u.searchParams.get(k);
 
-  if (SHORT_HOSTS.has(host) || (root === 'tiktok.com' && segs[0] === 't') || (root === 'facebook.com' && segs[0] === 'share') || (root === 'instagram.com' && segs[0] === 'share')) {
+  if (SHORT_HOSTS.has(host) || (root === 'tiktok.com' && segs[0] === 't') || (root === 'facebook.com' && segs[0] === 'share') || (root === 'instagram.com' && segs[0] === 'share') || (root === 'snapchat.com' && segs[0] === 't')) {
     if (root === 'instagr.am' && segs.length >= 2) return reduceUrl(`https://www.instagram.com/${segs.join('/')}`);
     return { needsResolve: true, url: u.toString() };
   }
@@ -78,6 +92,8 @@ export function reduceUrl(raw) {
     let id = null;
     let handle = null;
     if (segs[0]?.startsWith('@') && segs[1] === 'video') [handle, id] = [cleanHandle(segs[0]), segs[2]];
+    else if (segs[0]?.startsWith('@') && segs[1] === 'photo') [handle, id] = [cleanHandle(segs[0]), segs[2]];
+    else if (segs[0] === 'video') id = segs[1]; // الشكل المختزل نفسه: لصقه ثانية بيرجع نفس المعرّف
     else if (segs[0] === 'v') id = (segs[1] ?? '').replace(/\.html$/, '');
     else if (segs[0] === 'embed') id = segs[2] ?? segs[1];
     if (id && DIGITS.test(id)) return { platform: 'tiktok', id, canonical: `https://www.tiktok.com/video/${id}`, handle };
@@ -85,8 +101,9 @@ export function reduceUrl(raw) {
   }
 
   if (root === 'instagram.com') {
-    const k = segs.findIndex((x) => ['reel', 'reels', 'p', 'tv'].includes(x));
-    const code = k >= 0 ? segs[k + 1] : null;
+    // الرمز بعد reel/p/tv مباشرة، أو بعد اسم الحساب (user/reel/CODE). reels/audio/… مش فيديو
+    const k = ['reel', 'reels', 'p', 'tv'].includes(segs[0]) ? 0 : ['reel', 'reels', 'p', 'tv'].includes(segs[1]) ? 1 : -1;
+    const code = k >= 0 && segs[k + 1] !== 'audio' ? segs[k + 1] : null;
     if (code && IG_CODE.test(code)) return { platform: 'instagram', id: code, canonical: `https://www.instagram.com/reel/${code}/`, handle: k === 1 ? cleanHandle(segs[0]) : null };
     return { error: 'bad_url' };
   }
@@ -94,14 +111,14 @@ export function reduceUrl(raw) {
   if (root === 'facebook.com' || root === 'fb.com') {
     let id = null;
     let handle = null;
-    if (segs[0] === 'watch') id = q('v');
+    if (segs[0] === 'watch' && q('v')) id = q('v');
     else if (segs[0] === 'video.php') id = q('v');
     else if (segs[0] === 'reel') id = segs[1];
     else {
       const k = segs.indexOf('videos');
       if (k >= 1) {
         id = segs[segs.length - 1];
-        handle = k === 1 || segs[0] !== 'watch' ? cleanHandle(segs[0]) : null;
+        handle = k === 1 && !FB_RESERVED.has(segs[0]) ? cleanHandle(segs[0]) : null;
       }
     }
     if (id && DIGITS.test(id)) return { platform: 'facebook', id, canonical: `https://www.facebook.com/watch/?v=${id}`, handle };
@@ -140,7 +157,7 @@ export async function resolveShort(url, fetchImpl = fetch) {
   for (let hop = 0; hop < MAX_HOPS; hop++) {
     if (deadline.aborted) return { error: 'unresolved' };
     const p = parse(current);
-    if (!p || !hostAllowed(p.host)) return { error: 'unresolved' };
+    if (!p || !hostAllowed(p.host) || p.u.port !== '') return { error: 'unresolved' }; // المنفذ الافتراضي بس
     const r = reduceUrl(current);
     if (!r.needsResolve) return r;
     let res;

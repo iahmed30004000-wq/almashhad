@@ -92,10 +92,26 @@ describe.skipIf(!DB)('القفل الأول: الروابط', () => {
     expect(Number(next.body.link.code.slice(1))).toBe(Number(first.body.link.code.slice(1)) + 1);
   });
 
+  it('صفحة أحمد ما بتنخفي بحقل account مختلف؛ والتوكن ما بيشوف الإيميل ولا تفاصيل المنع', async () => {
+    await j('POST', '/api/accounts', { body: { platform: 'tiktok', handle: 'ownhide', isOwn: true } });
+    const sneaky = await add('https://www.tiktok.com/@ownhide/video/7300000000000000050', { account: 'someoneelse' });
+    expect(sneaky).toMatchObject({ status: 422, body: { error: 'own_page', account: 'ownhide' } });
+    const tok = await mint('writer-hide', ['links:write']);
+    const viaToken = await j('POST', '/api/links', { token: tok.token, body: { url: 'https://www.tiktok.com/@ownhide/video/7300000000000000051' } });
+    expect(viaToken).toMatchObject({ status: 422, body: { error: 'refused' } });
+    expect(JSON.stringify(viaToken.body)).not.toContain('ownhide');
+    const first = await add('https://www.tiktok.com/@_under/video/7300000000000000052');
+    expect(first.status).toBe(201);
+    const dupTok = await j('POST', '/api/links', { token: tok.token, body: { url: 'https://www.tiktok.com/@_under/video/7300000000000000052' } });
+    expect(dupTok.status).toBe(409);
+    expect(dupTok.body.original.foundBy).toBe('owner');
+    expect(dupTok.body.original.foundBy).not.toContain('@');
+  });
+
   it('رابط بدون معرّف: العنوان المنظَّف هو الهوية', async () => {
     expect((await add('https://Example.com/v/clip.mp4?utm_source=x&b=2&a=1')).status).toBe(201);
-    const r = await add('http://example.com/v/clip.mp4/?a=1&b=2&fbclid=zz');
-    expect([r.status, r.body.error]).toEqual([201, undefined]); // البروتوكول مختلف: عنوان مختلف (مقصود)
+    const r = await add('http://www.example.com/v/clip.mp4/?a=1&b=2&fbclid=zz'); // http وwww: نفس الصفحة
+    expect(r.status).toBe(409);
     const r2 = await add('https://example.com/v/clip.mp4?b=2&a=1#frag');
     expect(r2.status).toBe(409);
     expect(r2.body.original.canonicalUrl).toBe('https://example.com/v/clip.mp4?a=1&b=2');

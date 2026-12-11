@@ -12,7 +12,7 @@ CREATE UNIQUE INDEX product_code_key ON product (lower(code));
 CREATE TABLE source_account (
   id             uuid PRIMARY KEY DEFAULT gen_random_uuid(),
   platform       text NOT NULL CHECK (platform IN ('youtube', 'tiktok', 'instagram', 'facebook', 'x', 'snapchat', 'web')),
-  handle         text NOT NULL CHECK (handle = lower(handle) AND handle ~ '^[a-z0-9][a-z0-9._-]{0,99}$'),
+  handle         text NOT NULL CHECK (handle = lower(handle) AND handle ~ '^[a-z0-9._-]{1,100}$'),
   is_own         boolean NOT NULL DEFAULT false,   -- صفحة أحمد: ممنوع نجيب منها روابط
   blocked_reason text CHECK (blocked_reason IS NULL OR btrim(blocked_reason) <> ''),  -- مصدر ممنوع: السبب
   created_at     timestamptz NOT NULL DEFAULT now()
