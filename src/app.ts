@@ -203,7 +203,7 @@ export class App {
         if (!me || typeof me.email !== 'string') return;
         this.drawer.setAccount(me.email);
         const loadOwn = async (): Promise<OwnAccount[] | null> => {
-          const a: { accounts?: (OwnAccount & { isOwn?: boolean })[] } | null = await get('/api/accounts').catch(() => null);
+          const a: { accounts?: (OwnAccount & { isOwn?: boolean })[] } | null = await get('/api/accounts?own=1').catch(() => null);
           return a?.accounts ? a.accounts.filter((x) => x.isOwn).map(({ platform, handle }) => ({ platform, handle })) : null;
         };
         const own = await loadOwn();

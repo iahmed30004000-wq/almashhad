@@ -128,6 +128,7 @@ export function reduceUrl(raw) {
 
 const MAX_HOPS = 5; // تقني: أقصى عدد تحويلات نتبعها
 const RESOLVE_TIMEOUT_MS = 5000; // تقني: مهلة كل طلب تحويل
+const RESOLVE_TOTAL_MS = 8000; // تقني: مهلة كلية لحل رابط مختصر (كل القفزات)
 
 /**
  * يحلّ الرابط القصير بتتبّع التحويلات يدوياً: كل قفزة لازم تكون على مضيف منصة مسموح، وبدون قراءة جسم الرد.
@@ -135,14 +136,16 @@ const RESOLVE_TIMEOUT_MS = 5000; // تقني: مهلة كل طلب تحويل
  */
 export async function resolveShort(url, fetchImpl = fetch) {
   let current = url;
+  const deadline = AbortSignal.timeout(RESOLVE_TOTAL_MS); // مهلة كلية للسلسلة كلها، مش لكل قفزة بس
   for (let hop = 0; hop < MAX_HOPS; hop++) {
+    if (deadline.aborted) return { error: 'unresolved' };
     const p = parse(current);
     if (!p || !hostAllowed(p.host)) return { error: 'unresolved' };
     const r = reduceUrl(current);
     if (!r.needsResolve) return r;
     let res;
     try {
-      res = await fetchImpl(current, { method: 'GET', redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (compatible; almashhad-link-check)' }, signal: AbortSignal.timeout(RESOLVE_TIMEOUT_MS) });
+      res = await fetchImpl(current, { method: 'GET', redirect: 'manual', headers: { 'user-agent': 'Mozilla/5.0 (compatible; almashhad-link-check)' }, signal: AbortSignal.any([deadline, AbortSignal.timeout(RESOLVE_TIMEOUT_MS)]) });
       res.body?.cancel?.().catch(() => {});
     } catch {
       return { error: 'unresolved' };

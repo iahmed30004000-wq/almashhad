@@ -79,6 +79,19 @@ describe.skipIf(!DB)('القفل الأول: الروابط', () => {
     expect((await pool.query('SELECT count(*) FROM link WHERE platform_video_id = $1', [id])).rows[0].count).toBe('1');
   });
 
+  it('الرفض ما بيكتب شي (لا حساب جديد ولا حدث) وما بيحرق رقم من التسلسل', async () => {
+    const first = await add(`https://www.tiktok.com/@seqtest/video/7300000000000000001`);
+    expect(first.status).toBe(201);
+    const accounts = await count('source_account');
+    const ev = await eventsCount();
+    const again = await add(`https://www.tiktok.com/@other/video/7300000000000000001`, { account: 'newcreator' });
+    expect(again.status).toBe(409);
+    expect(await count('source_account')).toBe(accounts);
+    expect(await eventsCount()).toBe(ev);
+    const next = await add(`https://www.tiktok.com/@seqtest/video/7300000000000000002`);
+    expect(Number(next.body.link.code.slice(1))).toBe(Number(first.body.link.code.slice(1)) + 1);
+  });
+
   it('رابط بدون معرّف: العنوان المنظَّف هو الهوية', async () => {
     expect((await add('https://Example.com/v/clip.mp4?utm_source=x&b=2&a=1')).status).toBe(201);
     const r = await add('http://example.com/v/clip.mp4/?a=1&b=2&fbclid=zz');

@@ -22,7 +22,8 @@ export function createLinks({ pool, resolve = resolveShort }) {
     try {
       await client.query('BEGIN');
       const r = await fn(client);
-      await client.query('COMMIT');
+      // أي رفض (409/422) بنرجّعه كامل: ما بنخلّي أثر (حساب جديد، حدث) من طلب انرفض
+      await client.query(r?.status >= 400 ? 'ROLLBACK' : 'COMMIT'); // تقني: أكواد HTTP للخطأ تبدأ من 400
       return r;
     } catch (e) {
       await client.query('ROLLBACK').catch(() => {});
@@ -55,6 +56,12 @@ export function createLinks({ pool, resolve = resolveShort }) {
           if (!p) return fail(422, 'unknown_product');
           productId = p.id;
         }
+        // الأصلي (إن وجد) قبل أي كتابة: الرفض ما بحرق رقم من التسلسل، وما بيكتب حساب
+        const origQ = r.id === null
+          ? ['SELECT seq, platform, canonical_url, found_by, created_at FROM link WHERE platform_video_id IS NULL AND canonical_url = $1', [r.canonical]]
+          : ['SELECT seq, platform, canonical_url, found_by, created_at FROM link WHERE platform = $1 AND platform_video_id = $2', [r.platform, r.id]];
+        const before = (await db.query(...origQ)).rows[0];
+        if (before) return fail(409, 'duplicate', { original: originalView(before) });
         if (handle && !accountId) {
           // حساب خارجي جديد: بنسجّله (مش صفحتنا، مش ممنوع) لنقدر نعلّمه لاحقاً
           const ins = await db.query('INSERT INTO source_account (platform, handle) VALUES ($1, $2) ON CONFLICT (platform, handle) DO NOTHING RETURNING id', [r.platform, handle]);
@@ -67,12 +74,8 @@ export function createLinks({ pool, resolve = resolveShort }) {
           [r.platform, r.id, r.canonical, String(url).trim(), accountId, actor, productId],
         );
         if (!ins.rowCount) {
-          // القفل ضرب: ما بنكتب شي، بنجيب الأصلي ونسمّيه
-          const orig = (
-            r.id === null
-              ? await db.query('SELECT seq, platform, canonical_url, found_by, created_at FROM link WHERE platform_video_id IS NULL AND canonical_url = $1', [r.canonical])
-              : await db.query('SELECT seq, platform, canonical_url, found_by, created_at FROM link WHERE platform = $1 AND platform_video_id = $2', [r.platform, r.id])
-          ).rows[0];
+          // سباق: واحد تاني سبقنا بين الفحص والإدخال. القفل (UNIQUE) ضرب، بنجيب الأصلي ونسمّيه
+          const orig = (await db.query(...origQ)).rows[0];
           return fail(409, 'duplicate', { original: originalView(orig) });
         }
         const { id, seq } = ins.rows[0];
@@ -107,8 +110,8 @@ export function createLinks({ pool, resolve = resolveShort }) {
       });
     },
 
-    async listAccounts() {
-      return (await pool.query('SELECT id, platform, handle, is_own AS "isOwn", blocked_reason AS "blockedReason" FROM source_account ORDER BY platform, handle')).rows;
+    async listAccounts({ own = false } = {}) {
+      return (await pool.query(`SELECT id, platform, handle, is_own AS "isOwn", blocked_reason AS "blockedReason" FROM source_account ${own ? 'WHERE is_own' : ''} ORDER BY platform, handle LIMIT $1`, [MAX_LIST])).rows;
     },
     /** إنشاء/تعديل حساب خارجي: «صفحتي» (isOwn) أو «مصدر ممنوع» (blockedReason). */
     async saveAccount({ platform, handle, isOwn, blockedReason }, actor) {

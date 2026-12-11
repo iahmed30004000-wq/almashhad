@@ -71,7 +71,7 @@ export async function route({ method, path, query, principal, body, settings, to
     if (method === 'POST') return need('catalog:write') ? links.saveProduct((await body()) ?? {}, principal.name) : fail(403, 'forbidden');
   }
   if (links && path === '/api/accounts') {
-    if (method === 'GET') return need('catalog:read') ? { status: 200, body: { accounts: await links.listAccounts() } } : fail(403, 'forbidden');
+    if (method === 'GET') return need('catalog:read') ? { status: 200, body: { accounts: await links.listAccounts({ own: query.get('own') === '1' }) } } : fail(403, 'forbidden');
     // «صفحاتي» والمصادر الممنوعة بتحدّد شو بينرفض: التعديل لجلسة أحمد بس (توكن ما بيقدر يشيل صفحة من القائمة)
     if (method === 'POST') return sessionOnly && need('catalog:write') ? links.saveAccount((await body()) ?? {}, principal.name) : fail(403, 'forbidden');
   }
