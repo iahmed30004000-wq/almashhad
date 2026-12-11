@@ -22,7 +22,7 @@ const PLAN: Step[] = [
   { kind: 'exit', level: 0 },
 ];
 const MAX_FRAMES = 4096;
-const SKIP = 6; // إطارات أولية بكل مقطع (التقاط الأنفاس بعد التبديل)
+const SKIP = 6; // إطارات أولية بكل مقطع وقوف (التقاط الأنفاس بعد التبديل)
 const MOVE_TIMEOUT = 90; // ثواني حقيقية؛ على جهاز بطيء جداً الانتقال بياخد أطول (الحركة مربوطة بالإطارات)
 
 interface Seg {
@@ -126,7 +126,8 @@ export class PerfCheck {
       return;
     }
     seg.secs += dt;
-    if (seg.skipped < SKIP) seg.skipped++;
+    // الانتقال نفسه هو المقيس: ما نتخطى منه شي. التخطي للوقوف بس (التقاط الأنفاس بعد التبديل).
+    if (seg.step.kind === 'rest' && seg.skipped < SKIP) seg.skipped++;
     else if (seg.n < MAX_FRAMES) seg.ms[seg.n++] = dt * 1000;
     const dwell = this.settings.num('perf.dwellSeconds');
     if (seg.step.kind === 'rest') {
