@@ -3,7 +3,7 @@
   const f = document.getElementById('f');
   const msg = document.getElementById('msg');
   const go = document.getElementById('go');
-  const TEXT = { empty: 'اكتب الإيميل وكلمة السر', bad: 'الإيميل أو كلمة السر مش صحيحين', throttled: 'محاولات كتير. استنّى شوي وجرّب كمان مرة', net: 'ما قدرت أوصل للخادم، جرّب كمان مرة' };
+  const TEXT = { empty: 'اكتب الإيميل وكلمة السر', bad: 'الإيميل أو كلمة السر مش صحيحين', throttled: 'محاولات كتير. استنّى شوي وجرّب كمان مرة', net: 'ما قدرت أوصل للخادم، جرّب كمان مرة', server: 'صار خطأ عند الخادم، جرّب بعد شوي' };
   f.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     msg.textContent = '';
@@ -20,7 +20,7 @@
         location.replace('/');
         return;
       }
-      msg.textContent = r.status === 429 ? TEXT.throttled : TEXT.bad;
+      msg.textContent = r.status === 429 ? TEXT.throttled : r.status >= 500 ? TEXT.server : TEXT.bad;
     } catch {
       msg.textContent = TEXT.net;
     }

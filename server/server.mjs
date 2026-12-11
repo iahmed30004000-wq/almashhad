@@ -16,6 +16,7 @@ const loginDir = join(here, 'login');
 const LOGIN_FILES = { '/login': ['login.html', 'text/html; charset=utf-8'], '/login.js': ['login.js', 'text/javascript; charset=utf-8'], '/login.css': ['login.css', 'text/css; charset=utf-8'] };
 const JSON_HEAD = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const MAX_BODY = 4096;
+const assetsRoot = join(root, 'assets') + sep;
 
 let version = 'dev';
 try {
@@ -97,14 +98,17 @@ function sameOriginJson(req) {
  * بدون auth الموقع مفتوح؛ وبالإنتاج loadConfig بيمنع هالحالة إلا بـ ALLOW_OPEN=1.
  */
 export function createApp({ auth = null, pool = null, trustProxy = false } = {}) {
+  let dbCache = { at: 0, v: 'off' };
   const dbState = async () => {
     if (!pool) return 'off';
+    if (Date.now() - dbCache.at < 3000) return dbCache.v; // مخزّنة 3 ثواني: الصحة العلنية ما تضغط القاعدة
     try {
       await pool.query('SELECT 1');
-      return 'up';
+      dbCache = { at: Date.now(), v: 'up' };
     } catch {
-      return 'down';
+      dbCache = { at: Date.now(), v: 'down' };
     }
+    return dbCache.v;
   };
   return createServer(async (req, res) => {
     try {
@@ -124,6 +128,16 @@ export function createApp({ auth = null, pool = null, trustProxy = false } = {})
         return send(res, db === 'down' ? 503 : 200, JSON_HEAD, head ? undefined : body);
       }
 
+      let rel;
+      try {
+        rel = decodeURIComponent(path);
+      } catch {
+        return send(res, 400, { 'content-type': 'text/plain; charset=utf-8' }, 'Bad Request');
+      }
+      if (rel.endsWith('/')) rel += 'index.html';
+      const file = normalize(join(root, rel));
+      if (file !== root && !file.startsWith(root + sep)) return send(res, 403, {}, 'Forbidden');
+
       if (auth && path === '/api/login') {
         if (req.method !== 'POST') return send(res, 405, { allow: 'POST' }, 'Method Not Allowed');
         if (!sameOriginJson(req)) return send(res, 400, JSON_HEAD, JSON.stringify({ error: 'bad_request' }));
@@ -142,6 +156,7 @@ export function createApp({ auth = null, pool = null, trustProxy = false } = {})
       if (auth && path === '/api/logout') {
         if (req.method !== 'POST') return send(res, 405, { allow: 'POST' }, 'Method Not Allowed');
         if (!sameOriginJson(req)) return send(res, 400, JSON_HEAD, JSON.stringify({ error: 'bad_request' }));
+        await auth.logout(req.headers.cookie);
         return send(res, 200, { ...JSON_HEAD, 'set-cookie': auth.clearCookie() }, JSON.stringify({ ok: true }));
       }
 
@@ -155,7 +170,7 @@ export function createApp({ auth = null, pool = null, trustProxy = false } = {})
           return send(res, 200, { 'content-type': lf[1], 'cache-control': 'no-cache' }, head ? undefined : await readFile(join(loginDir, lf[0])));
         }
         // أي شي ثاني لازم جلسة. الملفات المسمّاة بالهاش (assets) بيكفي توقيع الكوكي؛ الباقي بيتحقق من القاعدة.
-        const isAsset = path.startsWith('/assets/');
+        const isAsset = file.startsWith(assetsRoot);
         const me = await auth.session(req.headers.cookie, { fast: isAsset });
         if (path === '/api/me') {
           if (!me) return send(res, 401, JSON_HEAD, JSON.stringify({ error: 'unauthorized' }));
@@ -170,15 +185,6 @@ export function createApp({ auth = null, pool = null, trustProxy = false } = {})
         return send(res, 200, JSON_HEAD, head ? undefined : JSON.stringify({ open: true }));
       }
 
-      let rel;
-      try {
-        rel = decodeURIComponent(path);
-      } catch {
-        return send(res, 400, { 'content-type': 'text/plain; charset=utf-8' }, 'Bad Request');
-      }
-      if (rel.endsWith('/')) rel += 'index.html';
-      const file = normalize(join(root, rel));
-      if (file !== root && !file.startsWith(root + sep)) return send(res, 403, {}, 'Forbidden');
       let st;
       try {
         st = await stat(file);

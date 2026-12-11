@@ -7,19 +7,46 @@ import { createAuth } from './auth.mjs';
 
 const [cmd, ...args] = process.argv.slice(2);
 
+/** من الأنبوب: سطر واحد. من الطرفية: بدون صدى (الحروف ما بتظهر) وبنسأل مرتين. */
 async function readLine() {
+  if (process.stdin.isTTY) {
+    const ask = (q) =>
+      new Promise((resolve) => {
+        process.stdout.write(q);
+        let v = '';
+        process.stdin.setRawMode(true);
+        process.stdin.resume();
+        process.stdin.setEncoding('utf8');
+        const on = (ch) => {
+          for (const c of ch) {
+            if (c === '\r' || c === '\n' || c === '\u0004') {
+              process.stdin.setRawMode(false);
+              process.stdin.pause();
+              process.stdin.off('data', on);
+              process.stdout.write('\n');
+              return resolve(v);
+            }
+            if (c === '\u0003') process.exit(130);
+            if (c === '\u007f') v = v.slice(0, -1);
+            else v += c;
+          }
+        };
+        process.stdin.on('data', on);
+      });
+    const a = await ask('كلمة السر: ');
+    if (a !== (await ask('كرّرها: '))) throw new Error('الكلمتين مش متطابقتين');
+    return a;
+  }
   let buf = '';
   for await (const c of process.stdin) buf += c;
   return buf.split(/\r?\n/)[0];
 }
 
-const config = loadConfig({ ...process.env, NODE_ENV: 'production' });
-if (!config) {
-  console.error('DATABASE_URL وAUTH_SECRET لازم يكونوا مضبوطين');
-  process.exit(1);
-}
-const pool = createPool(config.databaseUrl);
+let pool;
 try {
+  const config = loadConfig({ ...process.env, NODE_ENV: 'production' });
+  if (!config) throw new Error('DATABASE_URL وAUTH_SECRET لازم يكونوا مضبوطين');
+  pool = createPool(config.databaseUrl);
   const applied = await migrate(pool);
   if (cmd === 'migrate') console.log(applied.length ? `تمّت: ${applied.join(', ')}` : 'ما في ترحيلات جديدة');
   else if (cmd === 'owner:set') {
@@ -31,5 +58,5 @@ try {
   console.error(e.message);
   process.exitCode = 1;
 } finally {
-  await pool.end();
+  await pool?.end();
 }

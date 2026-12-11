@@ -7,14 +7,17 @@ import { fileURLToPath } from 'node:url';
 const MIGRATIONS = fileURLToPath(new URL('./migrations/', import.meta.url));
 
 export function createPool(databaseUrl) {
-  const pool = new pg.Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 4000, idleTimeoutMillis: 30000 });
+  const pool = new pg.Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 4000, query_timeout: 3000, idleTimeoutMillis: 30000 });
   pool.on('error', (e) => console.error('db idle error', e.code ?? e.message));
   return pool;
 }
 
 /** كل ملف .sql بالترتيب، مرّة وحدة، داخل معاملة، وقفل استشاري حتى ما تتصادم نسختين. */
 export async function migrate(pool, dir = MIGRATIONS) {
-  const files = (await readdir(dir)).filter((f) => /^\d{3}_[a-z0-9_]+\.sql$/.test(f)).sort();
+  const all = (await readdir(dir)).filter((f) => f.endsWith('.sql'));
+  const bad = all.filter((f) => !/^\d{3}_[a-z0-9_]+\.sql$/.test(f));
+  if (bad.length) throw new Error(`اسم ترحيل غلط (لازم NNN_name.sql): ${bad.join(', ')}`);
+  const files = all.sort();
   const client = await pool.connect();
   const applied = [];
   try {
@@ -31,7 +34,7 @@ export async function migrate(pool, dir = MIGRATIONS) {
         await client.query('COMMIT');
         applied.push(f);
       } catch (e) {
-        await client.query('ROLLBACK');
+        await client.query('ROLLBACK').catch(() => {});
         throw new Error(`الترحيل ${f} فشل: ${e.message}`, { cause: e });
       }
     }

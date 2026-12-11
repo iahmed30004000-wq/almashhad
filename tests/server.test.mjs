@@ -28,6 +28,8 @@ describe('config', () => {
   });
 });
 
+if (process.env.CI && !DB) throw new Error('TEST_DATABASE_URL لازم يكون مضبوط بالـCI (اختبارات القاعدة ما بتنتخطّى)');
+
 describe.skipIf(!DB)('قاعدة + دخول + خادم', () => {
   let pool, auth, server, base, dbmod, srvmod, config;
   const cookieOf = (r) => (r.headers.get('set-cookie') ?? '').split(';')[0];
@@ -63,7 +65,7 @@ describe.skipIf(!DB)('قاعدة + دخول + خادم', () => {
   it('الترحيلات بتنطبق مرّة وحدة والقيود شغّالة', async () => {
     expect(await dbmod.migrate(pool)).toEqual([]);
     const names = (await pool.query('SELECT name FROM schema_migrations')).rows.map((r) => r.name);
-    expect(names).toEqual(['001_users.sql']);
+    expect(names[0]).toBe('001_users.sql');
     await expect(pool.query("INSERT INTO users (email, password_hash) VALUES ('A@B.C', 'x')")).rejects.toThrow(); // لازم حروف صغيرة
     await expect(pool.query("INSERT INTO users (email, password_hash, role) VALUES ('a@b.c', 'x', 'admin')")).rejects.toThrow();
   });
@@ -124,8 +126,10 @@ describe.skipIf(!DB)('قاعدة + دخول + خادم', () => {
   });
 
   it('الخروج بيمسح الكوكي؛ وطلبات الكتابة لازم JSON ومن نفس العنوان', async () => {
-    const out = await post('/api/logout', {});
+    const mine = cookieOf(await login('a brand new passphrase'));
+    const out = await post('/api/logout', {}, mine);
     expect(out.headers.get('set-cookie')).toMatch(/Max-Age=0/);
+    expect((await fetch(base + '/api/me', { headers: { cookie: mine } })).status).toBe(401); // حتى لو الكوكي انسرقت، الخروج بيبطّلها
     const form = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' });
     expect(form.status).toBe(400);
     expect((await post('/api/login', { email: EMAIL, password: 'a brand new passphrase' }, '', { origin: 'https://evil.example' })).status).toBe(400);
@@ -134,12 +138,64 @@ describe.skipIf(!DB)('قاعدة + دخول + خادم', () => {
     expect(big.status).toBe(413);
   });
 
+  it('مسار ملفات مشفّر ما بيتخطّى الدخول (assets/%2F..%2Findex.html)', async () => {
+    const r = await fetch(base + '/assets/%2F..%2Findex.html', { redirect: 'manual' });
+    expect(r.status).toBe(302);
+    const good = cookieOf(await login('a brand new passphrase'));
+    await pool.query('UPDATE users SET active = false');
+    expect((await fetch(base + '/assets/%2F..%2Findex.html', { headers: { cookie: good }, redirect: 'manual' })).status).toBe(302);
+    await pool.query('UPDATE users SET active = true');
+    expect((await fetch(base + '/assets/a.js', { headers: { cookie: good } })).status).toBe(200);
+  });
+
+  // خادم جديد بمحدّد محاولات جديد (المحدّد بالذاكرة ومشترك بين اختبارات الخادم الرئيسي)
+  async function fresh(run) {
+    const { createAuth } = await import('../server/auth.mjs');
+    const srv = srvmod.createApp({ auth: createAuth({ pool, config }), pool });
+    await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+    const b = `http://127.0.0.1:${srv.address().port}`;
+    const attempt = (password) => fetch(b + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: EMAIL, password }) });
+    try {
+      await run(attempt);
+    } finally {
+      await new Promise((r) => srv.close(r));
+    }
+  }
+
+  it('موجة محاولات متوازية ما بتفلت من الحد (بتنحجز قبل المقارنة)', async () => {
+    await fresh(async (attempt) => {
+      const codes = (await Promise.all(Array.from({ length: 20 }, () => attempt('wrong-parallel-pw-1')))).map((r) => r.status);
+      expect(codes.filter((c) => c === 401).length).toBeLessThanOrEqual(3); // الحد للـIP = 3 بالاختبار
+      expect(codes.filter((c) => c === 429).length).toBeGreaterThanOrEqual(17);
+    });
+  });
+
   it('المحاولات الفاشلة الكتير بتتوقّف بـ429 حتى لو الكلمة صح', async () => {
-    const statuses = [];
-    for (let i = 0; i < 5; i++) statuses.push((await login('nope-nope-nope-1')).status);
-    expect(statuses.slice(0, 3)).toEqual([401, 401, 401]);
-    expect(statuses[3]).toBe(429);
-    expect((await login('a brand new passphrase')).status).toBe(429);
+    await fresh(async (attempt) => {
+      const statuses = [];
+      for (let i = 0; i < 5; i++) statuses.push((await attempt('nope-nope-nope-1')).status);
+      expect(statuses.slice(0, 3)).toEqual([401, 401, 401]);
+      expect(statuses[3]).toBe(429);
+      expect((await attempt('a brand new passphrase')).status).toBe(429);
+    });
+  });
+
+  it('أحد من برّا ما يقدر يقفل أحمد: حد الإيميل بيوقف بس العناوين اللي عندها فشل', async () => {
+    const { createAuth } = await import('../server/auth.mjs');
+    const cfg = { ...config, loginMaxFailsPerIp: 100, loginMaxFailsPerEmail: 3 };
+    const a = createAuth({ pool, config: cfg });
+    for (let i = 0; i < 3; i++) await a.login(EMAIL, 'bad-bad-bad-bad-1', '10.0.0.1'); // مهاجم
+    expect((await a.login(EMAIL, 'bad-bad-bad-bad-1', '10.0.0.1')).status).toBe(429);
+    expect((await a.login(EMAIL, 'a brand new passphrase', '10.0.0.2')).ok).toBe(true); // عنوان أحمد نظيف
+  });
+
+  it('مدخلات غير منطقية: 401 بدون ما تنحسب أو تكلّف', async () => {
+    const { createAuth } = await import('../server/auth.mjs');
+    const a = createAuth({ pool, config });
+    for (const [e, p] of [[`${'a'.repeat(300)}@x.test`, 'x'.repeat(20)], [EMAIL, 'x'.repeat(100)], [EMAIL, ''], [null, 'pw'], [EMAIL, 5]]) {
+      expect((await a.login(e, p, '10.0.0.9')).status).toBe(401);
+    }
+    await expect(a.setOwner(EMAIL, 'ا'.repeat(40))).rejects.toThrow(); // أكتر من 72 بايت
   });
 
   it('الصحة: 503 لما القاعدة واقعة، ومن غير قاعدة off', async () => {

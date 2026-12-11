@@ -7,9 +7,9 @@
 
 ## استرجاع
 ```bash
-# على قاعدة فاضية أو تجريبية:
+# على قاعدة فاضية أو تجريبية (اسمها فيه scratch):
 sh /app/restore.sh /backups/mashhad-<التاريخ>.dump <رابط القاعدة الهدف>
-# على القاعدة الحيّة (بيمسح اللي فيها): لازم تأكيد
+
 CONFIRM=yes sh /app/restore.sh /backups/mashhad-<التاريخ>.dump "$DATABASE_URL"
 ```
 بعد الاسترجاع على الحيّة: أعد تشغيل حاوية `app`.

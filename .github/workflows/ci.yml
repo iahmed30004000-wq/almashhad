@@ -22,7 +22,57 @@ jobs:
     # قاعدة مؤقتة للاختبار بس (تُرمى بعد الفحص): بدون كلمة سر لأنها ما بتنفتح لبرّا.
     services:
       postgres:
-        image:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: mashhad_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/mashhad_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - name: Backup then restore on an empty database gives the same content
+        run: |
+          psql "postgres://postgres@127.0.0.1:5432/postgres" -c 'CREATE DATABASE mashhad_scratch'
+          DATABASE_URL="$TEST_DATABASE_URL" SCRATCH_DATABASE_URL=postgres://postgres@127.0.0.1:5432/mashhad_scratch sh scripts/backup-check.sh
+      - run: npm run scan:secrets
+      - run: npm run build
+      - name: The built site runs without a server (classic script, relative paths)
+        run: |
+          test -f dist/index.html
+          if grep -qE 'type="module"' dist/index.html; then echo 'module script found'; exit 1; fi
+          if grep -qE '(src|href)="/' dist/index.html; then echo 'absolute path found'; exit 1; fi
+
+  browser:
+    name: browser smoke (real Chromium, no console errors)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts
+      - run: npx playwright install --with-deps chromium
+      - run: npm run build
+      - run: npm run smoke
+
+  image:
     name: image builds, starts with its database, signs in, backs up and restores
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -72,8 +122,8 @@ jobs:
           curl -sf -b jar http://localhost:3000/api/me | grep -q owner@example.test
       - name: The backup container backs up, and a restore into an empty database matches
         run: |
-          mkdir bk && chmod 777 bk
-          docker run --rm --network host -v "$PWD/bk:/backups" -e DATABASE_URL=postgres://postgres@127.0.0.1:5432/mashhad almashhad-backup:test sh /app/backup.sh
+          docker volume create bk
+          docker run --rm --network host -v bk:/backups -e DATABASE_URL=postgres://postgres@127.0.0.1:5432/mashhad almashhad-backup:test sh /app/backup.sh
           psql postgres://postgres@127.0.0.1:5432/postgres -c 'CREATE DATABASE mashhad_scratch'
-          docker run --rm --network host -v "$PWD/bk:/backups" almashhad-backup:test sh -c 'sh /app/restore.sh /backups/mashhad-*.dump postgres://postgres@127.0.0.1:5432/mashhad_scratch'
+          docker run --rm --network host -v bk:/backups almashhad-backup:test sh -c 'sh /app/restore.sh /backups/mashhad-*.dump postgres://postgres@127.0.0.1:5432/mashhad_scratch'
           [ "$(psql -Atc 'SELECT count(*) FROM users' postgres://postgres@127.0.0.1:5432/mashhad_scratch)" = "1" ]

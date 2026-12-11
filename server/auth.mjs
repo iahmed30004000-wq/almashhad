@@ -2,10 +2,12 @@
 // الكوكي بتتحقق من الجدول كل مرة (session_ver)، فتغيير كلمة السر بيطلّع كل الجلسات.
 import bcrypt from 'bcryptjs';
 import { SignJWT, jwtVerify } from 'jose';
+import { Buffer } from 'node:buffer';
 
-export const SESSION_COOKIE = 'mashhad_session';
-// تجزئة وهمية: لما الإيميل مش موجود نقارن عليها حتى ما يبيّن الوقت مين عنده حساب.
-const DUMMY_HASH = '$2b$12$K/pqNK0paJJo2tlaIxsKpeMuErFKyigE2AP2mQU1Fw.B2MpvShaHi';
+const COOKIE_NAME = 'mashhad_session';
+const MAX_EMAIL = 254;
+const MAX_PASSWORD_BYTES = 72; // bcrypt بيقصّ بعد 72 بايت
+const MAX_INFLIGHT = 2; // مقارنات bcrypt المتزامنة (بتاكل المعالج على نفس حلقة الخادم)
 
 export const normalizeEmail = (e) => String(e ?? '').trim().toLowerCase();
 
@@ -32,6 +34,10 @@ function createLimiter(windowMs, now) {
 
 export function createAuth({ pool, config, now = () => Date.now() }) {
   const key = new TextEncoder().encode(config.authSecret);
+  // تجزئة وهمية بنفس تكلفة الحقيقية: لما الإيميل مش موجود نقارن عليها حتى ما يبيّن الوقت مين عنده حساب.
+  const dummyHash = bcrypt.hashSync('dummy-password', config.bcryptCost);
+  const SESSION_COOKIE = config.secureCookie ? `__Host-${COOKIE_NAME}` : COOKIE_NAME;
+  let inflight = 0;
   const windowMs = config.loginWindowMinutes * 60_000;
   const byIp = createLimiter(windowMs, now);
   const byEmail = createLimiter(windowMs, now);
@@ -71,17 +77,33 @@ export function createAuth({ pool, config, now = () => Date.now() }) {
     /** يرجّع { ok:true, cookie, user } أو { ok:false, status, reason } — السبب بيبقى عام ما بيكشف إيميل. */
     async login(email, password, ip) {
       const e = normalizeEmail(email);
-      if (byIp.count(ip) >= config.loginMaxFailsPerIp || byEmail.count(e) >= config.loginMaxFailsPerEmail) return { ok: false, status: 429, reason: 'throttled' };
-      const row = typeof password === 'string' && password.length <= 200 && e ? (await pool.query('SELECT id, email, password_hash, session_ver, active FROM users WHERE email = $1', [e])).rows[0] : undefined;
-      const match = await bcrypt.compare(typeof password === 'string' ? password.slice(0, 200) : '', row?.password_hash ?? DUMMY_HASH).catch(() => false);
-      if (!match || !row?.active) {
-        byIp.add(ip);
-        byEmail.add(e);
-        return { ok: false, status: 401, reason: 'bad' };
+      const shaped = typeof email === 'string' && e !== '' && e.length <= MAX_EMAIL && typeof password === 'string' && password !== '' && Buffer.byteLength(password) <= MAX_PASSWORD_BYTES;
+      if (!shaped) return { ok: false, status: 401, reason: 'bad' };
+      const ipBlocked = byIp.count(ip) >= config.loginMaxFailsPerIp;
+      // حد الإيميل بيوقف بس العناوين اللي عندها فشل بنفس النافذة؛ هيك ما حدا يقدر يقفل أحمد من عنوانه بتخمين من برّا
+      const emailBlocked = byEmail.count(e) >= config.loginMaxFailsPerEmail && byIp.count(ip) > 0;
+      if (ipBlocked || emailBlocked || inflight >= MAX_INFLIGHT) return { ok: false, status: 429, reason: 'throttled' };
+      // نحجز المحاولة قبل المقارنة: موجة طلبات متوازية ما بتفلت من الحد. بتنمسح لو نجح الدخول.
+      byIp.add(ip);
+      byEmail.add(e);
+      inflight++;
+      let row;
+      let match;
+      try {
+        row = (await pool.query('SELECT id, email, password_hash, session_ver, active FROM users WHERE email = $1', [e])).rows[0];
+        match = await bcrypt.compare(password, row?.password_hash ?? dummyHash).catch(() => false);
+      } finally {
+        inflight--;
       }
+      if (!match || !row?.active) return { ok: false, status: 401, reason: 'bad' };
       byIp.clear(ip);
       byEmail.clear(e);
       return { ok: true, user: { id: row.id, email: row.email }, cookie: `${SESSION_COOKIE}=${await sign(row)}; ${attrs()}; Max-Age=${maxAge}` };
+    },
+    /** خروج: بيمسح الكوكي وبيبطّل كل الجلسات (المالك واحد) حتى لو الكوكي انسرقت. */
+    async logout(cookieHeader) {
+      const s = await readToken(cookieOf(cookieHeader));
+      if (s) await pool.query('UPDATE users SET session_ver = session_ver + 1 WHERE id = $1 AND session_ver = $2', [s.id, s.ver]);
     },
     clearCookie: () => `${SESSION_COOKIE}=; ${attrs()}; Max-Age=0`,
     /** الجلسة الصالحة من ترويسة cookie، أو null. fast=true: توقيع بس بدون قاعدة (للملفات الثابتة). */
@@ -97,7 +119,7 @@ export function createAuth({ pool, config, now = () => Date.now() }) {
     async setOwner(email, password) {
       const e = normalizeEmail(email);
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('الإيميل مش صحيح');
-      if (typeof password !== 'string' || password.length < 12 || password.length > 200) throw new Error('كلمة السر لازم تكون 12 حرف على الأقل');
+      if (typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password) > MAX_PASSWORD_BYTES) throw new Error('كلمة السر لازم تكون من 12 حرف لحد 72 بايت');
       const other = await pool.query('SELECT 1 FROM users WHERE email <> $1 LIMIT 1', [e]);
       if (other.rowCount) throw new Error('المرحلة 3: مستخدم واحد بس (أحمد). مستخدم ثاني ما بينضاف هون');
       const hash = await bcrypt.hash(password, config.bcryptCost);
