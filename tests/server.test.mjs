@@ -19,11 +19,11 @@ describe('config', () => {
   it('سر قصير أو قاعدة ناقصة أو رقم برّا المدى: خطأ', () => {
     expect(() => loadConfig({ DATABASE_URL: 'postgres://x', AUTH_SECRET: 'short' })).toThrow();
     expect(() => loadConfig({ AUTH_SECRET: SECRET })).toThrow();
-    expect(() => loadConfig({ DATABASE_URL: 'postgres://x', AUTH_SECRET: SECRET, SESSION_DAYS: '9999' })).toThrow();
+    expect(() => loadConfig({ DATABASE_URL: 'postgres://x', AUTH_SECRET: SECRET, BCRYPT_COST: '99' })).toThrow();
   });
   it('القيم الافتراضية والكوكي الآمنة بالإنتاج', () => {
     const c = loadConfig({ NODE_ENV: 'production', DATABASE_URL: 'postgres://x', AUTH_SECRET: SECRET });
-    expect(c).toMatchObject({ sessionDays: 30, secureCookie: true, trustProxy: false });
+    expect(c).toMatchObject({ secureCookie: true, trustProxy: false });
     expect(loadConfig({ DATABASE_URL: 'postgres://x', AUTH_SECRET: SECRET }).secureCookie).toBe(false);
   });
 });
@@ -31,7 +31,7 @@ describe('config', () => {
 if (process.env.CI && !DB) throw new Error('TEST_DATABASE_URL لازم يكون مضبوط بالـCI (اختبارات القاعدة ما بتنتخطّى)');
 
 describe.skipIf(!DB)('قاعدة + دخول + خادم', () => {
-  let pool, auth, server, base, dbmod, srvmod, config;
+  let pool, auth, server, base, dbmod, srvmod, config, settings;
   const cookieOf = (r) => (r.headers.get('set-cookie') ?? '').split(';')[0];
   const post = (path, body, cookie = '', extra = {}) =>
     fetch(base + path, { method: 'POST', redirect: 'manual', headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...extra }, body: JSON.stringify(body) });
@@ -47,13 +47,18 @@ describe.skipIf(!DB)('قاعدة + دخول + خادم', () => {
     dbmod = await import('../server/db.mjs');
     srvmod = await import('../server/server.mjs');
     const { createAuth } = await import('../server/auth.mjs');
-    config = loadConfig({ DATABASE_URL: DB, AUTH_SECRET: SECRET, BCRYPT_COST: '4', LOGIN_MAX_FAILS_PER_IP: '3', LOGIN_MAX_FAILS_PER_EMAIL: '4' });
+    config = loadConfig({ DATABASE_URL: DB, AUTH_SECRET: SECRET, BCRYPT_COST: '4' });
     pool = dbmod.createPool(DB);
     await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
     await dbmod.migrate(pool);
-    auth = createAuth({ pool, config });
+    const { createSettings } = await import('../server/settings.mjs');
+    const { createTokens } = await import('../server/tokens.mjs');
+    settings = createSettings({ pool, ttlMs: 0 });
+    await settings.set('auth.maxFailsPerIp', 3, 'test'); // حدود صغيرة للاختبار، من جدول الإعدادات (بدون نشر)
+    await settings.set('auth.maxFailsPerEmail', 4, 'test');
+    auth = createAuth({ pool, config, settings });
     await auth.setOwner(EMAIL, PASSWORD);
-    server = srvmod.createApp({ auth, pool });
+    server = srvmod.createApp({ auth, pool, settings, tokens: createTokens({ pool }) });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${server.address().port}`;
   });
@@ -151,7 +156,7 @@ describe.skipIf(!DB)('قاعدة + دخول + خادم', () => {
   // خادم جديد بمحدّد محاولات جديد (المحدّد بالذاكرة ومشترك بين اختبارات الخادم الرئيسي)
   async function fresh(run) {
     const { createAuth } = await import('../server/auth.mjs');
-    const srv = srvmod.createApp({ auth: createAuth({ pool, config }), pool });
+    const srv = srvmod.createApp({ auth: createAuth({ pool, config, settings }), pool });
     await new Promise((r) => srv.listen(0, '127.0.0.1', r));
     const b = `http://127.0.0.1:${srv.address().port}`;
     const attempt = (password) => fetch(b + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: EMAIL, password }) });
@@ -182,16 +187,19 @@ describe.skipIf(!DB)('قاعدة + دخول + خادم', () => {
 
   it('أحد من برّا ما يقدر يقفل أحمد: حد الإيميل بيوقف بس العناوين اللي عندها فشل', async () => {
     const { createAuth } = await import('../server/auth.mjs');
-    const cfg = { ...config, loginMaxFailsPerIp: 100, loginMaxFailsPerEmail: 3 };
-    const a = createAuth({ pool, config: cfg });
+    await settings.set('auth.maxFailsPerIp', 100, 'test');
+    await settings.set('auth.maxFailsPerEmail', 3, 'test');
+    const a = createAuth({ pool, config, settings });
     for (let i = 0; i < 3; i++) await a.login(EMAIL, 'bad-bad-bad-bad-1', '10.0.0.1'); // مهاجم
     expect((await a.login(EMAIL, 'bad-bad-bad-bad-1', '10.0.0.1')).status).toBe(429);
     expect((await a.login(EMAIL, 'a brand new passphrase', '10.0.0.2')).ok).toBe(true); // عنوان أحمد نظيف
+    await settings.set('auth.maxFailsPerIp', 3, 'test');
+    await settings.set('auth.maxFailsPerEmail', 4, 'test');
   });
 
   it('مدخلات غير منطقية: 401 بدون ما تنحسب أو تكلّف', async () => {
     const { createAuth } = await import('../server/auth.mjs');
-    const a = createAuth({ pool, config });
+    const a = createAuth({ pool, config, settings });
     for (const [e, p] of [[`${'a'.repeat(300)}@x.test`, 'x'.repeat(20)], [EMAIL, 'x'.repeat(100)], [EMAIL, ''], [null, 'pw'], [EMAIL, 5]]) {
       expect((await a.login(e, p, '10.0.0.9')).status).toBe(401);
     }

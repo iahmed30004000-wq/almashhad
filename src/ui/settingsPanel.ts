@@ -5,6 +5,14 @@ import type { SettingsStore } from '../settings/store';
 import { T } from '../i18n/ar';
 import { clear, el } from './dom';
 
+export interface ServerSetting {
+  key: string;
+  value: number;
+  default: number;
+  min: number;
+  max: number;
+}
+
 export interface SettingsHooks {
   store: SettingsStore;
   sound: (kind: string, on: boolean, extra?: number) => void;
@@ -17,6 +25,8 @@ export class SettingsPanel {
   private h: SettingsHooks;
   private openGroup: GroupId | null = 'libs';
   private account: string | null = null;
+  private server: ServerSetting[] | null = null;
+  private saveServer: ((key: string, value: number) => Promise<boolean>) | null = null;
   onClose: () => void = () => {};
 
   constructor(h: SettingsHooks) {
@@ -83,7 +93,39 @@ export class SettingsPanel {
       }
       this.body.append(sec);
     }
+    if (this.server && this.saveServer) this.body.append(this.serverBox(this.server, this.saveServer));
     if (this.account) this.body.append(this.accountBox(this.account));
+  }
+
+  /** إعدادات الخادم (جدول settings): بتظهر لأحمد بعد الدخول، والحفظ بيغيّر السلوك فوراً بدون نشر. */
+  setServer(list: ServerSetting[] | null, save: ((key: string, value: number) => Promise<boolean>) | null): void {
+    this.server = list;
+    this.saveServer = save;
+    if (!this.root.contains(document.activeElement)) this.sync();
+  }
+
+  private serverBox(list: ServerSetting[], save: (key: string, value: number) => Promise<boolean>): HTMLElement {
+    const body = el('div', { class: 'g-body' });
+    for (const s of list) {
+      const id = `srv-${s.key}`;
+      const input = el('input', { id, type: 'number', inputmode: 'numeric', min: s.min, max: s.max, step: 1, value: s.value, dir: 'ltr' });
+      const status = el('span', { class: 'hint', role: 'status' });
+      const btn = el('button', { class: 'ghost', type: 'button', text: T.server.save });
+      btn.addEventListener('click', async () => {
+        const v = Number(input.value);
+        if (!Number.isInteger(v) || v < s.min || v > s.max) {
+          status.textContent = T.server.range(s.min, s.max);
+          return;
+        }
+        btn.disabled = true;
+        const ok = await save(s.key, v);
+        if (ok) s.value = v; // نبقي النسخة بالذاكرة مطابقة للخادم (إعادة الرسم ما بترجّع القديم)
+        status.textContent = ok ? T.server.saved : T.server.failed;
+        btn.disabled = false;
+      });
+      body.append(el('div', { class: 'srv-row' }, el('label', { for: id, text: T.server.labels[s.key] ?? s.key }), input, btn, status));
+    }
+    return el('section', { class: 'g open server' }, el('div', { class: 'g-head static' }, el('span', { text: T.server.title })), body);
   }
 
   /** بعد ما الخادم يقول مين مسجّل دخول (بوضع التجربة المفتوح ما في حساب فما بنرسم شي). */

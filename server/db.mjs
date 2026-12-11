@@ -4,9 +4,12 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// تقني: رقم القفل الاستشاري لمنع تشغيل ترحيلين بنفس الوقت
+const LOCK_ID = 7710001;
 const MIGRATIONS = fileURLToPath(new URL('./migrations/', import.meta.url));
 
 export function createPool(databaseUrl) {
+  // تقني: حجم التجمّع وأزمنة الاتصال والاستعلام
   const pool = new pg.Pool({ connectionString: databaseUrl, max: 5, connectionTimeoutMillis: 4000, query_timeout: 3000, idleTimeoutMillis: 30000 });
   pool.on('error', (e) => console.error('db idle error', e.code ?? e.message));
   return pool;
@@ -21,7 +24,7 @@ export async function migrate(pool, dir = MIGRATIONS) {
   const client = await pool.connect();
   const applied = [];
   try {
-    await client.query('SELECT pg_advisory_lock(7710001)');
+    await client.query('SELECT pg_advisory_lock($1)', [LOCK_ID]);
     await client.query('CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY, applied_at timestamptz NOT NULL DEFAULT now())');
     const done = new Set((await client.query('SELECT name FROM schema_migrations')).rows.map((r) => r.name));
     for (const f of files) {
@@ -39,7 +42,7 @@ export async function migrate(pool, dir = MIGRATIONS) {
       }
     }
   } finally {
-    await client.query('SELECT pg_advisory_unlock(7710001)').catch(() => {});
+    await client.query('SELECT pg_advisory_unlock($1)', [LOCK_ID]).catch(() => {});
     client.release();
   }
   return applied;

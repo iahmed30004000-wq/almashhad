@@ -7,15 +7,20 @@ import { fileURLToPath } from 'node:url';
 import { loadConfig } from './config.mjs';
 import { createPool, migrate } from './db.mjs';
 import { createAuth } from './auth.mjs';
+import { createSettings } from './settings.mjs';
+import { createTokens } from './tokens.mjs';
+import { API_PREFIXES, principalOfSession, route } from './api.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const root = resolve(process.env.DIST_DIR ?? join(here, '..', 'dist'));
+// تقني: منفذ افتراضي
 const port = Number(process.env.PORT ?? 3000);
 const startedAt = Date.now();
 const loginDir = join(here, 'login');
 const LOGIN_FILES = { '/login': ['login.html', 'text/html; charset=utf-8'], '/login.js': ['login.js', 'text/javascript; charset=utf-8'], '/login.css': ['login.css', 'text/css; charset=utf-8'] };
 const JSON_HEAD = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
-const MAX_BODY = 4096;
+const MAX_BODY = 4096; // تقني: حد جسم الطلب بالبايت
+const SETTINGS_TTL_MS = 2000; // تقني: كم بتنخزّن قراءة الإعدادات بالذاكرة (التغيير بيبطّلها فوراً بنفس العملية)
 const assetsRoot = join(root, 'assets') + sep;
 
 let version = 'dev';
@@ -81,9 +86,12 @@ function readBody(req) {
   });
 }
 
-/** طلب كتابة لازم يكون JSON ومن نفس العنوان (حماية إضافية فوق SameSite=Lax). */
-function sameOriginJson(req) {
-  if (!/^application\/json\b/i.test(String(req.headers['content-type'] ?? ''))) return false;
+const isJson = (req) => /^application\/json\b/i.test(String(req.headers['content-type'] ?? ''));
+
+/** طلب بكوكي: لو فيه Origin لازم يطابق العنوان (حماية إضافية فوق SameSite=Lax). */
+function sameOrigin(req) {
+  const site = req.headers['sec-fetch-site']; // المتصفح بيحطّها وما بتتزوّر من صفحة: لو جاي من موقع ثاني نرفض
+  if (site && site !== 'same-origin' && site !== 'none') return false;
   const origin = req.headers.origin;
   if (!origin) return true;
   try {
@@ -92,15 +100,17 @@ function sameOriginJson(req) {
     return false;
   }
 }
+const sameOriginJson = (req) => isJson(req) && sameOrigin(req);
 
 /**
  * options.auth: مخرجات createAuth أو null (بدون دخول: تطوير وفحص المتصفح). options.pool: للـ health.
  * بدون auth الموقع مفتوح؛ وبالإنتاج loadConfig بيمنع هالحالة إلا بـ ALLOW_OPEN=1.
  */
-export function createApp({ auth = null, pool = null, trustProxy = false } = {}) {
+export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null } = {}) {
   let dbCache = { at: 0, v: 'off' };
   const dbState = async () => {
     if (!pool) return 'off';
+    // تقني: مدة تخزين فحص الصحة بالميلي ثانية
     if (Date.now() - dbCache.at < 3000) return dbCache.v; // مخزّنة 3 ثواني: الصحة العلنية ما تضغط القاعدة
     try {
       await pool.query('SELECT 1');
@@ -124,6 +134,7 @@ export function createApp({ auth = null, pool = null, trustProxy = false } = {})
       if (path === '/api/health') {
         if (req.method !== 'GET' && !head) return send(res, 405, { allow: 'GET, HEAD' }, 'Method Not Allowed');
         const db = await dbState();
+        // وحدة: ميلي ثانية ← ثانية
         const body = JSON.stringify({ status: db === 'down' ? 'degraded' : 'ok', name: 'almashhad', version, uptime: Math.round((Date.now() - startedAt) / 1000), db });
         return send(res, db === 'down' ? 503 : 200, JSON_HEAD, head ? undefined : body);
       }
@@ -158,6 +169,51 @@ export function createApp({ auth = null, pool = null, trustProxy = false } = {})
         if (!sameOriginJson(req)) return send(res, 400, JSON_HEAD, JSON.stringify({ error: 'bad_request' }));
         await auth.logout(req.headers.cookie);
         return send(res, 200, { ...JSON_HEAD, 'set-cookie': auth.clearCookie() }, JSON.stringify({ ok: true }));
+      }
+
+      // الإعدادات والأحداث والتوكنات: جلسة أحمد أو توكن نظام بصلاحية؛ بدون أي منهم 401
+      if (auth && settings && tokens && API_PREFIXES.some((p) => path === p || path.startsWith(p + '/'))) {
+        let principal = null;
+        const authz = req.headers.authorization;
+        if (authz) {
+          try {
+            principal = await tokens.verify(authz, clientIp(req, trustProxy));
+          } catch (e) {
+            if (e.status === 429) return send(res, 429, { ...JSON_HEAD, 'retry-after': '60' }, JSON.stringify({ error: 'throttled' }));
+            throw e;
+          }
+        }
+        else {
+          const me = await auth.session(req.headers.cookie);
+          if (me) principal = principalOfSession(me.email);
+        }
+        if (!principal) return send(res, 401, JSON_HEAD, JSON.stringify({ error: 'unauthorized' }));
+        const writes = req.method !== 'GET' && req.method !== 'HEAD';
+        // جلسة (كوكي) + كتابة: لازم نفس العنوان وJSON؛ التوكن بالترويسة ما بيحتاج (ما بيندسّ من صفحة ثانية)
+        if (writes && principal.kind === 'session' && !sameOrigin(req)) return send(res, 400, JSON_HEAD, JSON.stringify({ error: 'bad_request' }));
+        if (writes && req.method !== 'DELETE' && !isJson(req)) return send(res, 400, JSON_HEAD, JSON.stringify({ error: 'bad_request' }));
+        try {
+          const r = await route({
+            method: req.method === 'HEAD' ? 'GET' : req.method,
+            path,
+            query: url.searchParams,
+            principal,
+            settings,
+            tokens,
+            pool,
+            body: async () => {
+              try {
+                return JSON.parse(await readBody(req));
+              } catch (e) {
+                throw Object.assign(new Error('bad_request'), { status: e.status === 413 ? 413 : 400, expose: true });
+              }
+            },
+          });
+          return send(res, r.status, JSON_HEAD, head ? undefined : JSON.stringify(r.body));
+        } catch (e) {
+          if (e.expose) return send(res, e.status, JSON_HEAD, JSON.stringify({ error: 'bad_request' }));
+          throw e;
+        }
       }
 
       if (req.method !== 'GET' && !head) return send(res, 405, { allow: 'GET, HEAD' }, 'Method Not Allowed');
@@ -221,8 +277,10 @@ export async function startFromEnv(env = process.env) {
   const pool = createPool(config.databaseUrl);
   const applied = await migrate(pool);
   if (applied.length) console.log('almashhad: ترحيلات جديدة:', applied.join(', '));
-  const auth = createAuth({ pool, config });
-  return { server: createApp({ auth, pool, trustProxy: config.trustProxy }), pool, auth, config };
+  const settings = createSettings({ pool, ttlMs: SETTINGS_TTL_MS });
+  const auth = createAuth({ pool, config, settings });
+  const tokens = createTokens({ pool });
+  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens }), pool, auth, config, settings, tokens };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

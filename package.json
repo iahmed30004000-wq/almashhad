@@ -16,6 +16,7 @@
     "lint": "eslint . --max-warnings 0",
     "test": "vitest run",
     "scan:secrets": "node scripts/scan-secrets.mjs",
+    "check:numbers": "node scripts/check-numbers.mjs",
     "smoke": "node scripts/smoke.mjs",
     "capture": "node scripts/capture/run.mjs",
     "data:gen": "node scripts/gen-demo-data.mjs"

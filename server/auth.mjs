@@ -3,52 +3,55 @@
 import bcrypt from 'bcryptjs';
 import { SignJWT, jwtVerify } from 'jose';
 import { Buffer } from 'node:buffer';
+import { recordEvent } from './events.mjs';
 
 const COOKIE_NAME = 'mashhad_session';
-const MAX_EMAIL = 254;
-const MAX_PASSWORD_BYTES = 72; // bcrypt بيقصّ بعد 72 بايت
+const MS_PER_MINUTE = 60_000; // وحدة: ميلي ثانية بالدقيقة
+const SECONDS_PER_DAY = 86_400; // وحدة: ثواني باليوم
+const MAX_EMAIL = 254; // تقني: أقصى طول إيميل (RFC 5321)
+// تقني: bcrypt بيقصّ بعد 72 بايت
+const MAX_PASSWORD_BYTES = 72;
+const MAX_TRACKED = 5000; // تقني: حجم ذاكرة المحدّد قبل التنظيف
 const MAX_INFLIGHT = 2; // مقارنات bcrypt المتزامنة (بتاكل المعالج على نفس حلقة الخادم)
 
 export const normalizeEmail = (e) => String(e ?? '').trim().toLowerCase();
 
 /** محدّد محاولات فاشلة بالذاكرة: نافذة زمنية، وبينضّف حاله. */
-function createLimiter(windowMs, now) {
+function createLimiter(now) {
   const hits = new Map();
-  const prune = (key, t) => {
+  const prune = (key, t, windowMs) => {
     const arr = (hits.get(key) ?? []).filter((x) => t - x < windowMs);
     if (arr.length) hits.set(key, arr);
     else hits.delete(key);
     return arr;
   };
   return {
-    count: (key) => prune(key, now()).length,
-    add: (key) => {
-      const arr = prune(key, now());
+    count: (key, windowMs) => prune(key, now(), windowMs).length,
+    add: (key, windowMs) => {
+      const arr = prune(key, now(), windowMs);
       arr.push(now());
       hits.set(key, arr);
-      if (hits.size > 5000) for (const k of hits.keys()) prune(k, now());
+      if (hits.size > MAX_TRACKED) for (const k of hits.keys()) prune(k, now(), windowMs);
     },
     clear: (key) => hits.delete(key),
   };
 }
 
-export function createAuth({ pool, config, now = () => Date.now() }) {
+export function createAuth({ pool, config, settings, now = () => Date.now() }) {
   const key = new TextEncoder().encode(config.authSecret);
   // تجزئة وهمية بنفس تكلفة الحقيقية: لما الإيميل مش موجود نقارن عليها حتى ما يبيّن الوقت مين عنده حساب.
   const dummyHash = bcrypt.hashSync('dummy-password', config.bcryptCost);
   const SESSION_COOKIE = config.secureCookie ? `__Host-${COOKIE_NAME}` : COOKIE_NAME;
   let inflight = 0;
-  const windowMs = config.loginWindowMinutes * 60_000;
-  const byIp = createLimiter(windowMs, now);
-  const byEmail = createLimiter(windowMs, now);
-  const maxAge = config.sessionDays * 86400;
+  const byIp = createLimiter(now);
+  const byEmail = createLimiter(now);
 
-  async function sign(user) {
+  async function sign(user, days) {
     return new SignJWT({ ver: user.session_ver })
       .setProtectedHeader({ alg: 'HS256' })
       .setSubject(user.id)
       .setIssuedAt()
-      .setExpirationTime(`${config.sessionDays}d`)
+      .setExpirationTime(`${days}d`)
       .sign(key);
   }
 
@@ -79,13 +82,16 @@ export function createAuth({ pool, config, now = () => Date.now() }) {
       const e = normalizeEmail(email);
       const shaped = typeof email === 'string' && e !== '' && e.length <= MAX_EMAIL && typeof password === 'string' && password !== '' && Buffer.byteLength(password) <= MAX_PASSWORD_BYTES;
       if (!shaped) return { ok: false, status: 401, reason: 'bad' };
-      const ipBlocked = byIp.count(ip) >= config.loginMaxFailsPerIp;
+      // الحدود من جدول الإعدادات (أحمد بيغيّرها بدون نشر)
+      const [maxIp, maxEmail, windowMin, days] = await Promise.all(['auth.maxFailsPerIp', 'auth.maxFailsPerEmail', 'auth.windowMinutes', 'auth.sessionDays'].map((k) => settings.get(k)));
+      const windowMs = windowMin * MS_PER_MINUTE;
+      const ipBlocked = byIp.count(ip, windowMs) >= maxIp;
       // حد الإيميل بيوقف بس العناوين اللي عندها فشل بنفس النافذة؛ هيك ما حدا يقدر يقفل أحمد من عنوانه بتخمين من برّا
-      const emailBlocked = byEmail.count(e) >= config.loginMaxFailsPerEmail && byIp.count(ip) > 0;
+      const emailBlocked = byEmail.count(e, windowMs) >= maxEmail && byIp.count(ip, windowMs) > 0;
       if (ipBlocked || emailBlocked || inflight >= MAX_INFLIGHT) return { ok: false, status: 429, reason: 'throttled' };
       // نحجز المحاولة قبل المقارنة: موجة طلبات متوازية ما بتفلت من الحد. بتنمسح لو نجح الدخول.
-      byIp.add(ip);
-      byEmail.add(e);
+      byIp.add(ip, windowMs);
+      byEmail.add(e, windowMs);
       inflight++;
       let row;
       let match;
@@ -98,12 +104,24 @@ export function createAuth({ pool, config, now = () => Date.now() }) {
       if (!match || !row?.active) return { ok: false, status: 401, reason: 'bad' };
       byIp.clear(ip);
       byEmail.clear(e);
-      return { ok: true, user: { id: row.id, email: row.email }, cookie: `${SESSION_COOKIE}=${await sign(row)}; ${attrs()}; Max-Age=${maxAge}` };
+      return { ok: true, user: { id: row.id, email: row.email }, cookie: `${SESSION_COOKIE}=${await sign(row, days)}; ${attrs()}; Max-Age=${days * SECONDS_PER_DAY}` };
     },
     /** خروج: بيمسح الكوكي وبيبطّل كل الجلسات (المالك واحد) حتى لو الكوكي انسرقت. */
     async logout(cookieHeader) {
       const s = await readToken(cookieOf(cookieHeader));
-      if (s) await pool.query('UPDATE users SET session_ver = session_ver + 1 WHERE id = $1 AND session_ver = $2', [s.id, s.ver]);
+      if (!s) return;
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const r = await client.query('UPDATE users SET session_ver = session_ver + 1 WHERE id = $1 AND session_ver = $2 RETURNING email', [s.id, s.ver]);
+        if (r.rowCount) await recordEvent(client, { actor: r.rows[0].email, verb: 'session.logout', entity: 'user', entityId: s.id });
+        await client.query('COMMIT');
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        client.release();
+      }
     },
     clearCookie: () => `${SESSION_COOKIE}=; ${attrs()}; Max-Age=0`,
     /** الجلسة الصالحة من ترويسة cookie، أو null. fast=true: توقيع بس بدون قاعدة (للملفات الثابتة). */
@@ -119,17 +137,30 @@ export function createAuth({ pool, config, now = () => Date.now() }) {
     async setOwner(email, password) {
       const e = normalizeEmail(email);
       if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) throw new Error('الإيميل مش صحيح');
+      // تقني: 12 حرف حد أدنى لكلمة السر
       if (typeof password !== 'string' || password.length < 12 || Buffer.byteLength(password) > MAX_PASSWORD_BYTES) throw new Error('كلمة السر لازم تكون من 12 حرف لحد 72 بايت');
       const other = await pool.query('SELECT 1 FROM users WHERE email <> $1 LIMIT 1', [e]);
       if (other.rowCount) throw new Error('المرحلة 3: مستخدم واحد بس (أحمد). مستخدم ثاني ما بينضاف هون');
       const hash = await bcrypt.hash(password, config.bcryptCost);
-      const r = await pool.query(
-        `INSERT INTO users (email, password_hash) VALUES ($1, $2)
-         ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, session_ver = users.session_ver + 1, active = true
-         RETURNING id, (xmax = 0) AS created`,
-        [e, hash],
-      );
-      return r.rows[0];
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const r = await client.query(
+          `INSERT INTO users (email, password_hash) VALUES ($1, $2)
+           ON CONFLICT (email) DO UPDATE SET password_hash = EXCLUDED.password_hash, session_ver = users.session_ver + 1, active = true
+           RETURNING id, (xmax = 0) AS created`,
+          [e, hash],
+        );
+        await recordEvent(client, { actor: 'cli', verb: r.rows[0].created ? 'owner.create' : 'owner.password', entity: 'user', entityId: r.rows[0].id, summary: '' });
+        await client.query('COMMIT');
+        return r.rows[0];
+      } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+      } finally {
+        client.release();
+      }
+
     },
   };
 }

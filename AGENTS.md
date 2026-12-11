@@ -37,6 +37,7 @@ npm ci
 npm run dev            # http://localhost:5173
 npm run typecheck && npm run lint && npm test
 npm run scan:secrets
+npm run check:numbers  # no business number in server code (a number is a setting, or marked «تقني: reason»)
 npm run build          # dist/ — runs offline, even from file://
 npm start              # serves dist/ on :3000 with /api/health
 npm run smoke          # real Chromium on the built site: every level, every switch, zero console errors

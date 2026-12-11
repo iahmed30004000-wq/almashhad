@@ -17,7 +17,7 @@ services:
       - DATABASE_URL=postgresql://mashhad:${SERVICE_PASSWORD_POSTGRES}@db:5432/mashhad
       - AUTH_SECRET=${SERVICE_PASSWORD_64_AUTH}
       - TRUST_PROXY=1
-      # اختياري (القيم الافتراضية بـ .env.example): SESSION_DAYS, LOGIN_MAX_FAILS_PER_IP, LOGIN_WINDOW_MINUTES
+      # مدة الجلسة وحدود الدخول: من درج الإعدادات (جدول settings)، مش من هون
   db:
     image: postgres:16-alpine
     restart: unless-stopped

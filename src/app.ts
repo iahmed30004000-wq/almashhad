@@ -9,7 +9,7 @@ import { el } from './ui/dom';
 import { buildSwitches } from './ui/switches';
 import { Hud } from './ui/hud';
 import { Panel } from './ui/panel';
-import { SettingsPanel } from './ui/settingsPanel';
+import { SettingsPanel, type ServerSetting } from './ui/settingsPanel';
 import { attachInput } from './ui/input';
 import { PerfCheck } from './ui/perf';
 
@@ -196,10 +196,22 @@ export class App {
   /** لو الخادم فيه دخول: بنعرف الإيميل لزر الخروج. من file:// أو بدون دخول ما بنعمل شي (بدون أخطاء بالكونسول). */
   private loadAccount(): void {
     if (this.capture || !/^https?:$/.test(location.protocol)) return;
-    fetch('/api/me', { credentials: 'same-origin' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j: { email?: string } | null) => {
-        if (j && typeof j.email === 'string') this.drawer.setAccount(j.email);
+    const get = (url: string) => fetch(url, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null));
+    // بالتسلسل: /api/settings بنطلبه بس لما الخادم يقول إن في حساب (بوضع التجربة المفتوح ما في هالمسار، ولا نبغى 404 بالكونسول)
+    get('/api/me')
+      .then(async (me: { email?: string } | null) => {
+        if (!me || typeof me.email !== 'string') return;
+        this.drawer.setAccount(me.email);
+        const st: { settings?: ServerSetting[] } | null = await get('/api/settings');
+        if (!st?.settings) return;
+        this.drawer.setServer(st.settings, async (key, value) => {
+          try {
+            const r = await fetch(`/api/settings/${key}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }), credentials: 'same-origin' });
+            return r.ok;
+          } catch {
+            return false;
+          }
+        });
       })
       .catch(() => {});
   }

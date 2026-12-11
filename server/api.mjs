@@ -1,0 +1,68 @@
+// واجهة الإعدادات والأحداث والتوكنات. مبدأ واحد: كل مسار بيطلب صلاحية (scope) والتوكن بدونها بيتم رفضه 403.
+// الجلسة (أحمد) عندها كل الصلاحيات؛ إدارة التوكنات للجلسة بس (توكن ما بيقدر يصنع توكن).
+import { SCOPES } from './tokens.mjs';
+import { listEvents } from './events.mjs';
+
+const DEFAULT_LIMIT = 50; // تقني: عدد الأحداث الافتراضي بالرد
+const MAX_LIMIT = 200; // تقني: أقصى عدد بالرد
+
+export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens'];
+export const principalOfSession = (email) => ({ kind: 'session', name: email, scopes: SCOPES });
+
+const fail = (status, error) => ({ status, body: { error } });
+
+/** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
+export async function route({ method, path, query, principal, body, settings, tokens, pool }) {
+  const need = (scope) => principal.scopes.includes(scope);
+  const sessionOnly = principal.kind === 'session';
+  // (sessionOnly = الطالب هو جلسة أحمد)
+
+  if (path === '/api/settings' && method === 'GET') {
+    if (!need('settings:read')) return fail(403, 'forbidden');
+    return { status: 200, body: { settings: await settings.all() } };
+  }
+  const sm = /^\/api\/settings\/([a-zA-Z0-9.]+)$/.exec(path);
+  if (sm && method === 'PUT') {
+    if (!need('settings:write')) return fail(403, 'forbidden');
+    if (settings.def(sm[1])?.sessionOnly && !sessionOnly) return fail(403, 'forbidden'); // إعدادات الأمان: جلسة أحمد بس
+    const data = await body();
+    try {
+      await settings.set(sm[1], data?.value, principal.name);
+    } catch (e) {
+      if (e.status) return fail(e.status, e.message);
+      throw e;
+    }
+    return { status: 200, body: { ok: true } };
+  }
+  if (path === '/api/events' && method === 'GET') {
+    if (!need('events:read')) return fail(403, 'forbidden');
+    const n = Number.parseInt(query.get('limit') ?? '', 10);
+    const limit = Number.isFinite(n) ? Math.min(Math.max(n, 1), MAX_LIMIT) : DEFAULT_LIMIT;
+    return { status: 200, body: { events: await listEvents(pool, limit) } };
+  }
+  if (path === '/api/tokens') {
+    if (!sessionOnly) return fail(403, 'forbidden');
+    if (method === 'GET') return { status: 200, body: { tokens: await tokens.list(), scopes: SCOPES } };
+    if (method === 'POST') {
+      const data = await body();
+      try {
+        return { status: 201, body: await tokens.create({ name: data?.name, scopes: data?.scopes }, principal.name) };
+      } catch (e) {
+        if (e.status) return fail(e.status, e.message);
+        throw e;
+      }
+    }
+  }
+  const tm = /^\/api\/tokens\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(path);
+  if (tm && method === 'DELETE') {
+    if (!sessionOnly) return fail(403, 'forbidden');
+    try {
+      await tokens.revoke(tm[1], principal.name);
+    } catch (e) {
+      if (e.status) return fail(e.status, e.message);
+      throw e;
+    }
+    return { status: 200, body: { ok: true } };
+  }
+  return fail(405, 'method_not_allowed');
+}
