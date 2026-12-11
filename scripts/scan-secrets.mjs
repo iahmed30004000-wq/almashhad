@@ -12,7 +12,7 @@ const RULES = [
   ['model provider key', /\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{32,}\b/],
   ['Telegram bot token', /\b\d{8,10}:[A-Za-z0-9_-]{35}\b/],
   ['JSON web token', /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/],
-  ['URL with a password', /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:[^\s:@/]{3,}@[^\s/]+/i],
+  ['URL with a password', /\b[a-z][a-z0-9+.-]*:\/\/[^\s:@/]+:(?!\$\{[A-Za-z0-9_]+\}@)[^\s:@/]{3,}@[^\s/]+/i],
   ['hard-coded secret assignment', /\b(?:api[_-]?key|secret|passw(?:or)?d|token|auth)\w*\s*[:=]\s*["'][A-Za-z0-9/+_=-]{20,}["']/i],
 ];
 const SKIP_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp', '.gif', '.ico', '.woff', '.woff2', '.mp4', '.webm', '.mp3', '.wav', '.pdf', '.zip']);

@@ -1,0 +1,52 @@
+# «المشهد» على السيرفر: ثلاث حاويات (الموقع · قاعدته الخاصة · النسخ الليلي). ملف جاهز لكولوفاي (نوع Docker Compose).
+# النشر والعنوان وDNS من طرف أحمد/المنسّق؛ هالملف بس وصف. الأسرار بتتولّد من كولوفاي (SERVICE_PASSWORD_*) وما بتنكتب هون.
+services:
+  app:
+    build:
+      context: ..
+      args:
+        APP_VERSION: ${SOURCE_COMMIT:-dev}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - SERVICE_FQDN_APP_3000
+      - NODE_ENV=production
+      - TZ=Asia/Amman
+      - DATABASE_URL=postgresql://mashhad:${SERVICE_PASSWORD_POSTGRES}@db:5432/mashhad
+      - AUTH_SECRET=${SERVICE_PASSWORD_64_AUTH}
+      - TRUST_PROXY=1
+      # اختياري (القيم الافتراضية بـ .env.example): SESSION_DAYS, LOGIN_MAX_FAILS_PER_IP, LOGIN_WINDOW_MINUTES
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=mashhad
+      - POSTGRES_PASSWORD=${SERVICE_PASSWORD_POSTGRES}
+      - POSTGRES_DB=mashhad
+    volumes:
+      - mashhad-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mashhad -d mashhad"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+  backup:
+    build:
+      context: ..
+      dockerfile: docker/backup.Dockerfile
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      - TZ=Asia/Amman
+      - DATABASE_URL=postgresql://mashhad:${SERVICE_PASSWORD_POSTGRES}@db:5432/mashhad
+      - BACKUP_HOUR=03
+      - BACKUP_KEEP_DAYS=14
+    volumes:
+      - mashhad-backups:/backups
+volumes:
+  mashhad-db:
+  mashhad-backups:

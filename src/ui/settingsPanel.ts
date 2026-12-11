@@ -16,6 +16,7 @@ export class SettingsPanel {
   private store: SettingsStore;
   private h: SettingsHooks;
   private openGroup: GroupId | null = 'libs';
+  private account: string | null = null;
   onClose: () => void = () => {};
 
   constructor(h: SettingsHooks) {
@@ -82,6 +83,29 @@ export class SettingsPanel {
       }
       this.body.append(sec);
     }
+    if (this.account) this.body.append(this.accountBox(this.account));
+  }
+
+  /** بعد ما الخادم يقول مين مسجّل دخول (بوضع التجربة المفتوح ما في حساب فما بنرسم شي). */
+  setAccount(email: string | null): void {
+    this.account = email;
+    if (!this.root.contains(document.activeElement)) this.sync(); // ما نعيد الرسم وإيد المستخدم على شي بالدرج
+  }
+
+  private accountBox(email: string): HTMLElement {
+    const out = el('button', { class: 'ghost', type: 'button', text: T.account.signOut });
+    out.addEventListener('click', async () => {
+      out.disabled = true;
+      try {
+        const r = await fetch('/api/logout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', credentials: 'same-origin' });
+        if (r.ok) return void location.replace('/login');
+      } catch {
+        /* نفس رسالة الخطأ تحت */
+      }
+      out.disabled = false;
+      out.textContent = T.account.signOutFailed;
+    });
+    return el('section', { class: 'g open account' }, el('div', { class: 'g-body' }, el('p', { class: 'hint' }, `${T.account.signedInAs} `, el('bdi', { dir: 'ltr', text: email })), out));
   }
 
   // أنواع المكتبات: نجمة بتشتعل وتنطفي، كل وحدة بنغمتها

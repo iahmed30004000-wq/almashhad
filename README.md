@@ -58,7 +58,7 @@ npm start          # بيقدّم dist/ على المنفذ 3000 مع /api/healt
 فحوصات: `npm run typecheck` · `npm run lint` · `npm test` · `npm run scan:secrets` · `npm run smoke` (متصفح حقيقي على النسخة المبنية).
 التصوير: `npm run capture`. الصور والفيديو المعتمدة بمجلد `media/`.
 
-Docker: `docker build -t almashhad .` ثم `docker run -p 3000:3000 almashhad` — الصحة على `/api/health`.
+Docker: `docker build -t almashhad .` ثم تشغيله بـ`DATABASE_URL` و`AUTH_SECRET` (بالإنتاج بدونهم ما بيشتغل؛ للتجربة المفتوحة `ALLOW_OPEN=1`) — الصحة على `/api/health`. الدخول والقاعدة: `docs/BACKEND.md`، النسخ والاسترجاع: `docs/BACKUP.md`.
 العنوان (mashhad.zakiai.io) وCoolify بيتجهّزوا لحالهم لاحقاً، مش من هالمستودع.
 
 ## الإعدادات (كل شي بيتغيّر من الإعدادات، مش من الكود)

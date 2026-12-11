@@ -80,6 +80,7 @@ export class App {
     this.drawer = new SettingsPanel({ store: this.settings, sound: (k, on, x) => this.switchSound(k, on, x) });
     this.drawer.onClose = () => this.toggleSettings(false);
     root.append(this.drawer.root);
+    this.loadAccount();
 
     this.wireEngine();
     if (!this.capture && new URLSearchParams(location.search).get('perf') === '1') {
@@ -192,6 +193,17 @@ export class App {
   }
 
   // ───────── ربط المشهد
+  /** لو الخادم فيه دخول: بنعرف الإيميل لزر الخروج. من file:// أو بدون دخول ما بنعمل شي (بدون أخطاء بالكونسول). */
+  private loadAccount(): void {
+    if (this.capture || !/^https?:$/.test(location.protocol)) return;
+    fetch('/api/me', { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { email?: string } | null) => {
+        if (j && typeof j.email === 'string') this.drawer.setAccount(j.email);
+      })
+      .catch(() => {});
+  }
+
   private wireEngine(): void {
     const e = this.engine;
     e.events.transition = (a, b, s) => {

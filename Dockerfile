@@ -1,4 +1,4 @@
-# المشهد: صورة صغيرة بتقدّم الموقع المبني على المنفذ 3000 مع /api/health.
+# المشهد: صورة بتقدّم الموقع المبني على المنفذ 3000 مع /api/health والدخول (بحاجة DATABASE_URL وAUTH_SECRET).
 FROM node:22-alpine AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -12,7 +12,8 @@ RUN npm run build
 FROM node:22-alpine AS run
 ENV NODE_ENV=production PORT=3000
 WORKDIR /app
-COPY package.json ./
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts && npm cache clean --force
 COPY server ./server
 COPY --from=build /app/dist ./dist
 USER node

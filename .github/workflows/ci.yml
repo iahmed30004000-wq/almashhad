@@ -19,6 +19,18 @@ jobs:
     name: typecheck · lint · test · secrets · build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # قاعدة مؤقتة للاختبار بس (تُرمى بعد الفحص): بدون كلمة سر لأنها ما بتنفتح لبرّا.
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: mashhad_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres@127.0.0.1:5432/mashhad_test
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,6 +43,12 @@ jobs:
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test
+      - name: Backup then restore on an empty database gives the same content
+        run: |
+          psql "postgres://postgres@127.0.0.1:5432/postgres" -c 'CREATE DATABASE mashhad_scratch'
+          # داخل صورة النسخ (PostgreSQL 16 مثل القاعدة): أدوات الجهاز أحدث من القاعدة وبتطلّع نسخة ما بترجع
+          docker build -f docker/backup.Dockerfile -t bk-check .
+          docker run --rm --network host -v "$PWD/scripts:/s:ro" -e DATABASE_URL="$TEST_DATABASE_URL" -e SCRATCH_DATABASE_URL=postgres://postgres@127.0.0.1:5432/mashhad_scratch bk-check sh /s/backup-check.sh
       - run: npm run scan:secrets
       - run: npm run build
       - name: The built site runs without a server (classic script, relative paths)
@@ -57,22 +75,57 @@ jobs:
       - run: npm run smoke
 
   image:
-    name: image builds, starts, answers /api/health
+    name: image builds, starts with its database, signs in, backs up and restores
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: mashhad
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - run: docker build --build-arg APP_VERSION=${GITHUB_SHA::7} -t almashhad:test .
-      - name: Start the image and wait for /api/health
+      - run: docker build -f docker/backup.Dockerfile -t almashhad-backup:test .
+      - name: The compose file for the server is valid
+        run: SERVICE_PASSWORD_POSTGRES=x SERVICE_PASSWORD_64_AUTH=x docker compose -f deploy/docker-compose.prod.yml config -q
+      - name: Production refuses to start without a database and secret
         run: |
-          docker run -d --name app -p 3000:3000 almashhad:test
+          if docker run --rm -e NODE_ENV=production almashhad:test 2>err.txt; then echo 'started without config'; exit 1; fi
+          grep -q 'DATABASE_URL' err.txt
+      - name: Start the image with its database and wait for /api/health
+        run: |
+          AUTH_SECRET="$(openssl rand -hex 32)"
+          docker run -d --name app --network host -e COOKIE_SECURE=0 -e AUTH_SECRET="$AUTH_SECRET" \
+            -e DATABASE_URL=postgres://postgres@127.0.0.1:5432/mashhad almashhad:test
           for i in $(seq 1 30); do
             code=$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/api/health || true)
             [ "$code" = "200" ] && curl -s http://localhost:3000/api/health && echo && break
             sleep 1
             [ "$i" = "30" ] && docker logs app && exit 1
           done
-          curl -sf http://localhost:3000/ | grep -q '<canvas'
+          curl -s http://localhost:3000/api/health | grep -q '"db":"up"'
           docker inspect --format '{{.Config.User}}' almashhad:test | grep -qx node
+      - name: Sign-in gate - nobody gets in, the owner does
+        run: |
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/)" = "302" ]
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:3000/assets/x.js)" = "401" ]
+          PW="$(openssl rand -hex 16)"
+          echo "$PW" | docker exec -i app node server/cli.mjs owner:set owner@example.test
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'content-type: application/json' -d '{"email":"owner@example.test","password":"wrong-password-123"}' http://localhost:3000/api/login)" = "401" ]
+          curl -sf -c jar -H 'content-type: application/json' -d "{\"email\":\"owner@example.test\",\"password\":\"$PW\"}" http://localhost:3000/api/login
+          curl -sf -b jar http://localhost:3000/ | grep -q '<canvas'
+          curl -sf -b jar http://localhost:3000/api/me | grep -q owner@example.test
+      - name: The backup container backs up, and a restore into an empty database matches
+        run: |
+          docker volume create bk
+          docker run --rm --network host -v bk:/backups -e DATABASE_URL=postgres://postgres@127.0.0.1:5432/mashhad almashhad-backup:test sh /app/backup.sh
+          psql postgres://postgres@127.0.0.1:5432/postgres -c 'CREATE DATABASE mashhad_scratch'
+          docker run --rm --network host -v bk:/backups almashhad-backup:test sh -c 'sh /app/restore.sh /backups/mashhad-*.dump postgres://postgres@127.0.0.1:5432/mashhad_scratch'
+          [ "$(psql -Atc 'SELECT count(*) FROM users' postgres://postgres@127.0.0.1:5432/mashhad_scratch)" = "1" ]
