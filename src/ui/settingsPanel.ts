@@ -118,7 +118,9 @@ export class SettingsPanel {
           return;
         }
         btn.disabled = true;
-        status.textContent = (await save(s.key, v)) ? T.server.saved : T.server.failed;
+        const ok = await save(s.key, v);
+        if (ok) s.value = v; // نبقي النسخة بالذاكرة مطابقة للخادم (إعادة الرسم ما بترجّع القديم)
+        status.textContent = ok ? T.server.saved : T.server.failed;
         btn.disabled = false;
       });
       body.append(el('div', { class: 'srv-row' }, el('label', { for: id, text: T.server.labels[s.key] ?? s.key }), input, btn, status));

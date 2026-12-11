@@ -196,24 +196,21 @@ export class App {
   /** لو الخادم فيه دخول: بنعرف الإيميل لزر الخروج. من file:// أو بدون دخول ما بنعمل شي (بدون أخطاء بالكونسول). */
   private loadAccount(): void {
     if (this.capture || !/^https?:$/.test(location.protocol)) return;
-    fetch('/api/me', { credentials: 'same-origin' })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j: { email?: string } | null) => {
-        if (!j || typeof j.email !== 'string') return;
-        this.drawer.setAccount(j.email);
-        return fetch('/api/settings', { credentials: 'same-origin' })
-          .then((r) => (r.ok ? r.json() : null))
-          .then((d: { settings?: ServerSetting[] } | null) => {
-            if (!d?.settings) return;
-            this.drawer.setServer(d.settings, async (key, value) => {
-              try {
-                const r = await fetch(`/api/settings/${key}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }), credentials: 'same-origin' });
-                return r.ok;
-              } catch {
-                return false;
-              }
-            });
-          });
+    const get = (url: string) => fetch(url, { credentials: 'same-origin' }).then((r) => (r.ok ? r.json() : null));
+    // الطلبين بالتوازي: من هو المسجّل + إعدادات الخادم (الثاني بيفشل 401 بدون دخول وبنتجاهله)
+    Promise.all([get('/api/me'), get('/api/settings')])
+      .then(([me, st]: [{ email?: string } | null, { settings?: ServerSetting[] } | null]) => {
+        if (!me || typeof me.email !== 'string') return;
+        this.drawer.setAccount(me.email);
+        if (!st?.settings) return;
+        this.drawer.setServer(st.settings, async (key, value) => {
+          try {
+            const r = await fetch(`/api/settings/${key}`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ value }), credentials: 'same-origin' });
+            return r.ok;
+          } catch {
+            return false;
+          }
+        });
       })
       .catch(() => {});
   }

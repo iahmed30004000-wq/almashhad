@@ -15,7 +15,6 @@ CREATE TABLE events (
   entity_id text NOT NULL DEFAULT '',
   summary   text NOT NULL DEFAULT ''
 );
-CREATE INDEX events_at_idx ON events (at DESC);
 
 -- السجل بيُضاف عليه بس: ما في تعديل ولا مسح ولا تفريغ (القاعدة بتمنع، مش العادة).
 CREATE FUNCTION events_append_only() RETURNS trigger LANGUAGE plpgsql AS $$

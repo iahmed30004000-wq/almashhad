@@ -4,10 +4,12 @@ import { recordEvent } from './events.mjs';
 
 export const SCOPES = ['settings:read', 'settings:write', 'events:read'];
 const PREFIX = 'msh_';
+const TOUCH_MS = 60_000; // تقني: كل قد إيش بنحدّث آخر استعمال للتوكن
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{1,39}$/i;
 const hashOf = (t) => createHash('sha256').update(t).digest('hex');
 
 export function createTokens({ pool }) {
+  const touched = new Map(); // آخر مرّة كتبنا last_used_at لكل توكن (بالذاكرة): كتابة وحدة بالدقيقة بدل كل طلب
   return {
     async create({ name, scopes }, actor) {
       if (typeof name !== 'string' || !NAME_RE.test(name)) throw Object.assign(new Error('bad_name'), { status: 422 });
@@ -55,7 +57,10 @@ export function createTokens({ pool }) {
       if (!m) return null;
       const r = (await pool.query('SELECT id, name, scopes FROM api_tokens WHERE token_hash = $1 AND active', [hashOf(m[1])])).rows[0];
       if (!r) return null;
-      pool.query("UPDATE api_tokens SET last_used_at = now() WHERE id = $1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", [r.id]).catch(() => {});
+      if (Date.now() - (touched.get(r.id) ?? 0) > TOUCH_MS) {
+        touched.set(r.id, Date.now());
+        pool.query('UPDATE api_tokens SET last_used_at = now() WHERE id = $1', [r.id]).catch(() => {});
+      }
       return { kind: 'token', name: r.name, scopes: r.scopes };
     },
   };

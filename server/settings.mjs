@@ -19,8 +19,19 @@ export function checkValue(def, value) {
 export function createSettings({ pool, ttlMs, now = Date.now }) {
   let cache = null;
   let at = 0;
+  let loading = null; // قراءة واحدة بالطيران: طلبات متزامنة بتنتظرها بدل ما كل وحدة تقرا
+  let gen = 0; // بيزيد مع كل كتابة: قراءة بدأت قبلها ما بتخزّن نتيجتها
   async function load() {
     if (cache && now() - at < ttlMs) return cache;
+    if (!loading) {
+      const mine = gen;
+      loading = read(mine).finally(() => {
+        loading = null;
+      });
+    }
+    return loading;
+  }
+  async function read(mine) {
     const rows = (await pool.query('SELECT key, value, changed_by, changed_at FROM settings')).rows;
     const stored = new Map(rows.map((r) => [r.key, r]));
     const m = new Map();
@@ -30,8 +41,10 @@ export function createSettings({ pool, ttlMs, now = Date.now }) {
       const ok = r && checkValue(d, r.value);
       m.set(d.key, { ...d, value: ok ? r.value : d.def, changedBy: ok ? r.changed_by : null, changedAt: ok ? r.changed_at : null });
     }
-    cache = m;
-    at = now();
+    if (mine === gen) {
+      cache = m;
+      at = now();
+    }
     return m;
   }
   return {
@@ -65,7 +78,9 @@ export function createSettings({ pool, ttlMs, now = Date.now }) {
       } finally {
         client.release();
       }
+      gen++;
       cache = null;
+      loading = null;
     },
   };
 }
