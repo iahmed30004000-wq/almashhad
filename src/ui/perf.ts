@@ -23,7 +23,7 @@ const PLAN: Step[] = [
 ];
 const MAX_FRAMES = 4096;
 const SKIP = 6; // إطارات أولية بكل مقطع (التقاط الأنفاس بعد التبديل)
-const MOVE_TIMEOUT = 15;
+const MOVE_TIMEOUT = 90; // ثواني حقيقية؛ على جهاز بطيء جداً الانتقال بياخد أطول (الحركة مربوطة بالإطارات)
 
 interface Seg {
   step: Step;
@@ -131,7 +131,8 @@ export class PerfCheck {
     const dwell = this.settings.num('perf.dwellSeconds');
     if (seg.step.kind === 'rest') {
       if (seg.secs >= dwell) this.next();
-    } else if ((nav.settled && seg.secs > 0.2) || seg.secs > MOVE_TIMEOUT) this.next();
+    } else if (seg.secs > MOVE_TIMEOUT) this.abort();
+    else if (nav.settled && seg.secs > 0.2) this.next();
   }
 
   private next(): void {

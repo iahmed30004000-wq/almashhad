@@ -128,7 +128,7 @@ try {
 
   // فحص الأداء على الجهاز: يمشي المستويات ويطلّع جدول وتقرير (بمتصفح برمجي: الأرقام مش للجوال)
   {
-    const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: 1 });
+    const ctx = await browser.newContext({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
     const errors = [];
     page.on('console', (m) => {
@@ -138,9 +138,15 @@ try {
     await page.goto(`${base}/?perf=1`, { waitUntil: 'load' });
     await page.waitForFunction(() => window.__app, null, { timeout: 20000 });
     check((await page.locator('.perf').count()) === 1, 'perf: overlay is present with ?perf=1');
-    await page.evaluate(() => window.__app.settings.set('perf.dwellSeconds', 1, false));
+    await page.evaluate(() => {
+      const s = window.__app.settings;
+      s.set('perf.dwellSeconds', 1, false);
+      s.set('motion.zoomIn', 0.8, false);
+      s.set('motion.zoomOut', 0.8, false);
+      s.set('quality.mode', 'low', false);
+    });
     await page.click('.perf-go');
-    await page.waitForSelector('.perf-tbl', { timeout: 280000 });
+    await page.waitForSelector('.perf-tbl', { timeout: 420000 });
     check((await page.locator('.perf-tbl tbody tr').count()) === 10, 'perf: table has one row per step (4 rests, 3 enters, 3 exits)');
     const rep = await page.evaluate(() => window.__perfReport);
     check(rep && rep.rows.length === 10 && rep.rows.every((r) => r.frames > 0), 'perf: report has frames for every step');
