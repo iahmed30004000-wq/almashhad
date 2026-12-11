@@ -32,13 +32,14 @@ describe.skipIf(!DB)('إعدادات + توكنات + أحداث', () => {
     const dbmod = await import('../server/db.mjs');
     const srvmod = await import('../server/server.mjs');
     const { createAuth } = await import('../server/auth.mjs');
-    const { createSettings } = await import('../server/settings.mjs');
+    const { createSettings, DEFS } = await import('../server/settings.mjs');
     const { createTokens } = await import('../server/tokens.mjs');
     const config = loadConfig({ DATABASE_URL: DB, AUTH_SECRET: 'y'.repeat(40), BCRYPT_COST: '4' });
     pool = dbmod.createPool(DB);
     await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
     await dbmod.migrate(pool);
-    const settings = createSettings({ pool, ttlMs: 1000 }); // مخزّنة، والكتابة بتبطّلها: بيثبت إن التغيير فوري بدون نشر
+    // إعداد تجريبي مش أمني (قابل للكتابة بتوكن) بجانب إعدادات الأمان (جلسة بس)
+    const settings = createSettings({ pool, ttlMs: 1000, defs: [...DEFS, { key: 'test.value', def: 5, min: 1, max: 100 }] }); // مخزّنة، والكتابة بتبطّلها: بيثبت إن التغيير فوري بدون نشر
     const auth = createAuth({ pool, config, settings });
     await auth.setOwner(EMAIL, PASSWORD);
     server = srvmod.createApp({ auth, pool, settings, tokens: createTokens({ pool }) });
@@ -54,7 +55,7 @@ describe.skipIf(!DB)('إعدادات + توكنات + أحداث', () => {
 
   it('بدون هوية: 401 على الإعدادات والأحداث والتوكنات', async () => {
     for (const p of ['/api/settings', '/api/events', '/api/tokens']) expect((await j('GET', p)).status).toBe(401);
-    expect((await j('GET', '/api/settings', { token: 'msh_notarealtokennotarealtokennotreal' })).status).toBe(401);
+    expect((await j('GET', '/api/settings', { token: `msh_${'x'.repeat(40)}` })).status).toBe(401);
     expect((await j('GET', '/api/settings', { token: 'garbage' })).status).toBe(401);
   });
 
@@ -62,7 +63,7 @@ describe.skipIf(!DB)('إعدادات + توكنات + أحداث', () => {
     const t = await mint('reader', ['settings:read']);
     expect(t.token).toMatch(/^msh_/);
     const before = await eventsCount();
-    const put = await j('PUT', '/api/settings/auth.maxFailsPerIp', { body: { value: 99 }, token: t.token });
+    const put = await j('PUT', '/api/settings/test.value', { body: { value: 99 }, token: t.token });
     expect(put.status).toBe(403);
     expect((await j('GET', '/api/events', { token: t.token })).status).toBe(403); // ما عنده events:read
     expect((await j('GET', '/api/tokens', { token: t.token })).status).toBe(403); // التوكنات للجلسة بس
@@ -70,23 +71,40 @@ describe.skipIf(!DB)('إعدادات + توكنات + أحداث', () => {
     expect(await eventsCount()).toBe(before);
     const list = await j('GET', '/api/settings', { token: t.token }); // وبصلاحيته بيقرا
     expect(list.status).toBe(200);
-    expect(list.body.settings.find((s) => s.key === 'auth.maxFailsPerIp').value).toBe(8);
+    expect(list.body.settings.find((s) => s.key === 'test.value').value).toBe(5);
   });
 
   it('توكن بصلاحية الكتابة بيغيّر، وكل كتابة حدث فيه مين وشو', async () => {
     const t = await mint('writer', ['settings:write', 'events:read']);
     const before = await eventsCount();
-    expect((await j('PUT', '/api/settings/auth.windowMinutes', { body: { value: 20 }, token: t.token })).status).toBe(200);
+    expect((await j('PUT', '/api/settings/test.value', { body: { value: 20 }, token: t.token })).status).toBe(200);
     expect(await eventsCount()).toBe(before + 1);
     const ev = (await j('GET', '/api/events?limit=1', { token: t.token })).body.events[0];
-    expect(ev).toMatchObject({ actor: 'writer', verb: 'setting.update', entityId: 'auth.windowMinutes', summary: '15 → 20' });
+    expect(ev.actor).toMatch(/^token:writer#[0-9a-f]{8}$/);
+    expect(ev).toMatchObject({ verb: 'setting.update', entityId: 'test.value', summary: '5 → 20' });
+    // نفس القيمة: ما في كتابة ولا حدث جديد (السجل ما بينملّى)
+    expect((await j('PUT', '/api/settings/test.value', { body: { value: 20 }, token: t.token })).status).toBe(200);
+    expect(await eventsCount()).toBe(before + 1);
+  });
+
+  it('إعدادات الأمان (auth.*) من جلسة أحمد بس: توكن بصلاحية الكتابة مرفوض والمدى ضيّق', async () => {
+    const t = await mint('writer2', ['settings:write']);
+    const before = await eventsCount();
+    for (const k of ['auth.maxFailsPerIp', 'auth.maxFailsPerEmail', 'auth.windowMinutes', 'auth.sessionDays']) {
+      expect((await j('PUT', `/api/settings/${k}`, { body: { value: 5 }, token: t.token })).status).toBe(403);
+    }
+    expect(await eventsCount()).toBe(before);
+    // حتى الجلسة ما بتقدر تعطّل الحماية ولا تقفل نفسها بخطأ كتابة
+    expect((await j('PUT', '/api/settings/auth.maxFailsPerIp', { body: { value: 1 }, cookie })).status).toBe(422);
+    expect((await j('PUT', '/api/settings/auth.maxFailsPerIp', { body: { value: 100000 }, cookie })).status).toBe(422);
+    expect((await j('PUT', '/api/settings/auth.windowMinutes', { body: { value: 1440 }, cookie })).status).toBe(422);
   });
 
   it('قيمة أو مفتاح غلط: رفض والجدول ما بيتغيّر', async () => {
     const t = await mint('checker', ['settings:write', 'settings:read']);
-    for (const v of [0, 99999, 1.5, '5', null]) expect((await j('PUT', '/api/settings/auth.sessionDays', { body: { value: v }, token: t.token })).status).toBe(422);
+    for (const v of [0, 99999, 1.5, '5', null]) expect((await j('PUT', '/api/settings/test.value', { body: { value: v }, token: t.token })).status).toBe(422);
     expect((await j('PUT', '/api/settings/nope.nothing', { body: { value: 5 }, token: t.token })).status).toBe(404);
-    expect((await pool.query("SELECT count(*) FROM settings WHERE key = 'auth.sessionDays'")).rows[0].count).toBe('0');
+    expect((await pool.query("SELECT count(*) FROM settings WHERE key = 'test.value' AND value = '99999'::jsonb")).rows[0].count).toBe('0');
   });
 
   it('تغيير إعداد بيغيّر السلوك فوراً بدون إعادة تشغيل ولا نشر', async () => {
@@ -111,6 +129,8 @@ describe.skipIf(!DB)('إعدادات + توكنات + أحداث', () => {
     expect((await j('POST', '/api/tokens', { body: { name: 'x', scopes: ['events:read'] }, cookie })).status).toBe(422); // اسم قصير
     expect((await j('POST', '/api/tokens', { body: { name: 'bad-scope', scopes: ['everything'] }, cookie })).status).toBe(422);
     expect((await j('POST', '/api/tokens', { body: { name: 'no-scope', scopes: [] }, cookie })).status).toBe(422);
+    expect((await j('POST', '/api/tokens', { body: { name: 'cli', scopes: ['events:read'] }, cookie })).status).toBe(422); // اسم محجوز (ما يتشبّه بأوامر الخادم)
+    expect((await j('DELETE', `/api/tokens/${'-'.repeat(36)}`, { cookie })).status).toBe(405); // معرّف غلط: رفض عادي مش 500
     const stored = (await pool.query('SELECT token_hash FROM api_tokens WHERE id = $1', [t.id])).rows[0].token_hash;
     expect(stored).not.toContain(t.token);
     expect(stored).toMatch(/^[0-9a-f]{64}$/);
@@ -131,16 +151,30 @@ describe.skipIf(!DB)('إعدادات + توكنات + أحداث', () => {
   });
 
   it('الجلسة: كتابة من عنوان غريب مرفوضة، وحد الأحداث مضبوط', async () => {
-    expect((await j('PUT', '/api/settings/auth.windowMinutes', { body: { value: 30 }, cookie, headers: { origin: 'https://evil.example' } })).status).toBe(400);
-    expect((await j('PUT', '/api/settings/auth.windowMinutes', { body: { value: 30 }, cookie, headers: { 'content-type': 'text/plain' } })).status).toBe(400);
+    expect((await j('PUT', '/api/settings/test.value', { body: { value: 30 }, cookie, headers: { origin: 'https://evil.example' } })).status).toBe(400);
+    expect((await j('PUT', '/api/settings/test.value', { body: { value: 30 }, cookie, headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(400);
+    const id = (await mint('csrf-target', ['events:read'])).id;
+    expect((await j('DELETE', `/api/tokens/${id}`, { cookie, headers: { origin: 'https://evil.example' } })).status).toBe(400);
+    expect((await j('DELETE', `/api/tokens/${id}`, { cookie, headers: { 'sec-fetch-site': 'cross-site' } })).status).toBe(400);
+    expect((await j('GET', '/api/tokens', { cookie })).body.tokens.find((x) => x.id === id).active).toBe(true);
+    expect((await j('PUT', '/api/settings/test.value', { body: { value: 30 }, cookie, headers: { 'content-type': 'text/plain' } })).status).toBe(400);
     expect((await j('GET', '/api/events?limit=100000', { cookie })).body.events.length).toBeLessThanOrEqual(200);
     expect((await j('GET', '/api/events?limit=abc', { cookie })).status).toBe(200);
   });
 
-  it('الإعدادات: قيمة تالفة بالجدول بترجع للافتراضي', async () => {
-    await pool.query("INSERT INTO settings (key, value, changed_by) VALUES ('auth.maxFailsPerEmail', '\"oops\"', 'test')");
-    await new Promise((r) => setTimeout(r, 1100));
-    const v = (await j('GET', '/api/settings', { cookie })).body.settings.find((s) => s.key === 'auth.maxFailsPerEmail');
-    expect(v.value).toBe(50);
+  it('تغيير من عملية ثانية (SQL مباشر) بيبان بعد انتهاء مدة التخزين؛ وقيمة تالفة بترجع للافتراضي', async () => {
+    const read = async () => (await j('GET', '/api/settings', { cookie })).body.settings.find((x) => x.key === 'test.value').value;
+    await pool.query("UPDATE settings SET value = '77'::jsonb WHERE key = 'test.value'");
+    await new Promise((r) => setTimeout(r, 1200)); // مدة التخزين 1000ms
+    expect(await read()).toBe(77);
+    await pool.query("UPDATE settings SET value = '\"oops\"'::jsonb WHERE key = 'test.value'");
+    await new Promise((r) => setTimeout(r, 1200));
+    expect(await read()).toBe(5);
+  });
+
+  it('محاولات توكن غلط كتير من نفس العنوان: 429', async () => {
+    let last = 0;
+    for (let i = 0; i < 25; i++) last = (await j('GET', '/api/settings', { token: `msh_${'y'.repeat(40)}` })).status;
+    expect(last).toBe(429);
   });
 });

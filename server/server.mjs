@@ -90,6 +90,8 @@ const isJson = (req) => /^application\/json\b/i.test(String(req.headers['content
 
 /** طلب بكوكي: لو فيه Origin لازم يطابق العنوان (حماية إضافية فوق SameSite=Lax). */
 function sameOrigin(req) {
+  const site = req.headers['sec-fetch-site']; // المتصفح بيحطّها وما بتتزوّر من صفحة: لو جاي من موقع ثاني نرفض
+  if (site && site !== 'same-origin' && site !== 'none') return false;
   const origin = req.headers.origin;
   if (!origin) return true;
   try {
@@ -173,7 +175,14 @@ export function createApp({ auth = null, pool = null, trustProxy = false, settin
       if (auth && settings && tokens && API_PREFIXES.some((p) => path === p || path.startsWith(p + '/'))) {
         let principal = null;
         const authz = req.headers.authorization;
-        if (authz) principal = await tokens.verify(authz);
+        if (authz) {
+          try {
+            principal = await tokens.verify(authz, clientIp(req, trustProxy));
+          } catch (e) {
+            if (e.status === 429) return send(res, 429, { ...JSON_HEAD, 'retry-after': '60' }, JSON.stringify({ error: 'throttled' }));
+            throw e;
+          }
+        }
         else {
           const me = await auth.session(req.headers.cookie);
           if (me) principal = principalOfSession(me.email);

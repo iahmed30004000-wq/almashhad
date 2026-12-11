@@ -124,6 +124,7 @@ jobs:
           curl -sf -b jar http://localhost:3000/ | grep -q '<canvas'
           curl -sf -b jar http://localhost:3000/api/me | grep -q owner@example.test
           TOKEN="$(docker exec app node server/cli.mjs token:create ci-reader settings:read | tail -n1)"
+          echo "::add-mask::$TOKEN"
           [ "$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $TOKEN" http://localhost:3000/api/settings)" = "200" ]
           [ "$(curl -s -o /dev/null -w '%{http_code}' -X PUT -H 'content-type: application/json' -H "authorization: Bearer $TOKEN" -d '{"value":5}' http://localhost:3000/api/settings/auth.sessionDays)" = "403" ]
       - name: The backup container backs up, and a restore into an empty database matches

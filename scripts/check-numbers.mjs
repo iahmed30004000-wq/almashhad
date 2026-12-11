@@ -2,7 +2,7 @@
 //   · من الأرقام المسموحة (0 1 2 10، وأكواد HTTP على سطر فيه status/send/writeHead)، أو
 //   · على سطر (أو اللي قبله) فيه تعليق «تقني» أو «وحدة» مع سبب، أو
 //   · بملف السجل server/settings.mjs (المكان الوحيد للقيم الافتراضية اللي بيغيّرها أحمد).
-// ما بيفحص النصوص ولا التعليقات ولا الـregex. كل مرحلة بتضيف مجلداتها لـ ROOTS.
+// بيفحص كمان الأرقام داخل نصوص SQL (interval/limit/offset/pg_advisory). ما بيفحص باقي النصوص ولا التعليقات ولا الـregex. كل مرحلة بتضيف مجلداتها لـ ROOTS.
 import { readdir, readFile } from 'node:fs/promises';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,8 +11,11 @@ const REPO = fileURLToPath(new URL('..', import.meta.url));
 const ROOTS = ['server'];
 const EXEMPT = new Set(['server/settings.mjs']);
 const ALLOWED = new Set(['0', '1', '2', '10']);
-const MARK = /(تقني|وحدة)/;
-const HTTP = /\b(status|send|writeHead|fail)\b/;
+const MARK = /(?:تقني|وحدة):\s*\S/; // لازم «تقني: السبب» أو «وحدة: السبب»
+const HTTP_CTX = /\b(?:send|fail|writeHead|status)\b[^;]*$/;
+const KEYWORD_BEFORE_REGEX = /(?:^|[^\w$])(?:return|typeof|case|in|of|yield|delete|void|throw|new)\s*$/;
+const NUM = /(?<![\w.$])(0[xX][0-9a-fA-F_]+|[\d٠-٩۰-۹][\d٠-٩۰-۹_]*(?:\.[\d٠-٩۰-۹]+)?(?:[eE][+-]?\d+)?n?|\.\d+)(?![\w])/g;
+const SQL_NUM = /\b(?:interval|limit|offset|pg_advisory\w*\s*\()\s*'?\s*(\d+)/gi; // رقم مكتوب داخل نص SQL
 
 async function* walk(dir) {
   for (const e of await readdir(dir, { withFileTypes: true })) {
@@ -25,7 +28,7 @@ async function* walk(dir) {
 
 /** كل سطر: { code: الكود بدون نصوص/تعليقات/regex، note: نص التعليق } */
 export function split(src) {
-  const lines = [{ code: '', note: '' }];
+  const lines = [{ code: '', note: '', str: '' }];
   let st = 'code';
   let prevSig = '';
   const cur = () => lines[lines.length - 1];
@@ -33,7 +36,7 @@ export function split(src) {
     const c = src[i];
     const n = src[i + 1];
     if (c === '\n') {
-      lines.push({ code: '', note: '' });
+      lines.push({ code: '', note: '', str: '' });
       if (st === 'line') st = 'code';
       continue;
     }
@@ -47,6 +50,7 @@ export function split(src) {
     } else if (st === "'" || st === '"' || st === '`') {
       if (c === '\\') i++;
       else if (c === st) st = 'code';
+      else if (st !== '`' || c !== '$') cur().str += c;
       else if (st === '`' && c === '$' && n === '{') {
         // ${...} داخل قالب: بنعتبره كود بسيط لحد }
         let d = 1;
@@ -54,7 +58,7 @@ export function split(src) {
         for (; i < src.length && d; i++) {
           if (src[i] === '{') d++;
           else if (src[i] === '}') d--;
-          else if (src[i] === '\n') lines.push({ code: '', note: '' });
+          else if (src[i] === '\n') lines.push({ code: '', note: '', str: '' });
           else if (d) cur().code += src[i];
         }
         i--;
@@ -67,7 +71,7 @@ export function split(src) {
       i++;
     }
     else if (c === "'" || c === '"' || c === '`') st = c;
-    else if (c === '/' && /[(,=:[!&|?{};]|^$/.test(prevSig)) {
+    else if (c === '/' && (/[(,=:[!&|?{};]|^$/.test(prevSig) || KEYWORD_BEFORE_REGEX.test(cur().code))) {
       // regex حرفي
       let inClass = false;
       for (i++; i < src.length; i++) {
@@ -91,11 +95,19 @@ export function findings(src) {
   const lines = split(src);
   const out = [];
   lines.forEach((l, i) => {
-    const marked = MARK.test(l.note) || MARK.test(lines[i - 1]?.note ?? '') || (i > 0 && !lines[i - 1].code.trim() && MARK.test(lines[i - 1].note));
-    for (const m of l.code.matchAll(/(?<![\w.$])(\d[\d_]*(?:\.\d+)?)(?![\w])/g)) {
+    // المعلَّم بيسري على نفس السطر، أو على سطر تعليق وحده قبله (مش على كود سطر قبله)
+    const prev = lines[i - 1];
+    const marked = MARK.test(l.note) || (prev && !prev.code.trim() && MARK.test(prev.note));
+    if (marked) return;
+    for (const q of l.str.matchAll(SQL_NUM)) if (!ALLOWED.has(q[1])) out.push({ line: i + 1, value: `SQL:${q[1]}` });
+    for (const m of l.code.matchAll(NUM)) {
       const v = m[1].replaceAll('_', '');
-      if (ALLOWED.has(v) || marked) continue;
-      if (/^[1-5]\d\d$/.test(v) && HTTP.test(l.code)) continue;
+      if (ALLOWED.has(v)) continue;
+      if (/^[1-5]\d\d$/.test(v)) {
+        const before = l.code.slice(0, m.index);
+        const after = l.code.slice(m.index + m[1].length);
+        if (HTTP_CTX.test(before) && !/[+\-*/%<>]=?\s*$/.test(before) && !/^\s*[+\-*/%]/.test(after)) continue;
+      }
       out.push({ line: i + 1, value: m[1] });
     }
   });

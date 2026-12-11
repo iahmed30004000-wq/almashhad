@@ -15,6 +15,7 @@ const fail = (status, error) => ({ status, body: { error } });
 export async function route({ method, path, query, principal, body, settings, tokens, pool }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
+  // (sessionOnly = الطالب هو جلسة أحمد)
 
   if (path === '/api/settings' && method === 'GET') {
     if (!need('settings:read')) return fail(403, 'forbidden');
@@ -23,6 +24,7 @@ export async function route({ method, path, query, principal, body, settings, to
   const sm = /^\/api\/settings\/([a-zA-Z0-9.]+)$/.exec(path);
   if (sm && method === 'PUT') {
     if (!need('settings:write')) return fail(403, 'forbidden');
+    if (settings.def(sm[1])?.sessionOnly && !sessionOnly) return fail(403, 'forbidden'); // إعدادات الأمان: جلسة أحمد بس
     const data = await body();
     try {
       await settings.set(sm[1], data?.value, principal.name);
@@ -51,7 +53,7 @@ export async function route({ method, path, query, principal, body, settings, to
       }
     }
   }
-  const tm = /^\/api\/tokens\/([0-9a-f-]{36})$/i.exec(path);
+  const tm = /^\/api\/tokens\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(path);
   if (tm && method === 'DELETE') {
     if (!sessionOnly) return fail(403, 'forbidden');
     try {

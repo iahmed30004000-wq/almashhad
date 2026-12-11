@@ -2,21 +2,21 @@
 // (بدون نشر). هاد الملف هو المكان الوحيد اللي بتنكتب فيه الأرقام الافتراضية؛ فحص CI (scripts/check-numbers.mjs) بيمنعها من الكود.
 import { recordEvent } from './events.mjs';
 
+// sessionOnly: إعدادات الأمان بتتغيّر من جلسة أحمد بس، مش بتوكن وكيل؛ والمدى ضيّق حتى خطأ بالكتابة ما يقفل الدخول ولا يفتحه.
 export const DEFS = [
-  { key: 'auth.sessionDays', def: 30, min: 1, max: 365 }, // مدة جلسة الدخول بالأيام
-  { key: 'auth.maxFailsPerIp', def: 8, min: 1, max: 1000 }, // محاولات دخول فاشلة قبل الإيقاف المؤقت (لكل عنوان)
-  { key: 'auth.maxFailsPerEmail', def: 50, min: 1, max: 10000 }, // نفس الشي لكل إيميل
-  { key: 'auth.windowMinutes', def: 15, min: 1, max: 1440 }, // نافذة العدّ بالدقايق
+  { key: 'auth.sessionDays', def: 30, min: 1, max: 365, sessionOnly: true }, // مدة جلسة الدخول بالأيام
+  { key: 'auth.maxFailsPerIp', def: 8, min: 3, max: 100, sessionOnly: true }, // محاولات دخول فاشلة قبل الإيقاف المؤقت (لكل عنوان)
+  { key: 'auth.maxFailsPerEmail', def: 50, min: 3, max: 1000, sessionOnly: true }, // نفس الشي لكل إيميل
+  { key: 'auth.windowMinutes', def: 15, min: 1, max: 120, sessionOnly: true }, // نافذة العدّ بالدقايق
 ];
-
-const BY_KEY = new Map(DEFS.map((d) => [d.key, d]));
 
 export function checkValue(def, value) {
   return typeof value === 'number' && Number.isInteger(value) && value >= def.min && value <= def.max;
 }
 
 /** ttlMs: كم ثانية نخزّن القراءة بالذاكرة (التغيير من نفس العملية بيبطّلها فوراً؛ من عملية ثانية بيبان بعد المدة). */
-export function createSettings({ pool, ttlMs, now = Date.now }) {
+export function createSettings({ pool, ttlMs, now = Date.now, defs = DEFS }) {
+  const byKey = new Map(defs.map((d) => [d.key, d]));
   let cache = null;
   let at = 0;
   let loading = null; // قراءة واحدة بالطيران: طلبات متزامنة بتنتظرها بدل ما كل وحدة تقرا
@@ -35,7 +35,7 @@ export function createSettings({ pool, ttlMs, now = Date.now }) {
     const rows = (await pool.query('SELECT key, value, changed_by, changed_at FROM settings')).rows;
     const stored = new Map(rows.map((r) => [r.key, r]));
     const m = new Map();
-    for (const d of DEFS) {
+    for (const d of defs) {
       const r = stored.get(d.key);
       // قيمة تالفة أو برّا المدى بالقاعدة ما بتُستعمل: الافتراضي أأمن من قيمة غلط
       const ok = r && checkValue(d, r.value);
@@ -48,6 +48,7 @@ export function createSettings({ pool, ttlMs, now = Date.now }) {
     return m;
   }
   return {
+    def: (key) => byKey.get(key),
     async get(key) {
       const e = (await load()).get(key);
       if (!e) throw new Error(`إعداد غير معروف: ${key}`);
@@ -58,13 +59,17 @@ export function createSettings({ pool, ttlMs, now = Date.now }) {
     },
     /** تغيير إعداد + حدث بنفس المعاملة. بيرمي { status, code } لو المفتاح أو القيمة غلط. */
     async set(key, value, actor) {
-      const d = BY_KEY.get(key);
+      const d = byKey.get(key);
       if (!d) throw Object.assign(new Error('unknown_key'), { status: 404 });
       if (!checkValue(d, value)) throw Object.assign(new Error('bad_value'), { status: 422 });
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
         const prev = (await client.query('SELECT value FROM settings WHERE key = $1 FOR UPDATE', [key])).rows[0]?.value ?? d.def;
+        if (prev === value && (await client.query('SELECT 1 FROM settings WHERE key = $1', [key])).rowCount) {
+          await client.query('ROLLBACK'); // نفس القيمة: ما في كتابة ولا حدث (ما نملّي السجل)
+          return;
+        }
         await client.query(
           `INSERT INTO settings (key, value, changed_by) VALUES ($1, $2, $3)
            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, changed_by = EXCLUDED.changed_by, changed_at = now()`,

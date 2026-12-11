@@ -6,11 +6,11 @@ import { Buffer } from 'node:buffer';
 import { recordEvent } from './events.mjs';
 
 const COOKIE_NAME = 'mashhad_session';
-const MS_PER_MINUTE = 60_000; // وحدة
-const SECONDS_PER_DAY = 86_400; // وحدة
-const MAX_EMAIL = 254;
+const MS_PER_MINUTE = 60_000; // وحدة: ميلي ثانية بالدقيقة
+const SECONDS_PER_DAY = 86_400; // وحدة: ثواني باليوم
+const MAX_EMAIL = 254; // تقني: أقصى طول إيميل (RFC 5321)
 // تقني: bcrypt بيقصّ بعد 72 بايت
-const MAX_PASSWORD_BYTES = 72; // bcrypt بيقصّ بعد 72 بايت
+const MAX_PASSWORD_BYTES = 72;
 const MAX_TRACKED = 5000; // تقني: حجم ذاكرة المحدّد قبل التنظيف
 const MAX_INFLIGHT = 2; // مقارنات bcrypt المتزامنة (بتاكل المعالج على نفس حلقة الخادم)
 
@@ -110,8 +110,18 @@ export function createAuth({ pool, config, settings, now = () => Date.now() }) {
     async logout(cookieHeader) {
       const s = await readToken(cookieOf(cookieHeader));
       if (!s) return;
-      const r = await pool.query('UPDATE users SET session_ver = session_ver + 1 WHERE id = $1 AND session_ver = $2 RETURNING email', [s.id, s.ver]);
-      if (r.rowCount) await recordEvent(pool, { actor: r.rows[0].email, verb: 'session.logout', entity: 'user', entityId: s.id });
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const r = await client.query('UPDATE users SET session_ver = session_ver + 1 WHERE id = $1 AND session_ver = $2 RETURNING email', [s.id, s.ver]);
+        if (r.rowCount) await recordEvent(client, { actor: r.rows[0].email, verb: 'session.logout', entity: 'user', entityId: s.id });
+        await client.query('COMMIT');
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        client.release();
+      }
     },
     clearCookie: () => `${SESSION_COOKIE}=; ${attrs()}; Max-Age=0`,
     /** الجلسة الصالحة من ترويسة cookie، أو null. fast=true: توقيع بس بدون قاعدة (للملفات الثابتة). */
