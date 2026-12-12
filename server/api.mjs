@@ -7,13 +7,13 @@ import { ENTITIES } from './importer.mjs';
 const DEFAULT_LIMIT = 50; // تقني: عدد الأحداث الافتراضي بالرد
 const MAX_LIMIT = 200; // تقني: أقصى عدد بالرد
 
-export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import'];
+export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync'];
 export const principalOfSession = (email) => ({ kind: 'session', name: email, scopes: SCOPES });
 
 const fail = (status, error) => ({ status, body: { error } });
 
 /** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
-export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer }) {
+export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
   // (sessionOnly = الطالب هو جلسة أحمد)
@@ -115,6 +115,22 @@ export async function route({ method, path, query, principal, body, settings, to
     if (rm && method === 'GET') {
       const r = await importer.refusals(rm[1], Number.parseInt(query.get('limit') ?? '', 10));
       return { status: 200, body: { refusals: r.rows, total: r.total } };
+    }
+  }
+  if (adsync && path.startsWith('/api/sync/')) {
+    if (!sessionOnly) return fail(403, 'forbidden');
+    if (path === '/api/sync/run' && method === 'POST') {
+      const d = ((await body()) ?? {}).days;
+      return adsync.run(principal.name, { days: d ?? undefined }); // القيمة الغلط بترجع 400 من adsync
+    }
+    if (path === '/api/sync/runs' && method === 'GET') return { status: 200, body: { runs: await adsync.runs(Number.parseInt(query.get('limit') ?? '', 10)), ...(query.get('counts') === '0' ? {} : { counts: await adsync.counts() }) } };
+    if (path === '/api/sync/unlinked' && method === 'GET') return { status: 200, body: { ads: await adsync.unlinked(Number.parseInt(query.get('limit') ?? '', 10)) } };
+    const rr = /^\/api\/sync\/runs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/refusals$/.exec(path);
+    if (rr && method === 'GET') return { status: 200, body: { refusals: await adsync.refusals(rr[1]) } };
+    const vr = /^\/api\/sync\/video\/([A-Za-z0-9._-]{1,60})$/.exec(path);
+    if (vr && method === 'GET') {
+      const t = await adsync.videoTotals(vr[1]);
+      return t ? { status: 200, body: t } : fail(404, 'not_found');
     }
   }
   return fail(405, 'method_not_allowed');

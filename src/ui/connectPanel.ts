@@ -66,6 +66,27 @@ async function call<R>(method: string, path: string, body?: unknown): Promise<{ 
 const errText = (code: string | undefined): string => (code ? (T.connect.errors[code] ?? T.connect.keyErrors[code] ?? T.connect.failed) : T.connect.failed);
 const runError = (e: string): string => (e.startsWith(MISSING_PREFIX) ? `${T.connect.errors.missing} (${e.slice(MISSING_PREFIX.length).split(',').map((f) => T.connect.fields[f] ?? f).join('، ')})` : errText(e));
 
+interface SyncRun {
+  id: string;
+  state: string;
+  in: number;
+  stored: number;
+  updated: number;
+  unchanged: number;
+  refused: number;
+  linked: number;
+  from: string;
+  to: string;
+  error: string | null;
+}
+interface SyncData {
+  runs: SyncRun[];
+  counts: { rows: number; unlinked: number } | null;
+  ads: { adName: string; days: number; spend: number; orders: number }[];
+}
+
+const UNLINKED_SHOWN = 20; // عدد الإعلانات بلا فيديو اللي بنعرضها بالشاشة
+
 export function buildConnectPanel(): ConnectPanel {
   const root = el('section', { class: 'g open connect' }, el('div', { class: 'g-head static' }, el('span', { text: T.connect.title })));
   const body = el('div', { class: 'g-body' });
@@ -79,12 +100,14 @@ export function buildConnectPanel(): ConnectPanel {
   const refusalsOpen = new Set<string>(); // معرّفات المصادر المفتوحة قائمة رفضها
   const refusalCache = new Map<string, { rows: { row: number; reason: string; detail: string }[]; total: number }>(); // مرة لكل تشغيلة
   const notes = new Map<string, string>(); // رسائل الخطأ بتبقى بعد إعادة الرسم
+  let sync: SyncData = { runs: [], counts: null, ads: [] };
 
   const typing = (): boolean => {
     const a = document.activeElement;
     return !!a && body.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'SELECT');
   };
-  const running = (): boolean => data.sources.some((s) => s.lastRun?.state === 'running');
+  const syncing = (): boolean => sync.runs[0]?.state === 'running';
+  const running = (): boolean => data.sources.some((s) => s.lastRun?.state === 'running') || syncing();
 
   function schedule(): void {
     if (timer) clearTimeout(timer);
@@ -93,7 +116,12 @@ export function buildConnectPanel(): ConnectPanel {
 
   /** كل شي (مفاتيح، مصادر، عدّادات): عند الفتح وبعد أي إجراء. */
   async function loadAll(): Promise<void> {
-    const [k, s, c] = await Promise.all([call<{ keys: KeyRow[] }>('GET', '/api/vault'), call<Sources>('GET', '/api/import/sources'), call<Record<string, number>>('GET', '/api/import/counts')]);
+    const [k, s, c, sr] = await Promise.all([call<{ keys: KeyRow[] }>('GET', '/api/vault'), call<Sources>('GET', '/api/import/sources'), call<Record<string, number>>('GET', '/api/import/counts'), call<{ runs: SyncRun[]; counts: SyncData['counts'] }>('GET', '/api/sync/runs?limit=1')]);
+    if (sr.body) {
+      // قائمة الإعلانات بلا فيديو: بنجيبها بس لو في منها (وأول 20 بس، هاد اللي بنعرضه)؛ لو فشلت بنبقي القديمة
+      const su = sr.body.counts && sr.body.counts.unlinked > 0 ? await call<{ ads: SyncData['ads'] }>('GET', `/api/sync/unlinked?limit=${UNLINKED_SHOWN}`) : null;
+      sync = { runs: sr.body.runs, counts: sr.body.counts, ads: sr.body.counts?.unlinked ? (su?.body?.ads ?? sync.ads) : [] };
+    } else sync = { runs: [], counts: null, ads: [] }; // ما قدرنا نقرا: ما نظل نظن إنها شغّالة
     if (k.body) keys = k.body.keys;
     if (s.body) data = s.body;
     counts = c.body;
@@ -104,8 +132,9 @@ export function buildConnectPanel(): ConnectPanel {
   async function poll(): Promise<void> {
     if (!active || document.hidden) return schedule();
     const was = running();
-    const s = await call<Sources>('GET', '/api/import/sources');
+    const [s, sr] = await Promise.all([call<Sources>('GET', '/api/import/sources'), syncing() ? call<{ runs: SyncRun[]; counts?: SyncData['counts'] }>('GET', '/api/sync/runs?limit=1&counts=0') : Promise.resolve(null)]);
     if (s.body) data = s.body;
+    if (sr?.body) sync = { ...sync, runs: sr.body.runs };
     if (was && !running()) return void loadAll();
     render();
     schedule();
@@ -113,7 +142,7 @@ export function buildConnectPanel(): ConnectPanel {
 
   function render(): void {
     if (typing()) return; // ما نقطع على المستخدم وهو بيكتب (الجدولة بتكمّل لحالها)
-    body.replaceChildren(keysBox(keys), sourcesBox());
+    body.replaceChildren(keysBox(keys), syncBox(), sourcesBox());
   }
 
   function keysBox(list: KeyRow[]): HTMLElement {
@@ -151,6 +180,34 @@ export function buildConnectPanel(): ConnectPanel {
       const unreadable = key.set && key.readable === false;
       box.append(el('div', { class: 'conn-key' }, el('label', {}, el('span', { text: T.connect.keyNames[key.name] ?? key.name }), el('b', { class: key.set && !unreadable ? 'ok' : 'warn', text: ` ${unreadable ? T.connect.keyUnreadable : key.set ? T.connect.set : T.connect.missing}` })), input, save, key.set ? rm : null, status));
     }
+    return box;
+  }
+
+  function syncBox(): HTMLElement {
+    const S = T.connect.sync;
+    const last = sync.runs[0];
+    const status = el('p', { class: 'hint', role: 'status', text: notes.get('sync') ?? '' });
+    const go = el('button', { class: 'ghost', type: 'button', text: syncing() ? S.running : S.run, disabled: running() });
+    go.addEventListener('click', async () => {
+      go.disabled = true; // نقرة وحدة (الثانية كانت بتطلع «شغّالة» كأنها خطأ)
+      const r = await call<{ error?: string }>('POST', '/api/sync/run', {});
+      notes.set('sync', r.status === 202 ? '' : (S.errors[r.body?.error ?? ''] ?? T.connect.failed));
+      await loadAll();
+    });
+    const box = el('div', { class: 'conn-sync' }, el('h4', { text: S.title }), el('p', { class: 'hint', text: S.help }), go, status);
+    if (sync.counts) box.append(el('p', { class: 'hint', text: `${S.rows}: ${sync.counts.rows} · ${S.unlinked}: ${sync.counts.unlinked}` }));
+    if (!last) box.append(el('p', { class: 'hint', text: S.none }));
+    else {
+      const stats = Object.entries(S.stats).map(([k, v]) => `${v} ${(last as unknown as Record<string, number>)[k] ?? 0}`).join(' · ');
+      box.append(el('p', { class: 'hint', text: `${S.last}: ${last.from} → ${last.to} · ${stats} · ${S.linked} ${last.linked}` }));
+      if (last.state === 'failed') box.append(el('p', { class: 'hint err', text: S.errors[last.error ?? ''] ?? T.connect.failed }));
+    }
+    if (sync.counts && sync.counts.unlinked > 0) {
+      box.append(el('h5', { text: S.unlinked }));
+      const ul = el('ul', { class: 'conn-unlinked' });
+      for (const a of sync.ads) ul.append(el('li', { text: `${a.adName} · ${a.days} ${S.days} · ${a.orders}` }));
+      box.append(ul);
+    } else if (last) box.append(el('p', { class: 'hint', text: S.noUnlinked }));
     return box;
   }
 
