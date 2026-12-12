@@ -27,6 +27,7 @@ const WRITE_CHUNK = 500; // تقني: حجم دفعة الكتابة
 const NAME_MAX = 300; // تقني: أقصى طول اسم إعلان
 const PRODUCTS_MAX = 500; // تقني: أقصى منتجات بالرد
 const JUDGE_KEYS_MAX = 40; // تقني: أقصى مفاتيح بإعدادات الحكم
+const JUDGE_MAX_JSON = 3000; // تقني: أقصى حجم إعدادات الحكم (قيد القاعدة 4000)
 const SPEND_MAX = 1e9; // تقني: سقف منطقي للصرف اليومي لإعلان (فوقه الصف مرفوض)
 const COUNT_MAX = 1e7; // تقني: سقف منطقي للطلبات اليومية
 const REFUSAL_CAP = 2000; // تقني: أقصى مرفوضات منخزّنة للسحبة
@@ -98,7 +99,7 @@ export function httpsGet(url, headers) {
         clearTimeout(total);
         resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') });
       });
-      res.on('error', reject);
+      res.on('error', (e) => clearTimeout(total) || reject(e));
     });
     req.on('timeout', () => req.destroy(err('mediabuyer_unreachable')));
     req.on('error', (e) => clearTimeout(total) || reject(e?.code?.startsWith?.('mediabuyer_') ? e : err(e?.code === 'mediabuyer_private_address' ? 'mediabuyer_private_address' : 'mediabuyer_unreachable')));
@@ -135,8 +136,9 @@ export function cleanRow(r, from, to) {
   if ([adset, campaign, code, country, product].includes(undefined)) return { reason: 'bad_field' };
   let name = null;
   if (r.ad_name !== null && r.ad_name !== undefined) {
-    name = typeof r.ad_name === 'string' ? r.ad_name.replace(/\s+/g, ' ').trim() : '';
-    if (!name || name.length > NAME_MAX) return { reason: 'bad_name' };
+    // الاسم نص حر من الباب (مش موثوق): بنشيل التحكّم واتجاه النص، وبنرفض نص تالف (surrogate يتيم) لأن jsonb بيرفضه
+    name = typeof r.ad_name === 'string' ? r.ad_name.replace(/[\p{Cc}\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu, ' ').replace(/\s+/g, ' ').trim() : '';
+    if (!name || name.length > NAME_MAX || !name.isWellFormed()) return { reason: 'bad_name' };
   }
   const spend = optNum(r.spend_usd, SPEND_MAX);
   const metaSpend = optNum(r.meta_spend_usd, SPEND_MAX);
@@ -191,6 +193,7 @@ export function cleanJudge(j) {
     if (!JKEY.test(k) || !(v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 60))) return null; // تقني: أقصى طول نص بالإعداد
     out[k] = v;
   }
+  if (JSON.stringify(out).length > JUDGE_MAX_JSON) return null;
   return out;
 }
 
@@ -209,7 +212,7 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
 
   async function pull({ base, token }, from, to) {
     const url = new URL(`${DOOR_PATH}?since=${from}&until=${to}`, base);
-    if (url.protocol !== 'https:' || url.origin + '/' !== base) throw err('mediabuyer_key_missing'); // الأصل لازم يبقى نفس المخزّن
+    if (url.protocol !== 'https:' || url.origin + '/' !== base) throw err('mediabuyer_bad_url'); // الأصل لازم يبقى نفس المخزّن
     let res;
     try {
       res = await get(url, { authorization: `Bearer ${token}`, accept: 'application/json' });
@@ -396,13 +399,13 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
     /** إعلانات بلا فيديو: الاسم (أو المعرّف لو ما إلو اسم)، كود الإبداع، أيام، صرف، طلبات (الأكبر صرفاً أولاً). */
     async unlinked(limit) {
       const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, LIST_MAX) : LIST_MAX;
-      return (await pool.query(`SELECT ad_id AS "adId", coalesce(max(ad_name), ad_id) AS "adName", max(creative_code) AS "creativeCode", count(*)::int AS days, coalesce(sum(spend), 0)::float8 AS spend, sum(orders)::int AS orders FROM ad_perf WHERE video_id IS NULL GROUP BY ad_id ORDER BY coalesce(sum(spend), 0) DESC, ad_id LIMIT $1`, [n])).rows;
+      return (await pool.query(`SELECT ad_id AS "adId", coalesce(max(ad_name), ad_id) AS "adName", max(creative_code) AS "creativeCode", count(*)::int AS days, coalesce(sum(spend), 0)::float8 AS spend, sum(orders)::float8 AS orders FROM ad_perf WHERE video_id IS NULL GROUP BY ad_id ORDER BY coalesce(sum(spend), 0) DESC, ad_id LIMIT $1`, [n])).rows;
     },
     /** مجموع نتائج فيديو (بكوده)، أو null لو ما بنعرف الفيديو. الجمع للعدّ بس؛ التكلفة ما بتتجمّع من أيام (بالعقد: نسبة جمعين). */
     async videoTotals(code) {
       const v = (await pool.query('SELECT id, code FROM video WHERE lower(code) = lower($1)', [String(code)])).rows[0];
       if (!v) return null;
-      const t = (await pool.query(`SELECT count(*)::int AS days, min(day)::text AS "firstDay", max(day)::text AS "lastDay", coalesce(sum(spend), 0)::float8 AS spend, coalesce(sum(results), 0)::int AS results, coalesce(sum(orders), 0)::int AS orders, coalesce(sum(confirmed), 0)::int AS confirmed, coalesce(sum(delivered), 0)::int AS delivered, coalesce(sum(collected), 0)::int AS collected FROM ad_perf WHERE video_id = $1`, [v.id])).rows[0];
+      const t = (await pool.query(`SELECT count(*)::int AS days, min(day)::text AS "firstDay", max(day)::text AS "lastDay", coalesce(sum(spend), 0)::float8 AS spend, coalesce(sum(results), 0)::float8 AS results, coalesce(sum(orders), 0)::float8 AS orders, coalesce(sum(confirmed), 0)::float8 AS confirmed, coalesce(sum(delivered), 0)::float8 AS delivered, coalesce(sum(collected), 0)::float8 AS collected FROM ad_perf WHERE video_id = $1`, [v.id])).rows[0];
       return { code: v.code, ...t };
     },
     /** rows: كل الأيام المخزّنة، unlinked: أيام بلا فيديو (فهرس جزئي). */

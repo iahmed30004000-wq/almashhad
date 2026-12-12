@@ -40,6 +40,8 @@ describe('أدوات السحب (بدون قاعدة)', () => {
     expect(r({ ad_id: 123 })).toBe('bad_ad_id');
     expect(r({ ad_name: '' })).toBe('bad_name');
     expect(r({ ad_name: 'x'.repeat(301) })).toBe('bad_name');
+    expect(r({ ad_name: 'bad\ud800name' })).toBe('bad_name'); // surrogate يتيم: jsonb بيرفضه
+    expect(cleanRow({ ...ok, ad_name: 'a\u0000b\u202ec' }, '2026-05-01', '2026-05-31').name).toBe('a b c'); // تحكّم واتجاه نص بينشالوا
     expect(r({ creative_code: 'bad code!' })).toBe('bad_field');
     expect(r({ country: 'jordan' })).toBe('bad_field');
     expect(r({ product_code: '!x' })).toBe('bad_field');
@@ -64,7 +66,8 @@ describe('أدوات السحب (بدون قاعدة)', () => {
     expect(cleanProduct({ product_code: 'TRF01' })).toEqual({ code: 'TRF01', home: null, breakEven: null, margin: null, target: null, estimated: null });
     for (const bad of [null, {}, { product_code: 'x y' }, { product_code: 'A1', break_even_usd: -1 }, { product_code: 'A1', economics_estimated: 'yes' }, { product_code: 'A1', home_market: 'jo' }]) expect(cleanProduct(bad), JSON.stringify(bad)).toBeNull();
     expect(cleanJudge({ rules_saved: true, real_cost_factor: 1.5, judge_days: 3, target_cost_usd: null })).toEqual({ rules_saved: true, real_cost_factor: 1.5, judge_days: 3, target_cost_usd: null });
-    for (const bad of [null, [], { Bad: 1 }, { a: { b: 1 } }, { a: 'x'.repeat(61) }, { a: NaN }]) expect(cleanJudge(bad), JSON.stringify(bad)).toBeNull();
+    const big = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`k${"a".repeat(30)}${i}`, 'x'.repeat(60)]));
+    for (const bad of [null, [], { Bad: 1 }, { a: { b: 1 } }, { a: 'x'.repeat(61) }, { a: NaN }, big]) expect(cleanJudge(bad), JSON.stringify(bad)).toBeNull();
   });
 });
 
