@@ -273,12 +273,22 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
   it('فشل الإشعار ما بيمنع تسجيل الفشل ولا بيطلع بالرد', async () => {
     await reset();
     notifyFails = true;
-    await jobs.put({ type: 'music', ref: 'V-6' }, 'test');
-    const t = (await tool(hermes, 'take_work')).v;
-    const f = await tool(hermes, 'fail_work', { id: t.id, reason: 'حصة الصوت خلصت' });
-    expect(f.v.status).toBe('needs_hand');
-    expect((await pool.query("SELECT summary FROM events WHERE verb = 'job.alert' ORDER BY id DESC LIMIT 1")).rows[0].summary).toMatch(/^failed:/);
-    notifyFails = false;
+    try {
+      await jobs.put({ type: 'music', ref: 'V-6' }, 'test');
+      const t = (await tool(hermes, 'take_work')).v;
+      const before = (await pool.query("SELECT coalesce(max(id), 0) AS id FROM events WHERE verb = 'job.alert'")).rows[0].id;
+      const f = await tool(hermes, 'fail_work', { id: t.id, reason: 'حصة الصوت خلصت' });
+      expect(f.v.status).toBe('needs_hand');
+      // الإشعار بيطلع بدون انتظار (المنفّذ ما بيستنى تيليجرام) فبننتظر يتسجّل حدثه بدل ما نفترض إنه سبق
+      let summary;
+      for (let i = 0; i < 100 && summary === undefined; i += 1) { // تقني: حتى 5 ثواني انتظار بالاختبار
+        summary = (await pool.query("SELECT summary FROM events WHERE verb = 'job.alert' AND id > $1 ORDER BY id DESC LIMIT 1", [before])).rows[0]?.summary;
+        if (summary === undefined) await new Promise((r) => setTimeout(r, 50)); // تقني: 50 مللي ثانية بين المحاولات
+      }
+      expect(summary).toMatch(/^failed:/);
+    } finally {
+      notifyFails = false; // حتى لو فشل التأكيد ما بنخرّب الاختبارات اللي بعده
+    }
     await reset();
   });
 
