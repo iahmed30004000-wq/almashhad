@@ -26,6 +26,9 @@ const LINK_BATCH = 100; // تقني: أسماء إعلانات بكل دفعة �
 const WRITE_CHUNK = 500; // تقني: حجم دفعة الكتابة
 const NAME_MAX = 300; // تقني: أقصى طول اسم إعلان
 const PRODUCTS_MAX = 500; // تقني: أقصى منتجات بالرد
+const META_PROBLEMS_SHOWN = 20; // تقني: كم سبب رفض بنسجّل بالحدث
+const META_PROBLEMS_CHARS = 400; // تقني: أقصى طول نص الحدث
+const CODE_SAMPLE = 8; // تقني: كم كود بعيّنة التشخيص
 const JUDGE_KEYS_MAX = 40; // تقني: أقصى مفاتيح بإعدادات الحكم
 const JUDGE_MAX_JSON = 3000; // تقني: أقصى حجم إعدادات الحكم (قيد القاعدة 4000)
 const SPEND_MAX = 1e9; // تقني: سقف منطقي للصرف اليومي لإعلان (فوقه الصف مرفوض)
@@ -116,11 +119,12 @@ export function windows(from, to) {
   return out;
 }
 
-const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const int = (v) => (Number.isInteger(v) && v >= 0 && v <= COUNT_MAX ? v : undefined);
 const idOrNull = (v, re) => (v === null || v === undefined ? null : typeof v === 'string' && re.test(v) ? v : undefined);
 // حقل اختياري: null (ما في) أو قيمة صالحة؛ undefined = تالف
 const optNum = (v, max) => (v === null || v === undefined ? null : typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : undefined);
+// حقل اختياري مقبول سالب كمان (كلفة طلب مستهدفة أو نقطة تعادل ممكن تطلع سالبة لمنتج هامشه سالب)
+const optSigned = (v, max) => (v === null || v === undefined ? null : typeof v === 'number' && Number.isFinite(v) && Math.abs(v) <= max ? v : undefined);
 const optInt = (v, max = COUNT_MAX) => (v === null || v === undefined ? null : Number.isInteger(v) && v >= 0 && v <= max ? v : undefined);
 const cents = (v) => Math.round(v * 100) / 100; // تقني: منزلتين عشريتين (سنت)
 const fourth = (v) => Math.round(v * 10000) / 10000; // تقني: 4 منازل للتكلفة
@@ -174,29 +178,56 @@ export function cleanRow(r, from, to) {
 const hashOf = (c) => createHash('sha256').update(JSON.stringify([c.adsetId, c.campaignId, c.name, c.code, c.country, c.product, c.spend, c.metaSpend, c.impressions, c.video3s, c.results, c.pixel, c.real, c.orders, c.mature, c.confirmed, c.delivered, c.collected, c.rate])).digest('hex');
 
 /** منتجات الباب: كل صف بحقوله المعروفة؛ تالف = null (الرد كله بيتعامل معه كرد تالف). */
-export function cleanProduct(p) {
-  if (!p || typeof p !== 'object' || typeof p.product_code !== 'string' || !PCODE.test(p.product_code)) return null;
-  const hm = idOrNull(p.home_market, COUNTRY);
-  const be = optNum(p.break_even_usd, SPEND_MAX);
-  const tc = optNum(p.target_order_cost_usd, SPEND_MAX);
-  const margin = p.economics_margin_usd === null || p.economics_margin_usd === undefined ? null : num(p.economics_margin_usd);
-  const est = p.economics_estimated === null || p.economics_estimated === undefined ? null : typeof p.economics_estimated === 'boolean' ? p.economics_estimated : undefined;
-  if ([hm, be, tc, margin, est].includes(undefined) || (margin !== null && Math.abs(margin) > SPEND_MAX)) return null;
-  return { code: p.product_code, home: hm, breakEven: be, margin, target: tc, estimated: est };
+export function cleanProduct(p, why = []) {
+  if (!p || typeof p !== 'object') {
+    why.push('shape');
+    return null;
+  }
+  if (typeof p.product_code !== 'string' || !PCODE.test(p.product_code)) {
+    why.push('product_code');
+    return null;
+  }
+  const f = {
+    home_market: idOrNull(p.home_market, COUNTRY),
+    break_even_usd: optSigned(p.break_even_usd, SPEND_MAX),
+    target_order_cost_usd: optSigned(p.target_order_cost_usd, SPEND_MAX),
+    economics_margin_usd: optSigned(p.economics_margin_usd, SPEND_MAX),
+    economics_estimated: p.economics_estimated === null || p.economics_estimated === undefined ? null : typeof p.economics_estimated === 'boolean' ? p.economics_estimated : undefined,
+  };
+  const bad = Object.keys(f).filter((k) => f[k] === undefined);
+  why.push(...bad); // أسماء الحقول بس، ما في قيم
+  if (bad.length) return null;
+  return { code: p.product_code, home: f.home_market, breakEven: f.break_even_usd, margin: f.economics_margin_usd, target: f.target_order_cost_usd, estimated: f.economics_estimated };
 }
 
 /** إعدادات الحكم: كائن مسطّح (أرقام/صح-غلط/null/نص قصير) بمفاتيح معروفة الشكل. غير هيك null. */
-export function cleanJudge(j) {
-  if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
+export function cleanJudge(j, why = []) {
+  if (!j || typeof j !== 'object' || Array.isArray(j)) {
+    why.push('shape');
+    return null;
+  }
   const keys = Object.keys(j);
-  if (keys.length > JUDGE_KEYS_MAX) return null;
+  if (keys.length > JUDGE_KEYS_MAX) {
+    why.push('too_many_keys');
+    return null;
+  }
   const out = {};
+  let ok = true;
   for (const k of keys) {
     const v = j[k];
-    if (!JKEY.test(k) || !(v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 60))) return null; // تقني: أقصى طول نص بالإعداد
-    out[k] = v;
+    if (!JKEY.test(k)) {
+      why.push('bad_key');
+      ok = false;
+    } else if (!(v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 60))) { // تقني: أقصى طول نص بالإعداد
+      why.push(k);
+      ok = false;
+    } else out[k] = v;
   }
-  if (JSON.stringify(out).length > JUDGE_MAX_JSON) return null;
+  if (!ok) return null;
+  if (JSON.stringify(out).length > JUDGE_MAX_JSON) {
+    why.push('too_big');
+    return null;
+  }
   return out;
 }
 
@@ -234,10 +265,30 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
     if (j.since !== from || j.until !== to) throw err('mediabuyer_bad_answer'); // الباب بيرجّع النطاق اللي طلبناه؛ غيره = رد غلط
     if (j.rows.length > MAX_ROWS) throw err('too_many_rows');
     // اقتصاديات المنتجات وإعدادات الحكم تالفة = السحبة failed، بس صفوف الإعلانات (الأهم) بتنكتب قبلها
-    const products = Array.isArray(j.products) && j.products.length <= PRODUCTS_MAX ? j.products.map(cleanProduct) : null;
-    const judge = cleanJudge(j.judge);
-    const metaOk = products && judge && !products.includes(null) && new Set(products.map((x) => x.code)).size === products.length;
-    return { rows: j.rows, meta: metaOk ? { products, judge } : null };
+    // أي جزء انرفض بينسجّل اسمه (مش قيمته) بحدث sync.meta_refused ليتشخّص
+    const problems = [];
+    let products = null;
+    if (!Array.isArray(j.products)) problems.push('products:not_array');
+    else if (j.products.length > PRODUCTS_MAX) problems.push('products:too_many');
+    else {
+      products = j.products.map((p, i) => {
+        const why = [];
+        const out = cleanProduct(p, why);
+        for (const w of why) problems.push(`products[${i}].${w}`);
+        return out;
+      });
+      const seen = new Set();
+      for (const x of products) {
+        if (!x) continue;
+        if (seen.has(x.code)) problems.push(`products:duplicate ${x.code}`);
+        seen.add(x.code);
+      }
+    }
+    const jw = [];
+    const judge = cleanJudge(j.judge, jw);
+    for (const w of jw) problems.push(`judge.${w}`);
+    const metaOk = products && judge && !problems.length;
+    return { rows: j.rows, meta: metaOk ? { products, judge } : null, problems };
   }
 
   /** ربط الصفوف اللي بلا فيديو، بدفعات من معرّفات الإعلانات: (1) كود الإبداع = كود الفيديو، (2) معرّف الإعلان بجدول video_ad. غير هيك بلا ربط. */
@@ -329,15 +380,21 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
     try {
       const creds = await door();
       let meta = null;
+      let problems = [];
       for (const [a, b] of windows(from, to)) {
         const got = await pull(creds, a, b);
-        meta = got.meta; // الأحدث بيفوز: آخر نطاق = أحدث اقتصاديات وإعدادات
+        meta = got.meta;
+        problems = got.problems;
+        // الأحدث بيفوز: آخر نطاق = أحدث اقتصاديات وإعدادات
         await store(got.rows, a, b, counters, (reason) => {
           counters.refused++;
           if (refusals.length < REFUSAL_CAP) refusals.push([counters.rows_in, reason]);
         });
       }
-      if (!meta) throw err('mediabuyer_bad_answer'); // بعد ما انكتبت الصفوف
+      if (!meta) {
+        await recordEvent(pool, { actor: 'system', verb: 'sync.meta_refused', entity: 'ad_perf', entityId: runId, summary: problems.slice(0, META_PROBLEMS_SHOWN).join(', ').slice(0, META_PROBLEMS_CHARS) }).catch(() => {});
+        throw err('mediabuyer_bad_answer'); // بعد ما انكتبت الصفوف
+      }
       await saveMeta(meta);
     } catch (e) {
       errorCode = typeof e?.code === 'string' && /^[a-z_]+$/.test(e.code) ? e.code : 'internal';
@@ -411,6 +468,18 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
       if (!v) return null;
       const t = (await pool.query(`SELECT count(*)::int AS days, min(day)::text AS "firstDay", max(day)::text AS "lastDay", sum(spend)::float8 AS spend, sum(results)::float8 AS results, count(*) FILTER (WHERE spend IS NULL)::int AS "noSpendDays", coalesce(sum(orders), 0)::float8 AS orders, coalesce(sum(confirmed), 0)::float8 AS confirmed, coalesce(sum(delivered), 0)::float8 AS delivered, coalesce(sum(collected), 0)::float8 AS collected FROM ad_perf WHERE video_id = $1`, [v.id])).rows[0];
       return { code: v.code, ...t };
+    },
+    /** تشخيص الربط: كم صف إلو كود إبداع، كم كود مختلف، كم كود إلو فيديو بالبنك، وعيّنات صغيرة من الجهتين (أكواد بس، بلا بيانات زبائن). */
+    async codeStats() {
+      const t = (await pool.query(`SELECT (SELECT count(*) FROM ad_perf)::int AS rows, (SELECT count(DISTINCT ad_id) FROM ad_perf)::int AS ads,
+          (SELECT count(*) FROM ad_perf WHERE creative_code IS NOT NULL)::int AS "rowsWithCode",
+          (SELECT count(DISTINCT lower(creative_code)) FROM ad_perf WHERE creative_code IS NOT NULL)::int AS "distinctCodes",
+          (SELECT count(DISTINCT lower(p.creative_code)) FROM ad_perf p JOIN video v ON lower(v.code) = lower(p.creative_code))::int AS "codesInBank",
+          (SELECT count(*) FROM ad_perf WHERE video_id IS NOT NULL)::int AS "linkedRows",
+          (SELECT count(*) FROM video)::int AS "bankVideos"`)).rows[0];
+      const noMatch = (await pool.query(`SELECT creative_code AS code, count(*)::int AS days FROM ad_perf p WHERE creative_code IS NOT NULL AND NOT EXISTS (SELECT 1 FROM video v WHERE lower(v.code) = lower(p.creative_code)) GROUP BY creative_code ORDER BY count(*) DESC, creative_code LIMIT $1`, [CODE_SAMPLE])).rows;
+      const bank = (await pool.query('SELECT code FROM video ORDER BY created_at DESC, code LIMIT $1', [CODE_SAMPLE])).rows.map((r) => r.code);
+      return { ...t, sampleNoMatch: noMatch, sampleBank: bank };
     },
     /** rows: كل الأيام المخزّنة، unlinked: أيام بلا فيديو (فهرس جزئي). */
     async counts() {
