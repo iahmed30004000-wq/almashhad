@@ -181,21 +181,24 @@ export function createJobs({ pool, settings, types, notify = null }) {
         list = list.filter((t) => only.includes(t));
       }
       const stuckMin = await settings.get('jobs.stuckMinutes');
+      const waitMin = await settings.get('jobs.waitingMinutes');
       return inTx(async (c) => {
         const r = (
           await c.query(
             `WITH pick AS (
-               SELECT id, status AS was FROM job
-                WHERE type = ANY($3) AND ((status = 'queued' AND role = $1) OR (status = 'needs_hand' AND fallback_role = $1 AND role <> $1))
+               SELECT id, status AS was, role AS was_role FROM job
+                WHERE type = ANY($3) AND ((status = 'queued' AND role = $1)
+                   OR (status = 'queued' AND fallback_role = $1 AND role <> $1 AND queued_at < now() - make_interval(mins => $4)) -- منتظرة وما حدا أخدها: البديل بياخدها (قاعدة أحمد: أي خطوة عالقة بتنعمل)
+                   OR (status = 'needs_hand' AND fallback_role = $1 AND role <> $1))
                 ORDER BY queued_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
              UPDATE job j SET status = 'running', role = $1, taken_by = $2, taken_at = now(), heartbeat_at = now(), progress = NULL, attempts = j.attempts + 1, hand_kind = NULL, hand_reason = NULL, hand_at = NULL, notified_at = NULL
-               FROM pick WHERE j.id = pick.id RETURNING j.*, pick.was`,
-            [role, actor, list],
+               FROM pick WHERE j.id = pick.id RETURNING j.*, pick.was, pick.was_role`,
+            [role, actor, list, waitMin],
           )
         ).rows[0];
         if (!r) return null;
-        await recordEvent(c, { actor, verb: 'job.take', entity: 'job', entityId: r.id, summary: `${r.type}${r.ref ? ` ${r.ref}` : ''}${r.was === 'needs_hand' ? ' (fallback)' : ''}` });
-        return { ...view(r), viaFallback: r.was === 'needs_hand', heartbeat_every_minutes: Math.max(1, Math.floor(stuckMin / HEARTBEAT_DIV)) };
+        await recordEvent(c, { actor, verb: 'job.take', entity: 'job', entityId: r.id, summary: `${r.type}${r.ref ? ` ${r.ref}` : ''}${r.was === 'needs_hand' ? ' (fallback)' : r.was_role !== role ? ' (fallback, waiting)' : ''}` });
+        return { ...view(r), viaFallback: r.was === 'needs_hand' || r.was_role !== role, heartbeat_every_minutes: Math.max(1, Math.floor(stuckMin / HEARTBEAT_DIV)) };
       });
     },
 

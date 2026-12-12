@@ -148,7 +148,7 @@ export const T = {
       'auth.windowMinutes': 'نافذة العدّ (دقايق)',
       'sync.lookbackDays': 'سحب نتائج الإعلانات: كم يوم لورا بكل مرة',
       'jobs.stuckMinutes': 'لوحة الشغل: شغلة شغّالة بلا نبضة كم دقيقة قبل ما تصير «بدّه إيد»',
-      'jobs.waitingMinutes': 'لوحة الشغل: شغلة منتظرة وما حدا أخدها كم دقيقة قبل ما يوصلك تنبيه (المنفّذ واقف؟)',
+      'jobs.waitingMinutes': 'لوحة الشغل: شغلة منتظرة وما حدا أخدها كم دقيقة قبل ما يوصلك تنبيه وتصير متاحة لClaude (المنفّذ واقف؟)',
     } as Record<string, string>,
   },
   account: { signedInAs: 'مسجّل دخول:', signOut: 'تسجيل الخروج', signOutFailed: 'ما انسجّل الخروج، جرّب كمان مرة' },
