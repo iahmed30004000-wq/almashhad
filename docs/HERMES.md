@@ -17,7 +17,7 @@
 - أنواع القطع **بيانات** (`server/piecetypes.json`): هوك مرتبط · هوك غير مرتبط · لقطة دخيلة مرتبطة · لقطة فيديو المنتج · مشهد شرح · نهاية · CTA، وفيديو كامل مرتبط كمادة خام. لكل نوع مصادره: `real` (حقيقي) و`ai` (ذكاء اصطناعي).
 - شغلة **`cut`** (قص قطع): هيرمز بياخد فيديو منزّل (`payload.source` = كود الرابط، `payload.product` = كود المنتج)، بيقصّه قطع، وبيرفع كل قطعة على الدرايف وبيسجّلها بـ`add_piece` (نوعها ورابطها ومن/إلى بالميلي ثانية). شغلة **`clips`** (لقطات فلو) بتسجّل قطعها بنفس الأداة.
 - المصدر (حقيقي أو ذكاء اصطناعي) بيتحدّد من **نوع الشغلة** (`produces` بـ`server/jobtypes.json`)، مش من كلام المنفّذ. والنوع لازم يكون مسموح لهالمصدر (الفيديو الخام حقيقي بس).
-- الرفض بكود: `bad_piece_type`، `bad_range`، `bad_from_ms`، `bad_to_ms`، `bad_duration_ms`، `bad_drive_url`، `drive_url_required`، `bad_product`، `unknown_product`، `product_mismatch` (المنتج غير منتج الشغلة)، `bad_source_ref`، `cut_needs_range_and_source` (القطعة المقصوصة لازم مدى ومصدر)، `not_a_piece_job`، `source_not_allowed`، `too_many_pieces` (حدّ القطع للشغلة)، `not_found`، `not_yours` (القطعة لازم من شغلة شغّالة وهو آخذها)، `duplicate_piece` (نفس الملف أو نفس القص من نفس المصدر؛ سحب القطعة بيحرّر القفل). في حال Claude أخذ شغلة «لقطات» بالبديل بيقدر يضيف قطع `ai` عليها.
+- الرفض بكود: `bad_piece_type`، `bad_range`، `bad_source`، `bad_state` (فلاتر القراءة)، `bad_from_ms`، `bad_to_ms`، `bad_duration_ms`، `bad_drive_url`، `drive_url_required`، `bad_product`، `unknown_product`، `product_mismatch` (المنتج غير منتج الشغلة)، `bad_source_ref`، `cut_needs_range_and_source` (القطعة المقصوصة لازم مدى ومصدر)، `not_a_piece_job`، `source_not_allowed`، `too_many_pieces` (حدّ القطع للشغلة)، `not_found`، `not_yours` (القطعة لازم من شغلة شغّالة وهو آخذها)، `duplicate_piece` (نفس الملف أو نفس القص من نفس المصدر؛ سحب القطعة بيحرّر القفل). في حال Claude أخذ شغلة «لقطات» بالبديل بيقدر يضيف قطع `ai` عليها.
 - القراءة: `GET /api/pieces` و`/api/pieces/summary` (مفتاح Claude أو مفتاح بصلاحية `pieces:read` أو الجلسة)، وأداة `list_pieces`. سحب قطعة من البنك: `POST /api/pieces/:id/retire` (أحمد بس). الترحيل **009** إضافة بس، تراجعه `server/migrations/down/009_piece.sql`.
 
 ## المفاتيح (من الإعدادات ← لوحة الشغل)
@@ -56,7 +56,7 @@ hermes cron create "every 2m" "You are the production worker of Mashhad. Use ONL
 ```
 
 ## البوابة
-`POST /api/mcp`: MCP (Streamable HTTP، ردود JSON بس، بدون SSE؛ GET بيرجع 405). الأدوات: `take_work` · `heartbeat_work` · `finish_work` · `fail_work` (دور منفّذ)، و`put_work` · `list_work` (`jobs:put`). المفتاح بيشوف أدواته بس بـ`tools/list`؛ غيرها «أداة مجهولة». نفس العمليات REST: `/api/jobs` (`GET`/`POST`)، `/api/jobs/take`، `/api/jobs/:id/(heartbeat|finish|fail)`، والأحمد بس `/api/jobs/:id/(requeue|cancel|done)` و`/api/jobs/keys`.
+`POST /api/mcp`: MCP (Streamable HTTP، ردود JSON بس، بدون SSE؛ GET بيرجع 405). الأدوات: `take_work` · `heartbeat_work` · `finish_work` · `fail_work` · `add_piece` (دور منفّذ)، و`put_work` · `list_work` (`jobs:put`)، و`list_pieces` (`jobs:put` أو `pieces:read`). المفتاح بيشوف أدواته بس بـ`tools/list`؛ غيرها «أداة مجهولة». نفس العمليات REST: `/api/jobs` (`GET`/`POST`)، `/api/jobs/take`، `/api/jobs/:id/(heartbeat|finish|fail)`، والأحمد بس `/api/jobs/:id/(requeue|cancel|done)` و`/api/jobs/keys`.
 
 ## التراجع
 `psql -f server/migrations/down/007_work_board.sql` (بيمسح جدول الشغل وسجل ترحيله؛ سجل الأحداث بيضل). بعدها الخادم القديم بيشتغل عادي.

@@ -135,7 +135,7 @@ export function buildBoardPanel(): BoardPanel {
     else {
       const srcs = Object.keys(pieces.sources);
       const tbl = el('table', { class: 'conn-table' }, el('tr', {}, el('th', { text: T.board.pieces.type }), ...srcs.map((s) => el('th', { text: pieces?.sources[s] ?? s }))));
-      for (const [t, def] of Object.entries(pieces.types)) tbl.append(el('tr', {}, el('td', { text: def.label }), ...srcs.map((s) => el('td', { text: def.sources?.includes(s) ? String(total.get(`${t}|${s}`) ?? 0) : '—' }))));
+      for (const [t, def] of Object.entries(pieces.types)) tbl.append(el('tr', {}, el('td', { text: def.label }), ...srcs.map((s) => el('td', { text: def.sources?.includes(s) ? String(total.get(`${t}|${s}`) ?? 0) : T.board.pieces.na }))));
       box.append(tbl, el('p', { class: 'hint', text: T.board.pieces.products(products.size) }));
     }
     return box;
