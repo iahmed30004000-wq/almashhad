@@ -3,17 +3,18 @@
 import { SCOPES } from './tokens.mjs';
 import { listEvents } from './events.mjs';
 import { ENTITIES } from './importer.mjs';
+import { rolesOf } from './jobs.mjs';
 
 const DEFAULT_LIMIT = 50; // تقني: عدد الأحداث الافتراضي بالرد
 const MAX_LIMIT = 200; // تقني: أقصى عدد بالرد
 
-export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync', '/api/connect'];
+export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync', '/api/connect', '/api/jobs', '/api/mcp'];
 export const principalOfSession = (email) => ({ kind: 'session', name: email, scopes: SCOPES });
 
 const fail = (status, error) => ({ status, body: { error } });
 
 /** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
-export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google }) {
+export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
   // (sessionOnly = الطالب هو جلسة أحمد)
@@ -140,6 +141,110 @@ export async function route({ method, path, query, principal, body, settings, to
       const t = await adsync.videoTotals(vr[1]);
       return t ? { status: 200, body: t } : fail(404, 'not_found');
     }
+  }
+
+  // ---- لوحة الشغل: المنفّذ (توكن بصلاحية دوره) بياخد وبيسجّل، Claude بيحط (jobs:put)، أحمد (جلسة) بيدير. غير هيك 403.
+  if (mcp && path === '/api/mcp') {
+    if (method !== 'POST') return fail(405, 'method_not_allowed'); // بدون SSE: GET مش مدعوم
+    if (sessionOnly) return fail(403, 'forbidden'); // البوابة للوكلاء بمفاتيحهم، مش لجلسة المتصفح
+    let msg;
+    try {
+      msg = await body();
+    } catch (e) {
+      return e.status === 413 ? fail(413, 'bad_request') : mcp.parseError();
+    }
+    return mcp.handle(msg, principal);
+  }
+  if (jobs && path.startsWith('/api/jobs')) return jobRoute({ method, path, query, principal, body, jobs, tokens, mcp });
+  return fail(405, 'method_not_allowed');
+}
+
+const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+// مفتاح لكل دور: اسم ثابت وصلاحيات ضيّقة (المفتاح الجديد ما بيصنع مفاتيح ولا بيقرا غير لوحة الشغل)
+export const ROLE_KEYS = { hermes: { name: 'hermes', scopes: ['jobs:hermes'] }, claude: { name: 'claude-board', scopes: ['jobs:put', 'jobs:claude'] } };
+
+async function jobRoute({ method, path, query, principal, body, jobs, tokens, mcp }) {
+  const need = (scope) => principal.scopes.includes(scope);
+  const sessionOnly = principal.kind === 'session';
+  const roles = jobs.roles();
+  const mine = rolesOf(principal.scopes, Object.fromEntries(Object.keys(roles).map((r) => [r, { scope: `jobs:${r}` }])));
+  const run = async (fn) => {
+    try {
+      return { status: 200, body: await fn() };
+    } catch (e) {
+      if (e.status) return fail(e.status, e.message);
+      throw e;
+    }
+  };
+  const worker = () => !sessionOnly && mine.length > 0; // المنفّذ: توكن بصلاحية دور، مش جلسة
+
+  if (path === '/api/jobs' && method === 'GET') {
+    if (!need('jobs:put')) return fail(403, 'forbidden');
+    const n = Number.parseInt(query.get('limit') ?? '', 10);
+    return run(async () => ({ jobs: await jobs.list({ status: query.get('status') ?? undefined, type: query.get('type') ?? undefined, limit: Number.isFinite(n) ? n : undefined }), types: jobs.types() }));
+  }
+  if (path === '/api/jobs' && method === 'POST') {
+    if (!need('jobs:put')) return fail(403, 'forbidden');
+    const d = (await body()) ?? {};
+    const r = await run(() => jobs.put({ type: d.type, ref: d.ref, payload: d.payload }, principal.name));
+    return r.status === 200 ? { status: 201, body: r.body } : r;
+  }
+  if (path === '/api/jobs/summary' && method === 'GET') return need('jobs:put') ? run(async () => ({ summary: await jobs.summary() })) : fail(403, 'forbidden');
+  if (path === '/api/jobs/take' && method === 'POST') {
+    if (!worker()) return fail(403, 'forbidden');
+    const d = (await body()) ?? {};
+    let role = mine[0];
+    if (mine.length > 1) {
+      if (!mine.includes(d.role)) return fail(422, 'bad_role');
+      role = d.role;
+    }
+    return run(async () => ({ job: await jobs.take({ role, types: d.types }, principal.name) }));
+  }
+  const jm = new RegExp(`^/api/jobs/(${UUID})/(heartbeat|finish|fail)$`, 'i').exec(path);
+  if (jm && method === 'POST') {
+    if (!worker()) return fail(403, 'forbidden');
+    const d = (await body()) ?? {};
+    if (jm[2] === 'heartbeat') return run(async () => ({ job: await jobs.heartbeat(jm[1], principal.name, d.progress) }));
+    if (jm[2] === 'finish') return run(async () => ({ job: await jobs.finish(jm[1], principal.name, { driveUrl: d.driveUrl, result: d.result }) }));
+    return run(async () => ({ job: await jobs.fail(jm[1], principal.name, d.reason) }));
+  }
+  // أحمد بس: إرجاع للطابور، إلغاء، «سكّرتها بإيدي»، المفاتيح
+  const am = new RegExp(`^/api/jobs/(${UUID})/(requeue|cancel|done)$`, 'i').exec(path);
+  if (am && method === 'POST') {
+    if (!sessionOnly) return fail(403, 'forbidden');
+    const d = (await body()) ?? {};
+    if (am[2] === 'requeue') return run(async () => ({ job: await jobs.requeue(am[1], principal.name) }));
+    if (am[2] === 'cancel') return run(async () => ({ job: await jobs.cancel(am[1], principal.name) }));
+    return run(async () => ({ job: await jobs.markDone(am[1], principal.name, { driveUrl: d.driveUrl, result: d.result }) }));
+  }
+  if (path === '/api/jobs/keys') {
+    if (!sessionOnly) return fail(403, 'forbidden');
+    if (method === 'GET') {
+      const all = await tokens.list();
+      return {
+        status: 200,
+        body: { keys: Object.entries(ROLE_KEYS).map(([role, k]) => ({ role, label: roles[role]?.label ?? role, key: all.filter((t) => t.active && t.name === k.name).map((t) => ({ id: t.id, name: t.name, createdAt: t.createdAt, lastUsedAt: t.lastUsedAt }))[0] ?? null })) },
+      };
+    }
+    if (method === 'POST') {
+      const d = (await body()) ?? {};
+      const k = typeof d.role === 'string' && Object.hasOwn(ROLE_KEYS, d.role) ? ROLE_KEYS[d.role] : null;
+      if (!k) return fail(422, 'bad_role');
+      if ((await tokens.list()).some((t) => t.active && t.name === k.name)) return fail(409, 'key_exists'); // واحد فعّال لكل دور: بيتلغى أول
+      const made = await run(async () => ({ ...(await tokens.create({ name: k.name, scopes: k.scopes }, principal.name)), role: d.role }));
+      return made.status === 200 ? { status: 201, body: made.body } : made;
+    }
+  }
+  if (path === '/api/jobs/keys/test' && method === 'POST') {
+    if (!sessionOnly) return fail(403, 'forbidden');
+    const d = (await body()) ?? {};
+    const k = typeof d.role === 'string' && Object.hasOwn(ROLE_KEYS, d.role) ? ROLE_KEYS[d.role] : null;
+    if (!k) return fail(422, 'bad_role');
+    // نداء حقيقي على البوابة بصلاحيات المفتاح نفسها (من غير المفتاح): بيثبت إن الباب شغّال وشو بيشوف المفتاح
+    const init = await mcp.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, { name: 'test', scopes: k.scopes });
+    const list = await mcp.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, { name: 'test', scopes: k.scopes });
+    const seen = (await tokens.list()).find((t) => t.active && t.name === k.name);
+    return { status: 200, body: { ok: Boolean(init.body?.result && list.body?.result), tools: (list.body?.result?.tools ?? []).map((t) => t.name), keyActive: Boolean(seen), lastUsedAt: seen?.lastUsedAt ?? null } };
   }
   return fail(405, 'method_not_allowed');
 }

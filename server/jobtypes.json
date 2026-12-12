@@ -1,0 +1,56 @@
+{
+  "_": "أنواع الشغل على لوحة الشغل: بيانات مش كود. role = مين بيشتغلها؛ fallbackRole = مين بياخدها لو فشلت أو علقت؛ heartbeat = لازم نبضة وهي شغّالة (الطويلة). driveRequired = لازم رابط درايف عند الإنهاء؛ driveHosts = الأماكن المسموحة لرابط الملف.",
+  "types": {
+    "download": {
+      "label": "تنزيل",
+      "role": "hermes",
+      "heartbeat": false,
+      "driveRequired": true
+    },
+    "transcribe": {
+      "label": "تفريغ",
+      "role": "hermes",
+      "heartbeat": false,
+      "driveRequired": true
+    },
+    "scenario": {
+      "label": "سيناريو",
+      "role": "hermes",
+      "heartbeat": false,
+      "driveRequired": true
+    },
+    "voice": {
+      "label": "صوت",
+      "role": "hermes",
+      "heartbeat": false,
+      "driveRequired": true
+    },
+    "clips": {
+      "label": "لقطات",
+      "role": "hermes",
+      "fallbackRole": "claude",
+      "heartbeat": true,
+      "driveRequired": true
+    },
+    "montage": {
+      "label": "مونتاج",
+      "role": "hermes",
+      "heartbeat": true,
+      "driveRequired": true
+    }
+  },
+  "roles": {
+    "hermes": {
+      "label": "هيرمز",
+      "scope": "jobs:hermes"
+    },
+    "claude": {
+      "label": "Claude",
+      "scope": "jobs:claude"
+    }
+  },
+  "driveHosts": [
+    "drive.google.com",
+    "docs.google.com"
+  ]
+}

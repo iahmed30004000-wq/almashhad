@@ -1,0 +1,382 @@
+// لوحة الشغل (هيرمز وClaude) على قاعدة حقيقية: أخذ بلا تكرار، نبضة، فشل، علوق، مفتاح هيرمز ضيّق، المفتاح الملغى، وميوز ما تغيّر.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { loadConfig } from '../server/config.mjs';
+
+const DB = process.env.TEST_DATABASE_URL ?? '';
+if (process.env.CI && !DB) throw new Error('TEST_DATABASE_URL لازم يكون مضبوط بالـCI');
+const EMAIL = 'owner@example.test';
+const PASSWORD = 'correct horse battery';
+const DRIVE = 'https://drive.google.com/file/d/abc123/view';
+
+describe.skipIf(!DB)('لوحة الشغل', () => {
+  let pool, server, base, cookie, jobs, alerts, notifyFails, hermes, claude, muse;
+  const j = async (method, path, { body, token, headers = {} } = {}) => {
+    const r = await fetch(base + path, {
+      method,
+      headers: { ...(body !== undefined ? { 'content-type': 'application/json' } : {}), ...(token ? { authorization: `Bearer ${token}` } : { cookie }), ...headers },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  };
+  const rpc = async (token, method, params, id = 1) => {
+    const r = await fetch(base + '/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${token}` }, body: JSON.stringify({ jsonrpc: '2.0', id, method, params }) });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  };
+  const tool = async (token, name, args = {}) => {
+    const r = await rpc(token, 'tools/call', { name, arguments: args });
+    if (r.body?.error) return { rpcError: r.body.error };
+    const t = r.body.result.content[0].text;
+    let v = t;
+    try {
+      v = JSON.parse(t);
+    } catch {
+      /* نص عادي */
+    }
+    return { isError: Boolean(r.body.result.isError), v };
+  };
+  const mintKey = async (role) => {
+    const r = await j('POST', '/api/jobs/keys', { body: { role } });
+    if (r.body?.token) expect(r.status).toBe(201);
+    return r.body?.token;
+  };
+  const reset = () => pool.query('DELETE FROM job');
+
+  beforeAll(async () => {
+    if (!/_test(\?|$)/.test(DB)) throw new Error('TEST_DATABASE_URL لازم تنتهي بـ _test');
+    const dist = await mkdtemp(join(tmpdir(), 'mashhad-dist-'));
+    await writeFile(join(dist, 'index.html'), '<canvas></canvas>');
+    process.env.DIST_DIR = dist;
+    const dbmod = await import('../server/db.mjs');
+    const srvmod = await import('../server/server.mjs');
+    const { createAuth } = await import('../server/auth.mjs');
+    const { createSettings } = await import('../server/settings.mjs');
+    const { createTokens } = await import('../server/tokens.mjs');
+    const { createLinks } = await import('../server/links.mjs');
+    const { createJobs } = await import('../server/jobs.mjs');
+    const { createVault } = await import('../server/vault.mjs');
+    const { createImporter } = await import('../server/importer.mjs');
+    const { createAdSync } = await import('../server/adsync.mjs');
+    const { createMcp } = await import('../server/mcp.mjs');
+    const config = loadConfig({ DATABASE_URL: DB, AUTH_SECRET: 'z'.repeat(40), BCRYPT_COST: '4' });
+    pool = dbmod.createPool(DB);
+    await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
+    await dbmod.migrate(pool);
+    const settings = createSettings({ pool, ttlMs: 0 });
+    const auth = createAuth({ pool, config, settings });
+    await auth.setOwner(EMAIL, PASSWORD);
+    const types = JSON.parse(await readFile(new URL('../server/jobtypes.json', import.meta.url), 'utf8'));
+    alerts = [];
+    notifyFails = false;
+    const notify = {
+      send: async (line) => {
+        if (notifyFails) throw new Error('boom');
+        alerts.push(line);
+        return { sent: true };
+      },
+    };
+    jobs = createJobs({ pool, settings, types, notify });
+    const mcp = createMcp({ jobs, roles: types.roles });
+    const tokens = createTokens({ pool });
+    const links = createLinks({ pool });
+    const vault = createVault({ pool, secret: 'z'.repeat(40) });
+    const google = { check: async () => ({ files: [] }), rows: async () => [], meta: async () => ({}), tabs: async () => [], invalidate() {} };
+    server = srvmod.createApp({ auth, pool, settings, tokens, links, vault, google, importer: createImporter({ pool, google, links }), adsync: createAdSync({ pool, vault, settings }), jobs, mcp });
+    await new Promise((r) => server.listen(0, '127.0.0.1', r));
+    base = `http://127.0.0.1:${server.address().port}`;
+    const login = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: EMAIL, password: PASSWORD }) });
+    cookie = (login.headers.get('set-cookie') ?? '').split(';')[0];
+    hermes = await mintKey('hermes');
+    claude = await mintKey('claude');
+    muse = (await j('POST', '/api/tokens', { body: { name: 'muse', scopes: ['links:read', 'links:write', 'catalog:read'] } })).body.token;
+  });
+  afterAll(async () => {
+    await new Promise((r) => server?.close(r));
+    await pool?.end();
+  });
+
+  it('الترحيل 006 إضافة بس وفيه تراجع يشتغل: الجدول بيروح والترحيلات القديمة بتضل', async () => {
+    const before = (await pool.query("SELECT count(*)::int AS n FROM schema_migrations WHERE name <> '006_work_board.sql'")).rows[0].n;
+    expect((await pool.query("SELECT to_regclass('public.job') AS t")).rows[0].t).toBe('job');
+    const down = await readFile(new URL('../server/migrations/down/006_work_board.sql', import.meta.url), 'utf8');
+    await pool.query(down);
+    expect((await pool.query("SELECT to_regclass('public.job') AS t")).rows[0].t).toBeNull();
+    expect((await pool.query('SELECT count(*)::int AS n FROM schema_migrations')).rows[0].n).toBe(before);
+    const { migrate } = await import('../server/db.mjs');
+    expect(await migrate(pool)).toEqual(['006_work_board.sql']); // بيرجع ينبني من جديد
+    expect((await pool.query("SELECT to_regclass('public.job') AS t")).rows[0].t).toBe('job');
+  });
+
+  it('مفتاح هيرمز: بينعمل من الإعدادات مرة وحدة، بالنص مرة وحدة، وواحد فعّال لكل دور', async () => {
+    expect(hermes).toMatch(/^msh_/);
+    expect((await j('POST', '/api/jobs/keys', { body: { role: 'hermes' } })).status).toBe(409);
+    expect((await j('POST', '/api/jobs/keys', { body: { role: 'admin' } })).status).toBe(422);
+    const list = await j('GET', '/api/jobs/keys');
+    expect(list.body.keys.find((k) => k.role === 'hermes').key).toMatchObject({ name: 'hermes' });
+    expect(JSON.stringify(list.body)).not.toContain(hermes); // ما بيرجع المفتاح
+    expect((await j('POST', '/api/jobs/keys', { body: { role: 'claude' }, token: hermes })).status).toBe(403); // توكن ما بيصنع مفاتيح
+    expect((await j('GET', '/api/jobs/keys', { token: claude })).status).toBe(403);
+  });
+
+  it('جرّب الاتصال: الباب شغّال وبيعرض أدوات هيرمز بس', async () => {
+    const r = await j('POST', '/api/jobs/keys/test', { body: { role: 'hermes' } });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ ok: true, keyActive: true });
+    expect(r.body.tools.sort()).toEqual(['fail_work', 'finish_work', 'heartbeat_work', 'take_work']);
+  });
+
+  it('مفتاح هيرمز ما بيطلع من لوحة الشغل: كل باب ثاني 403 أو 405، وما بيحط شغل', async () => {
+    for (const [m, p] of [['GET', '/api/settings'], ['PUT', '/api/settings/sync.lookbackDays'], ['GET', '/api/events'], ['GET', '/api/tokens'], ['POST', '/api/tokens'], ['GET', '/api/products'], ['GET', '/api/links'], ['POST', '/api/links'], ['GET', '/api/vault'], ['PUT', '/api/vault/mediabuyer.token'], ['GET', '/api/import/counts'], ['POST', '/api/sync/run'], ['POST', '/api/connect/check'], ['GET', '/api/jobs'], ['POST', '/api/jobs'], ['GET', '/api/jobs/summary'], ['GET', '/api/jobs/keys'], ['POST', '/api/jobs/keys']]) {
+      const r = await j(m, p, { token: hermes, body: m === 'GET' ? undefined : { x: 1 } });
+      expect(r.status, `${m} ${p}`).toBe(403);
+    }
+    const tools = (await rpc(hermes, 'tools/list')).body.result.tools.map((t) => t.name).sort();
+    expect(tools).toEqual(['fail_work', 'finish_work', 'heartbeat_work', 'take_work']);
+    expect((await tool(hermes, 'put_work', { type: 'download' })).rpcError).toBeTruthy(); // أداة مش لهالمفتاح = مش موجودة
+    expect((await tool(hermes, 'list_work')).rpcError).toBeTruthy();
+    expect((await tool(hermes, 'get_everything')).rpcError).toBeTruthy();
+  });
+
+  it('مفتاح Claude بيحط شغل وبيشوف اللوحة بس؛ وما بيعدّل إعدادات ولا بيقرا مفاتيح', async () => {
+    const put = await tool(claude, 'put_work', { type: 'clips', ref: 'P-001', payload: { product: 'serum', shots: 3 } });
+    expect(put.isError).toBe(false);
+    expect(put.v).toMatchObject({ type: 'clips', status: 'queued', role: 'hermes', fallbackRole: 'claude' });
+    expect((await j('GET', '/api/settings', { token: claude })).status).toBe(403);
+    expect((await j('GET', '/api/vault', { token: claude })).status).toBe(403);
+    const rest = await j('POST', '/api/jobs', { token: claude, body: { type: 'download', ref: 'V-1' } });
+    expect(rest.status).toBe(201);
+    await reset();
+  });
+
+  it('أنواع غلط وبيانات زبون مرفوضة، والمحتوى مسطّح', async () => {
+    const put = (body) => j('POST', '/api/jobs', { token: claude, body });
+    expect((await put({ type: 'delete_everything' })).status).toBe(422);
+    expect((await put({ type: 'voice', ref: 'bad ref!' })).status).toBe(422);
+    expect((await put({ type: 'voice', payload: { phone: '0790000000' } })).body.error).toBe('customer_data');
+    expect((await put({ type: 'voice', payload: { customerName: 'x' } })).body.error).toBe('customer_data');
+    expect((await put({ type: 'voice', payload: { nested: { a: 1 } } })).body.error).toBe('bad_payload');
+    expect((await put({ type: 'voice', payload: ['x'] })).body.error).toBe('bad_payload');
+    expect((await put({ type: 'voice', payload: { text: 'x'.repeat(301) } })).body.error).toBe('bad_payload');
+    expect(Number((await pool.query('SELECT count(*) FROM job')).rows[0].count)).toBe(0);
+  });
+
+  it('اتنين بياخدوا بنفس اللحظة: كل واحد شغلة غير الثانية (30 شغلة، 30 آخذ)', async () => {
+    await reset();
+    for (let i = 0; i < 30; i++) await jobs.put({ type: 'transcribe', ref: `V-${i}` }, 'test');
+    const takers = await Promise.all(Array.from({ length: 30 }, (_, i) => tool(hermes, 'take_work', { types: ['transcribe'] }).then((r) => ({ i, r }))));
+    const ids = takers.map((t) => t.r.v?.id).filter(Boolean);
+    expect(ids.length).toBe(30);
+    expect(new Set(ids).size).toBe(30); // ولا شغلة اتأخذت مرتين
+    expect((await tool(hermes, 'take_work')).v).toBe('no_work');
+    await reset();
+  });
+
+  it('شغلة وحدة وآخذين كتير: واحد بس بياخدها', async () => {
+    await reset();
+    await jobs.put({ type: 'download', ref: 'V-9' }, 'test');
+    const rs = await Promise.all(Array.from({ length: 10 }, () => tool(hermes, 'take_work')));
+    expect(rs.filter((r) => r.v?.id).length).toBe(1);
+    expect(rs.filter((r) => r.v === 'no_work').length).toBe(9);
+    await reset();
+  });
+
+  it('الدورة الكاملة: أخذ ← نبضة ← إنهاء برابط درايف؛ ورابط مو درايف مرفوض؛ مو صاحبها ما بيقدر', async () => {
+    await reset();
+    const put = await jobs.put({ type: 'montage', ref: 'V-77', payload: { script: 'S-1' } }, 'test');
+    const took = (await tool(hermes, 'take_work', { types: ['montage'] })).v;
+    expect(took).toMatchObject({ id: put.id, type: 'montage', status: 'running', ref: 'V-77', attempts: 1, viaFallback: false });
+    expect(took.heartbeatEveryMinutes).toBe(5); // 20 دقيقة علوق ÷ 4
+    expect((await tool(hermes, 'heartbeat_work', { id: took.id, progress: 'render 40%' })).v).toMatchObject({ status: 'running', progress: 'render 40%' });
+    expect((await tool(hermes, 'finish_work', { id: took.id, drive_url: 'https://evil.example.com/x' })).v).toBe('bad_drive_url');
+    expect((await tool(hermes, 'finish_work', { id: took.id, drive_url: 'http://drive.google.com/x' })).v).toBe('bad_drive_url');
+    expect((await tool(hermes, 'finish_work', { id: took.id })).v).toBe('drive_url_required');
+    // مفتاح هيرمز تاني ما بيقدر ينهي شغلة غيره
+    await j('DELETE', `/api/tokens/${(await j('GET', '/api/jobs/keys')).body.keys.find((k) => k.role === 'hermes').key.id}`);
+    const other = await mintKey('hermes');
+    expect((await tool(other, 'finish_work', { id: took.id, drive_url: DRIVE })).v).toBe('not_yours');
+    expect((await tool(other, 'heartbeat_work', { id: took.id })).v).toBe('not_yours');
+    const fin = await tool(other === hermes ? hermes : other, 'take_work');
+    expect(fin.v).toBe('no_work');
+    // صاحبها القديم مفتاحه انلغى: نرجّع الاختبار بمفتاح جديد ونأخذ شغلة جديدة
+    await reset();
+    await jobs.put({ type: 'voice', ref: 'V-78' }, 'test');
+    const t2 = (await tool(other, 'take_work')).v;
+    const done = await tool(other, 'finish_work', { id: t2.id, drive_url: DRIVE, result: 'صوت جاهز 0790000000' });
+    expect(done.v).toMatchObject({ status: 'done', driveUrl: DRIVE });
+    expect(done.v.result).not.toContain('0790000000'); // رقم يشبه تلفون بيتغطّى
+    expect((await tool(other, 'finish_work', { id: t2.id, drive_url: DRIVE })).v).toBe('not_yours'); // مرتين لا
+    hermes = other;
+    await reset();
+  });
+
+  it('المفتاح الملغى بينرفض فوراً على كل الأبواب', async () => {
+    expect(await mintKey('claude')).toBeUndefined(); // لسا في مفتاح Claude فعّال
+    const id = (await j('GET', '/api/jobs/keys')).body.keys.find((k) => k.role === 'claude').key.id;
+    expect((await rpc(claude, 'tools/list')).status).toBe(200);
+    expect((await j('DELETE', `/api/tokens/${id}`)).status).toBe(200);
+    expect((await rpc(claude, 'tools/list')).status).toBe(401);
+    expect((await j('POST', '/api/jobs', { token: claude, body: { type: 'voice' } })).status).toBe(401);
+    claude = await mintKey('claude'); // بنعمل غيره: الاسم بيتحرّر بعد الإلغاء
+    expect(claude).toMatch(/^msh_/);
+    expect((await j('POST', '/api/jobs/keys/test', { body: { role: 'claude' } })).body.keyActive).toBe(true);
+  });
+
+  it('بدون مفتاح أو بمفتاح غلط: 401؛ وGET على البوابة 405؛ وجلسة المتصفح مرفوضة', async () => {
+    const r = await fetch(base + '/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    expect(r.status).toBe(401);
+    const bad = await fetch(base + '/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer msh_' + 'x'.repeat(40) }, body: '{}' });
+    expect(bad.status).toBe(401);
+    expect((await j('GET', '/api/mcp', { token: hermes })).status).toBe(405);
+    expect((await j('POST', '/api/mcp', { body: { jsonrpc: '2.0', id: 1, method: 'ping' } })).status).toBe(403); // كوكي
+  });
+
+  it('بروتوكول MCP: initialize وping وإشعار وطلب غلط وبدون JSON', async () => {
+    const init = await rpc(hermes, 'initialize', { protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 't', version: '1' } });
+    expect(init.body.result).toMatchObject({ protocolVersion: '2025-03-26', serverInfo: { name: 'almashhad' }, capabilities: { tools: {} } });
+    expect((await rpc(hermes, 'initialize', { protocolVersion: '1999-01-01' })).body.result.protocolVersion).toBe('2025-06-18');
+    expect((await rpc(hermes, 'ping')).body.result).toEqual({});
+    expect((await rpc(hermes, 'nope')).body.error.code).toBe(-32601);
+    const note = await fetch(base + '/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${hermes}` }, body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) });
+    expect(note.status).toBe(202);
+    const junk = await fetch(base + '/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${hermes}` }, body: '{not json' });
+    expect(junk.status).toBe(400);
+    const arr = await fetch(base + '/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${hermes}` }, body: '[]' });
+    expect(arr.status).toBe(400);
+  });
+
+  it('فشلت: «بدّه إيد» + إشعار لأحمد؛ ورجّعها أحمد للطابور وانأخذت من جديد', async () => {
+    await reset();
+    alerts.length = 0;
+    await jobs.put({ type: 'download', ref: 'V-5' }, 'test');
+    const t = (await tool(hermes, 'take_work')).v;
+    expect((await tool(hermes, 'fail_work', { id: t.id })).v).toBe('reason_required');
+    const f = await tool(hermes, 'fail_work', { id: t.id, reason: 'الرابط بدّه تسجيل دخول' });
+    expect(f.v).toMatchObject({ status: 'needs_hand', handReason: 'الرابط بدّه تسجيل دخول' });
+    expect(alerts.length).toBe(1);
+    expect(alerts[0]).toContain('تنزيل');
+    expect(alerts[0]).toContain('V-5');
+    expect((await j('GET', '/api/jobs/summary')).body.summary.needs_hand).toBe(1);
+    expect((await tool(hermes, 'take_work')).v).toBe('no_work'); // «بدّه إيد» ما بتنأخذ لحالها من هيرمز
+    expect((await j('POST', `/api/jobs/${t.id}/requeue`, { token: hermes, body: {} })).status).toBe(403); // أحمد بس
+    const rq = await j('POST', `/api/jobs/${t.id}/requeue`, { body: {} });
+    expect(rq.status).toBe(200);
+    const again = (await tool(hermes, 'take_work')).v;
+    expect(again).toMatchObject({ id: t.id, attempts: 2 });
+    await reset();
+  });
+
+  it('فشل الإشعار ما بيمنع تسجيل الفشل ولا بيطلع بالرد', async () => {
+    await reset();
+    notifyFails = true;
+    await jobs.put({ type: 'voice', ref: 'V-6' }, 'test');
+    const t = (await tool(hermes, 'take_work')).v;
+    const f = await tool(hermes, 'fail_work', { id: t.id, reason: 'حصة الصوت خلصت' });
+    expect(f.v.status).toBe('needs_hand');
+    expect((await pool.query("SELECT summary FROM events WHERE verb = 'job.alert' ORDER BY id DESC LIMIT 1")).rows[0].summary).toMatch(/^failed:/);
+    notifyFails = false;
+    await reset();
+  });
+
+  it('علقت 20 دقيقة بلا نبضة ← «بدّه إيد» + إشعار؛ ولقطات علقت: Claude بياخدها؛ والنبضة بتأجّل العلوق', async () => {
+    await reset();
+    alerts.length = 0;
+    await jobs.put({ type: 'montage', ref: 'V-10' }, 'test');
+    await jobs.put({ type: 'clips', ref: 'P-2' }, 'test');
+    await jobs.put({ type: 'voice', ref: 'V-11' }, 'test');
+    const m = (await tool(hermes, 'take_work', { types: ['montage'] })).v;
+    const c = (await tool(hermes, 'take_work', { types: ['clips'] })).v;
+    const v = (await tool(hermes, 'take_work', { types: ['voice'] })).v;
+    await pool.query("UPDATE job SET heartbeat_at = now() - interval '19 minutes' WHERE id = ANY($1)", [[m.id, c.id, v.id]]);
+    expect(await jobs.sweep()).toBe(0); // 19 دقيقة: لسا
+    await tool(hermes, 'heartbeat_work', { id: v.id });
+    await pool.query("UPDATE job SET heartbeat_at = now() - interval '21 minutes' WHERE id IN ($1, $2)", [m.id, c.id]);
+    expect(await jobs.sweep()).toBe(2);
+    expect(alerts.length).toBe(2);
+    const rows = Object.fromEntries((await pool.query('SELECT id, status, hand_reason FROM job')).rows.map((r) => [r.id, r]));
+    expect(rows[m.id]).toMatchObject({ status: 'needs_hand', hand_reason: 'stuck' });
+    expect(rows[v.id].status).toBe('running'); // النبضة أنقذتها
+    // اللقطات: بديلها Claude بياخدها (والمونتاج لأ)
+    expect((await tool(claude, 'take_work')).v).toMatchObject({ id: c.id, type: 'clips', viaFallback: true });
+    expect((await tool(claude, 'take_work')).v).toBe('no_work');
+    // هيرمز القديم ما بيقدر ينهي لقطات اللي أخدها Claude
+    expect((await tool(hermes, 'finish_work', { id: c.id, drive_url: DRIVE })).v).toBe('not_yours');
+    // المونتاج العالق: لو هيرمز رجع وأنهاه قبل ما حدا يأخذه، بينقبل
+    expect((await tool(hermes, 'finish_work', { id: m.id, drive_url: DRIVE, result: 'خلص' })).v).toMatchObject({ status: 'done' });
+    await reset();
+  });
+
+  it('منتظرة وما حدا أخدها 60 دقيقة (هيرمز واقف) ← «بدّه إيد»', async () => {
+    await reset();
+    alerts.length = 0;
+    const p = await jobs.put({ type: 'scenario', ref: 'V-12' }, 'test');
+    await pool.query("UPDATE job SET queued_at = now() - interval '59 minutes' WHERE id = $1", [p.id]);
+    expect(await jobs.sweep()).toBe(0);
+    await pool.query("UPDATE job SET queued_at = now() - interval '61 minutes' WHERE id = $1", [p.id]);
+    expect(await jobs.sweep()).toBe(1);
+    expect((await pool.query('SELECT hand_reason FROM job WHERE id = $1', [p.id])).rows[0].hand_reason).toBe('not_taken');
+    expect(alerts.length).toBe(1);
+    await reset();
+  });
+
+  it('إعدادات العلوق: أحمد بس بيغيّرها، والتغيير بيطبّق فوراً', async () => {
+    expect((await j('PUT', '/api/settings/jobs.stuckMinutes', { token: claude, body: { value: 1 } })).status).toBe(403);
+    expect((await j('PUT', '/api/settings/jobs.stuckMinutes', { body: { value: 5 } })).status).toBe(200);
+    await reset();
+    await jobs.put({ type: 'montage', ref: 'V-13' }, 'test');
+    const m = (await tool(hermes, 'take_work')).v;
+    expect(m.heartbeatEveryMinutes).toBe(1);
+    await pool.query("UPDATE job SET heartbeat_at = now() - interval '6 minutes'");
+    expect(await jobs.sweep()).toBe(1);
+    expect((await j('PUT', '/api/settings/jobs.stuckMinutes', { body: { value: 20 } })).status).toBe(200);
+    await reset();
+  });
+
+  it('كل نداء بيغيّر شي بينسجّل بالسجل باسم المفتاح، وبدون أسرار', async () => {
+    await reset();
+    const before = Number((await pool.query('SELECT max(id) FROM events')).rows[0].max);
+    await jobs.put({ type: 'voice', ref: 'V-14' }, 'token:claude-board#x');
+    const t = (await tool(hermes, 'take_work')).v;
+    await tool(hermes, 'heartbeat_work', { id: t.id, progress: 'نص التقدّم' });
+    await tool(hermes, 'finish_work', { id: t.id, drive_url: DRIVE, result: 'تم' });
+    const ev = (await pool.query('SELECT actor, verb, summary FROM events WHERE id > $1 ORDER BY id', [before])).rows;
+    expect(ev.map((e) => e.verb)).toEqual(['job.put', 'job.take', 'job.progress', 'job.finish']);
+    expect(ev[1].actor).toMatch(/^token:hermes#/);
+    expect(JSON.stringify(ev)).not.toContain(hermes);
+    await reset();
+  });
+
+  it('ميوز ما تغيّر: توكنه بالروابط شغّال زي قبل، وما بيلمس اللوحة', async () => {
+    expect((await j('GET', '/api/links', { token: muse })).status).toBe(200);
+    expect((await j('POST', '/api/links', { token: muse, body: { url: 'https://youtu.be/AAAAAAAAAAB' } })).status).toBe(201);
+    expect((await j('GET', '/api/products', { token: muse })).status).toBe(200);
+    expect((await j('GET', '/api/jobs', { token: muse })).status).toBe(403);
+    expect((await j('POST', '/api/jobs/take', { token: muse, body: {} })).status).toBe(403);
+    expect((await rpc(muse, 'tools/list')).body.result.tools).toEqual([]); // ما عنده أدوات لوحة
+    expect((await tool(muse, 'take_work')).rpcError).toBeTruthy();
+  });
+
+  it('أحمد (جلسة) بيشوف اللوحة وبيلغي ويسكّر بإيده؛ والجلسة ما بتاخد شغل', async () => {
+    await reset();
+    const a = await jobs.put({ type: 'download', ref: 'V-20' }, 'test');
+    const b = await jobs.put({ type: 'download', ref: 'V-21' }, 'test');
+    expect((await j('POST', '/api/jobs/take', { body: {} })).status).toBe(403);
+    expect((await j('GET', '/api/jobs?status=queued')).body.jobs.length).toBe(2);
+    expect((await j('GET', '/api/jobs?status=wrong')).status).toBe(422);
+    expect((await j('POST', `/api/jobs/${a.id}/cancel`, { body: {} })).body.job.status).toBe('canceled');
+    const t = (await tool(hermes, 'take_work')).v;
+    expect(t.id).toBe(b.id);
+    await tool(hermes, 'fail_work', { id: t.id, reason: 'x' });
+    const d = await j('POST', `/api/jobs/${b.id}/done`, { body: { driveUrl: DRIVE, result: 'سكّرتها بإيدي' } });
+    expect(d.body.job).toMatchObject({ status: 'done', driveUrl: DRIVE });
+    expect((await j('POST', `/api/jobs/${b.id}/done`, { body: {} })).status).toBe(404); // مو «بدّها إيد» هلق
+    await reset();
+  });
+
+  it('قيود القاعدة: ما في شغلة شغّالة بلا آخذ ولا منتهية بلا وقت', async () => {
+    await expect(pool.query("INSERT INTO job (type, role, put_by, status) VALUES ('voice', 'hermes', 't', 'running')")).rejects.toThrow();
+    await expect(pool.query("INSERT INTO job (type, role, put_by, status) VALUES ('voice', 'hermes', 't', 'done')")).rejects.toThrow();
+    await expect(pool.query("INSERT INTO job (type, role, put_by, drive_url) VALUES ('voice', 'hermes', 't', 'javascript:alert(1)')")).rejects.toThrow();
+  });
+});

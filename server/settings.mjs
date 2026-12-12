@@ -8,6 +8,8 @@ export const DEFS = [
   { key: 'auth.maxFailsPerIp', def: 8, min: 3, max: 100, sessionOnly: true }, // محاولات دخول فاشلة قبل الإيقاف المؤقت (لكل عنوان)
   { key: 'auth.maxFailsPerEmail', def: 50, min: 3, max: 1000, sessionOnly: true }, // نفس الشي لكل إيميل
   { key: 'auth.windowMinutes', def: 15, min: 1, max: 120, sessionOnly: true }, // نافذة العدّ بالدقايق
+  { key: 'jobs.stuckMinutes', def: 20, min: 1, max: 600, sessionOnly: true }, // شغلة شغّالة بلا نبضة هالمدة بالدقايق = «بدّه إيد»
+  { key: 'jobs.waitingMinutes', def: 60, min: 5, max: 1440, sessionOnly: true }, // شغلة منتظرة وما حدا أخدها هالمدة = «بدّه إيد» (غالباً المنفّذ واقف)
   { key: 'sync.lookbackDays', def: 14, min: 1, max: 180, sessionOnly: true }, // كم يوم لورا بتسحب نتائج الإعلانات بكل مرة (الأرقام بتنضج بعد أيام فبنعيد سحب الأخيرة)
 ];
 

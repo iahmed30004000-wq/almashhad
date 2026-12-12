@@ -14,6 +14,9 @@ import { createVault } from './vault.mjs';
 import { createGoogle } from './google.mjs';
 import { createImporter } from './importer.mjs';
 import { createAdSync } from './adsync.mjs';
+import { createJobs } from './jobs.mjs';
+import { createMcp } from './mcp.mjs';
+import { createNotify } from './notify.mjs';
 import { API_PREFIXES, principalOfSession, route } from './api.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -27,6 +30,7 @@ const JSON_HEAD = { 'content-type': 'application/json; charset=utf-8', 'cache-co
 const DRAIN_MS = 8000; // تقني: أقصى انتظار لاستيراد شغّال عند الإيقاف (مهلة الحاوية قبل القتل)
 const MAX_BODY = 4096; // تقني: حد جسم الطلب بالبايت
 const SETTINGS_TTL_MS = 2000; // تقني: كم بتنخزّن قراءة الإعدادات بالذاكرة (التغيير بيبطّلها فوراً بنفس العملية)
+const SWEEP_MS = 60_000; // تقني: كل قد إيش بنكنس الشغلات العالقة
 const assetsRoot = join(root, 'assets') + sep;
 
 let version = 'dev';
@@ -112,7 +116,7 @@ const sameOriginJson = (req) => isJson(req) && sameOrigin(req);
  * options.auth: مخرجات createAuth أو null (بدون دخول: تطوير وفحص المتصفح). options.pool: للـ health.
  * بدون auth الموقع مفتوح؛ وبالإنتاج loadConfig بيمنع هالحالة إلا بـ ALLOW_OPEN=1.
  */
-export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null, adsync = null, google = null } = {}) {
+export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null, adsync = null, google = null, jobs = null, mcp = null } = {}) {
   let dbCache = { at: 0, v: 'off' };
   const dbState = async () => {
     if (!pool) return 'off';
@@ -212,6 +216,8 @@ export function createApp({ auth = null, pool = null, trustProxy = false, settin
             importer,
             adsync,
             google,
+            jobs,
+            mcp,
             body: async () => {
               try {
                 return JSON.parse(await readBody(req));
@@ -300,14 +306,21 @@ export async function startFromEnv(env = process.env) {
   await importer.recover(); // تشغيلة انقطعت بإيقاف سابق ما لازم تحجز مصدرها
   const adsync = createAdSync({ pool, vault, settings });
   await adsync.recover();
-  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync, google }), pool, auth, config, settings, tokens, links, vault, google, importer, adsync };
+  const types = JSON.parse(await readFile(join(here, 'jobtypes.json'), 'utf8'));
+  const notify = createNotify({ vault, siteUrl: env.PUBLIC_URL ?? '' });
+  const jobs = createJobs({ pool, settings, types, notify });
+  const mcp = createMcp({ jobs, version, roles: types.roles });
+  const sweeper = setInterval(() => jobs.sweep().catch((e) => console.error('sweep failed', e?.code ?? e?.message)), SWEEP_MS);
+  sweeper.unref();
+  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync, google, jobs, mcp }), pool, auth, config, settings, tokens, links, vault, google, importer, adsync, jobs, mcp, sweeper };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   try {
-    const { server, pool, importer, adsync } = await startFromEnv();
+    const { server, pool, importer, adsync, sweeper } = await startFromEnv();
     server.listen(port, '0.0.0.0', () => console.log(`almashhad: http://0.0.0.0:${port} (dist: ${root})`));
     const stop = () => server.close(async () => {
+      if (sweeper) clearInterval(sweeper);
       await Promise.race([Promise.all([importer?.drain(), adsync?.drain()]), new Promise((r) => setTimeout(r, DRAIN_MS))]); // استيراد شغّال بالخلفية: ننتظره شوي قبل ما نسكّر القاعدة
       await (pool ? pool.end() : Promise.resolve()).catch(() => {});
       process.exit(0);

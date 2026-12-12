@@ -1,0 +1,25 @@
+// النص الإنجليزي اللي بينلصق مرة وحدة عند هيرمز. المصدر الوحيد: بنعرضه بالشاشة وبنثبّته بـdocs/HERMES.md (فيه اختبار بيطابقهم).
+// ملاحظة: ما في أي مفتاح هون؛ بس مكان له. المفتاح بيطلع مرة وحدة من شاشة الإعدادات.
+export const KEY_PLACEHOLDER = 'PASTE_THE_KEY_HERE';
+
+export function hermesSetup(origin: string): string {
+  const base = origin.replace(/\/+$/, '');
+  return `# 1) ~/.hermes/.env  (one line; the key is shown once in Mashhad: Settings > Work board)
+MASHHAD_KEY=${KEY_PLACEHOLDER}
+
+# 2) ~/.hermes/config.yaml  (add under mcp_servers; leave your other servers as they are)
+mcp_servers:
+  mashhad:
+    url: "${base}/api/mcp"
+    headers:
+      Authorization: "Bearer \${MASHHAD_KEY}"   # or paste the key here instead of the variable
+    timeout: 120
+    connect_timeout: 30
+
+# 3) In a Hermes session, load it:
+/reload-mcp
+
+# 4) One cron, every 2 minutes (if your Hermes version words the schedule differently, see: hermes cron create --help)
+hermes cron create "every 2m" "You are the production worker of Mashhad. Use ONLY the mashhad MCP tools for the board. 1) Call take_work. If it answers no_work, stop and say nothing. 2) Otherwise do the job on this server by its type and payload: download = download the source video; transcribe = transcribe the audio; scenario = write the scenario; voice = generate the voice; clips = generate the clips with Google Flow in your own browser (when the credits of an account run out, switch to the next Flow account and continue); montage = assemble the final video. 3) While a job runs, call heartbeat_work with the job id at least every heartbeat_every_minutes minutes (always for clips and montage). 4) Upload every output file to Google Drive, then DELETE the local copies (downloads, temp files, renders). Nothing stays on this server. 5) Call finish_work with the job id, the Drive link and one short result line. 6) If you cannot finish, call fail_work with one short reason. Never write customer names, phones or addresses anywhere. After a job is finished, take the next one until take_work says no_work." --name mashhad-work
+`;
+}

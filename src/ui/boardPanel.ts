@@ -1,0 +1,203 @@
+// بطاقة «لوحة الشغل» بدرج الإعدادات: عدّادات، شغلات «بدّها إيد»، مفاتيح المنفّذين (هيرمز وClaude)، ونص الربط بهيرمز.
+// بتسأل الخادم لما الدرج مفتوح بس (start/stop)؛ كله DOM وأحداث، ما في رسم بالإطار. المفتاح الجديد بينعرض مرة وحدة وبينمسح من الذاكرة.
+import { T } from '../i18n/ar';
+import { el } from './dom';
+import { hermesSetup } from './hermesSetup';
+
+export interface BoardPanel {
+  root: HTMLElement;
+  start: () => void;
+  stop: () => void;
+}
+
+interface Job {
+  id: string;
+  type: string;
+  label: string;
+  status: string;
+  ref: string | null;
+  handReason: string | null;
+  driveUrl: string | null;
+}
+interface RoleKey {
+  role: string;
+  label: string;
+  key: { id: string; lastUsedAt: string | null } | null;
+}
+
+const POLL_MS = 15000; // تقني: كل كم ثانية نحدّث اللوحة والدرج مفتوح (حدث واجهة)
+const RECENT = 10; // تقني: كم شغلة بنعرض بالقائمة الأخيرة
+const HAND_SHOWN = 30; // تقني: كم شغلة «بدّها إيد» بنعرض
+
+async function call<R>(method: string, path: string, body?: unknown): Promise<{ status: number; body: R | null }> {
+  try {
+    const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}), credentials: 'same-origin' });
+    return { status: r.status, body: (await r.json().catch(() => null)) as R | null };
+  } catch {
+    return { status: 0, body: null };
+  }
+}
+
+const ago = (iso: string | null): string => {
+  if (!iso) return T.board.neverCalled;
+  const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); // وحدة: ميلي ثانية ← دقيقة
+  return `${T.board.lastCall}: ${m < 1 ? '< 1' : m} د`;
+};
+
+export function buildBoardPanel(): BoardPanel {
+  const root = el('section', { class: 'g open connect board' }, el('div', { class: 'g-head static' }, el('span', { text: T.board.title })));
+  const body = el('div', { class: 'g-body' });
+  root.append(body);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let active = false;
+  let summary: Record<string, number> = {};
+  let hand: Job[] = [];
+  let recent: Job[] = [];
+  let keys: RoleKey[] = [];
+  let fresh: { role: string; token: string } | null = null; // المفتاح الجديد: بالذاكرة وبالشاشة لحد ما يتغيّر الدرج
+  const notes = new Map<string, string>();
+
+  const typing = (): boolean => {
+    const a = document.activeElement;
+    return !!a && body.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
+  };
+
+  async function load(): Promise<void> {
+    const [s, h, r, k] = await Promise.all([
+      call<{ summary: Record<string, number> }>('GET', '/api/jobs/summary'),
+      call<{ jobs: Job[] }>('GET', `/api/jobs?status=needs_hand&limit=${HAND_SHOWN}`),
+      call<{ jobs: Job[] }>('GET', `/api/jobs?limit=${RECENT}`),
+      call<{ keys: RoleKey[] }>('GET', '/api/jobs/keys'),
+    ]);
+    if (s.body) summary = s.body.summary;
+    if (h.body) hand = h.body.jobs;
+    if (r.body) recent = r.body.jobs;
+    if (k.body) keys = k.body.keys;
+    render();
+    if (timer) clearTimeout(timer);
+    timer = active ? setTimeout(() => void load(), POLL_MS) : null;
+  }
+
+  function render(): void {
+    if (typing()) return;
+    body.replaceChildren(el('p', { class: 'hint', text: T.board.help }), countsBox(), handBox(), keysBox(), setupBox(), recentBox());
+  }
+
+  const countsBox = (): HTMLElement => el('p', { class: 'hint', text: Object.entries(T.board.counts).map(([k, v]) => `${v} ${summary[k] ?? 0}`).join(' · ') });
+
+  function handBox(): HTMLElement {
+    const box = el('div', { class: 'conn-src' }, el('h4', { text: `${T.board.handTitle}${hand.length ? ` (${hand.length})` : ''}` }));
+    if (!hand.length) box.append(el('p', { class: 'hint', text: T.board.noHand }));
+    for (const j of hand) {
+      const reason = j.handReason ? (T.board.reasons[j.handReason] ?? j.handReason) : '';
+      const requeue = el('button', { class: 'ghost', type: 'button', text: T.board.requeue });
+      const cancel = el('button', { class: 'ghost', type: 'button', text: T.board.cancel });
+      const act = (verb: string) => async () => {
+        const r = await call<{ error?: string }>('POST', `/api/jobs/${j.id}/${verb}`);
+        notes.set(`job:${j.id}`, r.status === 200 ? '' : (T.board.errors[r.body?.error ?? ''] ?? T.connect.failed));
+        void load();
+      };
+      requeue.addEventListener('click', act('requeue'));
+      cancel.addEventListener('click', act('cancel'));
+      box.append(el('div', { class: 'conn-source' }, el('div', { class: 'conn-line' }, el('b', { text: j.label }), el('span', { text: `${j.ref ? ` · ${j.ref}` : ''} · ${reason}` }), requeue, cancel), el('p', { class: 'hint', role: 'status', text: notes.get(`job:${j.id}`) ?? '' })));
+    }
+    return box;
+  }
+
+  function keysBox(): HTMLElement {
+    const box = el('div', { class: 'conn-keys' }, el('h4', { text: T.board.keysTitle }));
+    for (const k of keys) {
+      const who = T.board.roles[k.role] ?? k.label;
+      const status = el('p', { class: 'hint', role: 'status', text: notes.get(`key:${k.role}`) ?? '' });
+      const row = el('div', { class: 'conn-key' }, el('label', {}, el('span', { text: who }), el('b', { class: k.key ? 'ok' : 'warn', text: ` ${k.key ? T.board.hasKey : T.board.noKey}` })));
+      if (k.key) {
+        const keyInfo = k.key;
+        row.append(el('p', { class: 'hint', text: ago(keyInfo.lastUsedAt) }));
+        const test = el('button', { class: 'ghost', type: 'button', text: T.board.test });
+        test.addEventListener('click', async () => {
+          test.disabled = true;
+          notes.set(`key:${k.role}`, T.board.testing);
+          const r = await call<{ ok: boolean; tools: string[]; lastUsedAt: string | null }>('POST', '/api/jobs/keys/test', { role: k.role });
+          notes.set(`key:${k.role}`, r.status === 200 && r.body?.ok ? T.board.testOk(r.body.tools.join('، '), ago(r.body.lastUsedAt)) : T.board.testBad);
+          void load();
+        });
+        const revoke = el('button', { class: 'ghost', type: 'button', text: T.board.revoke });
+        revoke.addEventListener('click', async () => {
+          revoke.disabled = true;
+          const r = await call<{ error?: string }>('DELETE', `/api/tokens/${keyInfo.id}`);
+          notes.set(`key:${k.role}`, r.status === 200 ? '' : T.connect.failed);
+          if (fresh?.role === k.role) fresh = null;
+          void load();
+        });
+        row.append(test, revoke);
+      } else {
+        const make = el('button', { class: 'ghost', type: 'button', text: T.board.makeKey(who) });
+        make.addEventListener('click', async () => {
+          make.disabled = true;
+          const r = await call<{ token?: string; error?: string }>('POST', '/api/jobs/keys', { role: k.role });
+          if (r.status === 201 && r.body?.token) {
+            fresh = { role: k.role, token: r.body.token };
+            notes.delete(`key:${k.role}`);
+          } else notes.set(`key:${k.role}`, T.board.errors[r.body?.error ?? ''] ?? T.connect.failed);
+          void load();
+        });
+        row.append(make);
+      }
+      if (fresh && fresh.role === k.role) {
+        const token = fresh.token;
+        const out = el('input', { type: 'text', readonly: true, dir: 'ltr', value: token, 'aria-label': T.board.newKey });
+        const copy = el('button', { class: 'ghost', type: 'button', text: T.board.copy });
+        copy.addEventListener('click', async () => {
+          try {
+            await navigator.clipboard.writeText(token);
+            copy.textContent = T.board.copied;
+          } catch {
+            out.select(); // المتصفح منع النسخ: التحديد اليدوي
+          }
+        });
+        row.append(el('p', { class: 'hint', text: T.board.newKey }), out, copy);
+      }
+      row.append(status);
+      box.append(row);
+    }
+    return box;
+  }
+
+  function setupBox(): HTMLElement {
+    const pre = el('pre', { class: 'check-out', dir: 'ltr', text: hermesSetup(location.origin) });
+    const copy = el('button', { class: 'ghost', type: 'button', text: T.board.copy });
+    copy.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(pre.textContent ?? '');
+        copy.textContent = T.board.copied;
+      } catch {
+        /* التحديد اليدوي */
+      }
+    });
+    const d = el('details', {}, el('summary', { text: T.board.setupTitle }), el('p', { class: 'hint', text: T.board.setupHelp }), copy, pre);
+    return d;
+  }
+
+  function recentBox(): HTMLElement {
+    const box = el('div', { class: 'conn-src' }, el('h4', { text: T.board.recent }));
+    if (!recent.length) box.append(el('p', { class: 'hint', text: T.board.none }));
+    const ul = el('ul', { class: 'conn-unlinked' });
+    for (const j of recent) ul.append(el('li', { text: `${j.label}${j.ref ? ` · ${j.ref}` : ''} · ${T.board.counts[j.status] ?? j.status}` }));
+    if (recent.length) box.append(ul);
+    return box;
+  }
+
+  return {
+    root,
+    start() {
+      active = true;
+      void load();
+    },
+    stop() {
+      active = false;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      fresh = null; // المفتاح الجديد ما بيضل بالذاكرة بعد سكر الدرج
+    },
+  };
+}

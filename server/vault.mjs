@@ -50,6 +50,9 @@ export const VAULT_KEYS = {
     },
   },
   'mediabuyer.baseUrl': { secret: false, validate: (v) => (cleanOrigin(v) ? null : 'bad_url'), normalize: cleanOrigin },
+  // إشعار «بدّه إيد» على تيليجرام (اختياري): بدونهم الإشعار بيضل على لوحة الشغل بس
+  'telegram.botToken': { secret: true, validate: (v) => (/^\d{5,15}:[A-Za-z0-9_-]{20,80}$/.test(v) ? null : 'bad_token') },
+  'telegram.chatId': { secret: false, validate: (v) => (/^-?\d{5,20}$/.test(v) ? null : 'bad_chat') },
   'mediabuyer.token': { secret: true, validate: (v) => (/^\S{16,512}$/.test(v) ? null : 'bad_token') },
 };
 
