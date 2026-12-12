@@ -120,6 +120,31 @@ export class NeuronLayer implements Layer {
     this.group.add(this.inner);
     this.inner.add(this.content);
     this.uniforms.uFocusR.value = 20;
+    this.somaMat = this.makeSoma();
+  }
+
+  /** مادة الجسم (حجم دخان) وحدة بتعيش طول العمر: ما بنتلفها عند كل دخول، فبرنامجها بيبقى مترجَم ومفعّل (إتلافه وإعادة ترجمته كل دخول كان توقف حوالي ثانية). */
+  private makeSoma(): THREE.ShaderMaterial {
+    return new THREE.ShaderMaterial({
+      vertexShader: SOMA_VERT,
+      fragmentShader: SOMA_FRAG,
+      uniforms: {
+        ...this.shared,
+        ...this.uniforms,
+        uCenter: { value: new THREE.Vector3(0, 0, 0) },
+        uRadius: { value: R_NEURON },
+        uRot: { value: new THREE.Matrix3() },
+        uColor: { value: new THREE.Color(1, 1, 1) },
+        uSpikeCol: { value: new THREE.Color(...this.palette.spark) },
+        uSpike: { value: 0 },
+        uHillock: { value: 0 },
+        uIntegrate: { value: 0 },
+        uSteps: { value: this.steps },
+        uSeed: { value: 0 },
+        uHillockPos: { value: new THREE.Vector3(0, 0.95, 0) },
+      },
+      ...SCREEN_BLEND,
+    });
   }
 
   get current(): Item | null {
@@ -154,7 +179,7 @@ export class NeuronLayer implements Layer {
   }
 
   private rebuild(): void {
-    disposeObject(this.content);
+    disposeObject(this.content, this.somaMat);
     this.content.clear();
     this.boutons = [];
     this.nodeArcs = [];
@@ -162,7 +187,6 @@ export class NeuronLayer implements Layer {
     this.dynamic = null;
     this.firedCycle = -1;
     this.dustPoints = null;
-    this.somaMat = null;
     const it = this.item;
     if (!it) return;
     const { shared, palette } = this;
@@ -365,27 +389,16 @@ export class NeuronLayer implements Layer {
     const sg = quadGeometry();
     sg.setAttribute('corner', new THREE.BufferAttribute(new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]), 2));
     sg.instanceCount = 1;
-    this.somaMat = new THREE.ShaderMaterial({
-      vertexShader: SOMA_VERT,
-      fragmentShader: SOMA_FRAG,
-      uniforms: {
-        ...shared,
-        ...this.uniforms,
-        uCenter: { value: new THREE.Vector3(0, 0, 0) },
-        uRadius: { value: rho },
-        uRot: { value: new THREE.Matrix3() },
-        uColor: { value: new THREE.Color(...tint) },
-        uSpikeCol: { value: new THREE.Color(...palette.spark) },
-        uSpike: { value: 0 },
-        uHillock: { value: 0 },
-        uIntegrate: { value: 0 },
-        uSteps: { value: this.steps },
-        uSeed: { value: (it.seed % 1000) / 1000 },
-        uHillockPos: { value: new THREE.Vector3(0, 0.95, 0) },
-      },
-      ...SCREEN_BLEND,
-    });
-    const soma = new THREE.Mesh(sg, this.somaMat);
+    const sm = this.somaMat as THREE.ShaderMaterial;
+    (sm.uniforms.uColor.value as THREE.Color).setRGB(tint[0], tint[1], tint[2]);
+    (sm.uniforms.uSpikeCol.value as THREE.Color).setRGB(palette.spark[0], palette.spark[1], palette.spark[2]);
+    sm.uniforms.uRadius.value = rho;
+    sm.uniforms.uSpike.value = 0;
+    sm.uniforms.uHillock.value = 0;
+    sm.uniforms.uIntegrate.value = 0;
+    sm.uniforms.uSteps.value = this.steps;
+    sm.uniforms.uSeed.value = (it.seed % 1000) / 1000;
+    const soma = new THREE.Mesh(sg, sm);
     soma.frustumCulled = false;
     soma.renderOrder = 35;
 
@@ -597,5 +610,6 @@ export class NeuronLayer implements Layer {
 
   dispose(): void {
     disposeObject(this.group);
+    this.somaMat?.dispose();
   }
 }

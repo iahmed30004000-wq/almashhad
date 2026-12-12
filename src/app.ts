@@ -418,6 +418,7 @@ export class App {
       requestAnimationFrame(loop);
       if (!document.hidden) this.tick();
     };
+    e.warmUp(); // ترجمة كل البرامج والشاشة لسا سودا قبل المقدمة
     e.start();
     requestAnimationFrame(loop);
   }

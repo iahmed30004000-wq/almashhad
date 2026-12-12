@@ -17,6 +17,8 @@ import { RegionLayer } from './layers/region';
 import { NeuronLayer } from './layers/neuron';
 
 const BASE_FOV = 50;
+/** شفافية التسخين: صغيرة جداً (ما بنشوفها) بس كافية عشان كل طبقة ترسم وتترجم برنامجها. */
+const WARM_ALPHA = 0.02; // تقني: صغيرة بحيث ما تُرى، وكافية لتخلّي كل طبقة ترسم
 
 export interface LabelOut {
   key: string;
@@ -112,6 +114,7 @@ export class Engine {
   private intro = 0;
   private running = false;
   private raf = 0;
+  private warming = false;
   private lastT = 0;
   private realDt = 1 / 60;
   private dragging = false;
@@ -441,6 +444,30 @@ export class Engine {
     cancelAnimationFrame(this.raf);
   }
 
+  /**
+   * تسخين: يرسم كل مستوى مرة وحدة (بشفافية صغيرة جداً) قبل ما المستخدم يشوف أي شي.
+   * أول استعمال لكل برنامج شيدر ولكل حالة رسم بيكلّف ترجمة ببرنامج التشغيل (ثانية على لابتوب أحمد: أول ثانية بالكون،
+   * أول دخول للمنتج، وأعمق مستوى). هون بتصير والشاشة لسا سودا قبل المقدمة، مش وسط الحركة.
+   */
+  warmUp(): void {
+    if (this.warming) return;
+    this.warming = true;
+    const intro = this.intro;
+    this.intro = 1;
+    try {
+      this.update(0);
+      this.draw();
+      this.renderer.getContext().finish();
+      this.renderer.setRenderTarget(null);
+      this.renderer.setClearColor(0x000000, 1);
+      this.renderer.clear(true, false, false); // الشاشة ترجع سودا قبل المقدمة
+    } finally {
+      this.warming = false;
+      this.intro = intro;
+    }
+    this.update(0); // بيرجّع الطبقات العميقة فاضية ويبدأ العرض من الكون
+  }
+
   /** إطار واحد بزمن dt. بالتصوير بيجي بخطوات ثابتة. */
   step(dt: number): void {
     const t0 = performance.now();
@@ -460,9 +487,12 @@ export class Engine {
     this.nav.update(dt);
 
     // المسار ← محتوى الطبقات
-    const prod = this.product();
-    const reg = this.region();
-    const item = this.item();
+    // أثناء التسخين: أول منتج/مكتبة/عنصر عشان كل المستويات ترسم مرة
+    const wProd = this.warming ? (this.world.products.find((p) => p.regions.some((r) => r.items.length > 0)) ?? null) : null;
+    const wReg = wProd?.regions.find((r) => r.items.length > 0) ?? null;
+    const prod = this.warming ? wProd : this.product();
+    const reg = this.warming ? wReg : this.region();
+    const item = this.warming ? (wReg?.items[0] ?? null) : this.item();
     this.layers[1].setProduct(prod);
     this.layers[2].setRegion(reg);
     this.layers[3].setItem(item, reg?.lib ?? 'hooks');
@@ -499,7 +529,7 @@ export class Engine {
       l.group.position.set(xf[k].offset[0], xf[k].offset[1], xf[k].offset[2]);
       l.group.scale.setScalar(xf[k].scale);
       l.group.updateMatrix();
-      const alpha = have[k] ? levelAlpha(k, D) : 0;
+      const alpha = this.warming ? WARM_ALPHA : have[k] ? levelAlpha(k, D) : 0;
       l.group.visible = alpha > 0.003;
       l.uniforms.uFade.value = alpha * (k === 0 ? 1 : 1);
       l.uniforms.uScale.value = xf[k].scale;
