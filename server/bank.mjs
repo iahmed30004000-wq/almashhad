@@ -60,7 +60,7 @@ export function createBank({ pool, settings, jobs, types }) {
         const missingAi = Math.max(0, needAi - haveAi);
         const pendingAi = pending.get(`${p.code.toLowerCase()}|${k}`) ?? 0;
         const toQueueAi = Math.max(0, missingAi - pendingAi);
-        rows.push({ type: k, label: t.label, perVideo: t.perVideo, cap, need, needReal, needAi, haveReal, haveAi, missingReal, missingAi, pendingAi, toQueueAi, credits: missingAi * cfg.credits });
+        rows.push({ type: k, label: t.label, perVideo: t.perVideo, cap, need, needReal, needAi, haveReal, haveAi, missingReal, missingAi, pendingAi, toQueueAi, credits: toQueueAi * cfg.credits });
         sum.haveReal += haveReal;
         sum.haveAi += haveAi;
         sum.missingReal += missingReal;

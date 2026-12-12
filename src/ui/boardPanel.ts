@@ -36,6 +36,7 @@ interface RoleKey {
 
 const POLL_MS = 15000; // تقني: كل كم ثانية نحدّث اللوحة والدرج مفتوح (حدث واجهة)
 const RECENT = 10; // تقني: كم شغلة بنعرض بالقائمة الأخيرة
+const GAP_FULL_EVERY = 8; // تقني: كل كم تحديث نجيب «الناقص» لكل المنتجات (بين هيك المنتج المعروض بس)
 const HAND_SHOWN = 30; // تقني: كم شغلة «بدّها إيد» بنعرض
 
 async function call<R>(method: string, path: string, body?: unknown): Promise<{ status: number; body: R | null }> {
@@ -67,6 +68,7 @@ export function buildBoardPanel(): BoardPanel {
   let gap: Gap | null = null;
   let gapProduct = '';
   let gapConfirm = false;
+  let gapPolls = 0;
   let failedLoad = false;
   let fresh: { role: string; token: string } | null = null; // المفتاح الجديد: بالذاكرة وبالشاشة لحد ما يتغيّر الدرج
   const notes = new Map<string, string>();
@@ -77,15 +79,16 @@ export function buildBoardPanel(): BoardPanel {
   };
 
   async function load(): Promise<void> {
+    const single = gap !== null && gapProduct !== '' && gapPolls % GAP_FULL_EVERY !== 0; // كل كم تحديث نجيب كل المنتجات (منتج جديد أو انحذف)
+    gapPolls += 1;
     const [s, h, r, k, pc, gp] = await Promise.all([
       call<{ summary: Record<string, number> }>('GET', '/api/jobs/summary'),
       call<{ jobs: Job[] }>('GET', `/api/jobs?status=needs_hand&limit=${HAND_SHOWN}`),
       call<{ jobs: Job[] }>('GET', `/api/jobs?limit=${RECENT}`),
       call<{ keys: RoleKey[] }>('GET', '/api/jobs/keys'),
       call<PieceSummary>('GET', '/api/pieces/summary'),
-      call<Gap>('GET', gap && gapProduct ? `/api/pieces/gap?product=${encodeURIComponent(gapProduct)}` : '/api/pieces/gap'), // أول مرة كل المنتجات، وبعدها المنتج المعروض بس
+      call<Gap>('GET', single ? `/api/pieces/gap?product=${encodeURIComponent(gapProduct)}` : '/api/pieces/gap'), // أول مرة كل المنتجات، وبعدها المنتج المعروض بس
     ]);
-    const single = gap !== null && gapProduct !== '';
     failedLoad = !(s.body && h.body && r.body && k.body && pc.body && gp.body);
     if (s.body) summary = s.body.summary;
     if (h.body) hand = h.body.jobs;
@@ -96,7 +99,7 @@ export function buildBoardPanel(): BoardPanel {
       if (single && gap) {
         const cur = gp.body.products[0];
         gap.settings = gp.body.settings ?? gap.settings;
-        if (cur) gap.products = gap.products.map((p) => (p.product === cur.product ? cur : p));
+        gap.products = cur ? gap.products.map((p) => (p.product === cur.product ? cur : p)) : gap.products.filter((p) => p.product !== gapProduct); // انحذف المنتج: بنشيله
       } else gap = gp.body;
     }
     gapConfirm = false; // التأكيد بينتهي مع أول تحديث: ما بيضل جاهز لضغطة غلط
