@@ -23,6 +23,7 @@ const startedAt = Date.now();
 const loginDir = join(here, 'login');
 const LOGIN_FILES = { '/login': ['login.html', 'text/html; charset=utf-8'], '/login.js': ['login.js', 'text/javascript; charset=utf-8'], '/login.css': ['login.css', 'text/css; charset=utf-8'] };
 const JSON_HEAD = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
+const DRAIN_MS = 8000; // تقني: أقصى انتظار لاستيراد شغّال عند الإيقاف (مهلة الحاوية قبل القتل)
 const MAX_BODY = 4096; // تقني: حد جسم الطلب بالبايت
 const SETTINGS_TTL_MS = 2000; // تقني: كم بتنخزّن قراءة الإعدادات بالذاكرة (التغيير بيبطّلها فوراً بنفس العملية)
 const assetsRoot = join(root, 'assets') + sep;
@@ -288,17 +289,24 @@ export async function startFromEnv(env = process.env) {
   const auth = createAuth({ pool, config, settings });
   const tokens = createTokens({ pool });
   const links = createLinks({ pool });
-  const vault = createVault({ pool, secret: config.authSecret });
+  const holder = { google: null };
+  const vault = createVault({ pool, secret: config.authSecret, onChange: (name) => name === 'google.serviceAccount' && holder.google?.invalidate() });
   const google = createGoogle({ vault });
+  holder.google = google;
   const importer = createImporter({ pool, google, links });
+  await importer.recover(); // تشغيلة انقطعت بإيقاف سابق ما لازم تحجز مصدرها
   return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer }), pool, auth, config, settings, tokens, links, vault, google, importer };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   try {
-    const { server, pool } = await startFromEnv();
+    const { server, pool, importer } = await startFromEnv();
     server.listen(port, '0.0.0.0', () => console.log(`almashhad: http://0.0.0.0:${port} (dist: ${root})`));
-    const stop = () => server.close(() => (pool ? pool.end() : Promise.resolve()).finally(() => process.exit(0)));
+    const stop = () => server.close(async () => {
+      await Promise.race([importer?.drain(), new Promise((r) => setTimeout(r, DRAIN_MS))]); // استيراد شغّال بالخلفية: ننتظره شوي قبل ما نسكّر القاعدة
+      await (pool ? pool.end() : Promise.resolve()).catch(() => {});
+      process.exit(0);
+    });
     process.on('SIGTERM', stop);
     process.on('SIGINT', stop);
   } catch (e) {

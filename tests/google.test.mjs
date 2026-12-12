@@ -54,6 +54,31 @@ describe('createGoogle', () => {
     expect(claims.scope).toBe('https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/spreadsheets.readonly');
     expect(createVerify('RSA-SHA256').update(`${h}.${c}`).verify(publicKey, Buffer.from(sig, 'base64url'))).toBe(true);
   });
+  it('الورقة بتتقتبس A1 (اسم عربي بمسافة وفاصلة عالية)، نوع الملف غير مدعوم بسبب واضح، وإزالة المفتاح بتنسّي التوكن', async () => {
+    const urls = [];
+    let tokens = 0;
+    let mime = 'application/vnd.google-apps.spreadsheet';
+    const fetchImpl = async (url) => {
+      const u = String(url);
+      urls.push(u);
+      if (u.includes('oauth2')) return json({ access_token: `t${++tokens}`, expires_in: 3600 });
+      if (u.includes('/values/')) return json({ values: [['a']] });
+      return json({ id: ID, mimeType: mime, size: '10' });
+    };
+    const g = createGoogle({ vault, fetchImpl });
+    await g.rows(ID, "بحث المنتجات 'جديد'");
+    expect(decodeURIComponent(urls.find((x) => x.includes('/values/')).split('/values/')[1].split('?')[0])).toBe("'بحث المنتجات ''جديد'''");
+    mime = 'application/vnd.google-apps.document';
+    await expect(g.rows(ID)).rejects.toMatchObject({ code: 'unsupported_type' });
+    g.invalidate();
+    await g.meta(ID);
+    expect(tokens).toBe(2); // بعد invalidate بيطلب توكن جديد
+    // طلبات متوازية بتشارك توكن واحد
+    const g2 = createGoogle({ vault, fetchImpl });
+    await Promise.all([g2.meta(ID), g2.meta(ID), g2.meta(ID)]);
+    expect(tokens).toBe(3);
+  });
+
   it('شيت جوجل: أسماء الأوراق وصفوف ورقة؛ xlsx وملف ممنوع ومفتاح ناقص بأخطاء واضحة', async () => {
     const fetchImpl = async (url) => {
       const u = String(url);

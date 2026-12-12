@@ -33,6 +33,7 @@ export function fileIdOf(input) {
 
 export function createGoogle({ vault, fetchImpl = fetch, now = () => Date.now() }) {
   let cached = null;
+  let pending = null;
 
   async function call(url, opts = {}) {
     let res;
@@ -41,16 +42,24 @@ export function createGoogle({ vault, fetchImpl = fetch, now = () => Date.now() 
     } catch {
       throw err('google_unreachable');
     }
-    if (res.status === 401 || res.status === 403) throw err('google_denied', { status: res.status });
+    if (res.status === 401 || res.status === 403) {
+      if (url !== TOKEN_URL) cached = null; // التوكن ممكن انسحب: نجدّد بالمحاولة الجاية
+      throw err('google_denied', { status: res.status });
+    }
     if (res.status === 404) throw err('google_not_found');
     if (!res.ok) throw err('google_error', { status: res.status });
     return res;
   }
 
-  async function token() {
-    if (cached && cached.exp - SKEW_MS > now()) return cached.value;
+  function token() {
+    if (cached && cached.exp - SKEW_MS > now()) return Promise.resolve(cached.value);
+    pending ??= fresh().finally(() => (pending = null)); // طلبات متوازية بتشارك توكن واحد
+    return pending;
+  }
+
+  async function fresh() {
     const raw = await vault.get('google.serviceAccount');
-    if (!raw) throw err('google_key_missing');
+    if (!raw) throw err((await vault.state?.('google.serviceAccount')) === 'unreadable' ? 'google_key_unreadable' : 'google_key_missing');
     let sa;
     try {
       sa = JSON.parse(raw);
@@ -75,6 +84,10 @@ export function createGoogle({ vault, fetchImpl = fetch, now = () => Date.now() 
   };
 
   return {
+    /** بعد تبديل أو إزالة مفتاح حساب جوجل: ننسى التوكن المخزّن (الإزالة لازم توقف القراءة فوراً). */
+    invalidate() {
+      cached = null;
+    },
     /** اسم الملف ونوعه (للتأكد إن الحساب بيشوفه). */
     async meta(fileId) {
       const id = checkId(fileId);
@@ -93,10 +106,11 @@ export function createGoogle({ vault, fetchImpl = fetch, now = () => Date.now() 
       const m = await this.meta(fileId);
       if (m.mimeType === SHEET_MIME) {
         if (!tab) throw err('tab_required');
-        const j = await (await authed(`${SHEETS}/${checkId(fileId)}/values/${encodeURIComponent(tab)}?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE`)).json();
+        const j = await (await authed(`${SHEETS}/${checkId(fileId)}/values/${encodeURIComponent(`'${String(tab).replace(/'/g, "''")}'`)}?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE`)).json();
         return (j.values ?? []).map((r) => r.map((c) => String(c ?? '')));
       }
       if (/spreadsheetml|ms-excel/.test(m.mimeType)) throw err('xlsx_unsupported');
+      if (!/^(text\/csv|text\/plain|application\/csv)/.test(m.mimeType)) throw err('unsupported_type');
       if (Number(m.size) > MAX_BYTES) throw err('file_too_big');
       const text = await (await authed(`${DRIVE}/${checkId(fileId)}?alt=media&supportsAllDrives=true`)).text();
       if (text.length > MAX_BYTES) throw err('file_too_big');

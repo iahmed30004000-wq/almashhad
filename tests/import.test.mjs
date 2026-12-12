@@ -85,15 +85,27 @@ describe.skipIf(!DB)('الخزنة والاستيراد', () => {
     // رفض
     expect((await j('PUT', '/api/vault/google.serviceAccount', { body: { value: '{"a":1}' } })).body.error).toBe('not_service_account');
     expect((await j('PUT', '/api/vault/mediabuyer.baseUrl', { body: { value: 'http://127.0.0.1/' } })).body.error).toBe('bad_url');
+    for (const bad of ['https://localhost./', 'https://foo.localhost/', 'https://metadata.google.internal./', 'https://127.0.0.1.nip.io/', 'https://svc.default.svc/', 'https://example.com:6379/', 'https://user:pw@example.com/', 'https://example.com/path']) {
+      expect((await j('PUT', '/api/vault/mediabuyer.baseUrl', { body: { value: bad } })).body?.error, bad).toBe('bad_url');
+    }
+    expect((await j('PUT', '/api/vault/mediabuyer.baseUrl', { body: { value: 'https://MediaBuyer.Zakiai.io.' } })).status).toBe(200);
+    expect((await vault.list()).find((k) => k.name === 'mediabuyer.baseUrl').value).toBe('https://mediabuyer.zakiai.io/');
+    expect((await j('PUT', '/api/vault/mediabuyer.baseUrl', { body: { value: 'https://mediabuyer.zakiai.io/' } })).status).toBe(200);
     expect((await j('PUT', '/api/vault/other.thing', { body: { value: 'x'.repeat(20) } })).status).toBe(404);
     // توكن بكل الصلاحيات ما بيقرا ولا بيكتب الخزنة
     const tok = (await j('POST', '/api/tokens', { body: { name: 'vault-probe', scopes: ['catalog:read', 'catalog:write', 'links:write'] } })).body.token;
     expect((await j('GET', '/api/vault', { token: tok })).status).toBe(403);
     expect((await j('PUT', '/api/vault/mediabuyer.token', { token: tok, body: { value: 'tok_zzzzzzzzzzzzzzzzz' } })).status).toBe(403);
     expect((await j('POST', '/api/import/sources/x/run', { token: tok, body: {} })).status).toBe(403);
-    // AUTH_SECRET مختلف = ما بينفتح (مش بيرجع شي غلط)
+    // AUTH_SECRET مختلف = ما بينفتح، والشاشة بتعرف إنه «موجود بس مش مقروء»
     const { createVault } = await import('../server/vault.mjs');
-    expect(await createVault({ pool, secret: 'y'.repeat(40) }).get('mediabuyer.token')).toBeNull();
+    const other = createVault({ pool, secret: 'y'.repeat(40) });
+    expect(await other.get('mediabuyer.token')).toBeNull();
+    expect(await other.state('mediabuyer.token')).toBe('unreadable');
+    expect((await other.list()).find((k) => k.name === 'mediabuyer.token')).toMatchObject({ set: true, readable: false });
+    // التوكن ما بيشوف الإيميل ولا اسم مصدر الاستيراد بسجل الأحداث
+    const evs = (await j('GET', '/api/events?limit=50', { token: (await j('POST', '/api/tokens', { body: { name: 'ev-probe', scopes: ['events:read'] } })).body.token })).body.events;
+    expect(evs.every((e) => e.actor === 'owner' || e.actor.startsWith('token:'))).toBe(true);
     // إزالة
     expect((await j('DELETE', '/api/vault/mediabuyer.token')).status).toBe(200);
     expect(await vault.get('mediabuyer.token')).toBeNull();
@@ -129,7 +141,7 @@ describe.skipIf(!DB)('الخزنة والاستيراد', () => {
     const r1 = await importer.run('links1', EMAIL);
     expect(r1.body).toMatchObject({ state: 'done', in: 6, stored: 2, refused: 4, blank: 1 });
     expect(sum(r1.body)).toBe(r1.body.in);
-    const refs = await importer.refusals(r1.body.runId);
+    const refs = (await importer.refusals(r1.body.runId)).rows;
     expect(refs.map((x) => x.reason).sort()).toEqual(['bad_url', 'duplicate', 'own_page', 'unknown_product']);
     expect(refs.find((x) => x.reason === 'duplicate').detail).toMatch(/^L\d+$/);
     expect(await count('link')).toBe(2);
@@ -170,7 +182,7 @@ describe.skipIf(!DB)('الخزنة والاستيراد', () => {
     await src('ads1', 'ads', F('ads'), {});
     const r1 = await importer.run('ads1', EMAIL);
     expect(r1.body).toMatchObject({ in: 4, stored: 2, refused: 2 });
-    expect((await importer.refusals(r1.body.runId)).map((x) => x.reason).sort()).toEqual(['bad_ad_id', 'unknown_video']);
+    expect((await importer.refusals(r1.body.runId)).rows.map((x) => x.reason).sort()).toEqual(['bad_ad_id', 'unknown_video']);
     files.get(F('ads'))[1][2] = 'V1 | SY | new';
     expect((await importer.run('ads1', EMAIL)).body).toMatchObject({ updated: 1, unchanged: 1, refused: 2 });
     expect((await importer.counts())).toMatchObject({ products: 2, videos: 4, ads: 2 });
@@ -207,8 +219,54 @@ describe.skipIf(!DB)('الخزنة والاستيراد', () => {
       if (!run) await new Promise((r) => setTimeout(r, 40));
     }
     expect(run).toMatchObject({ state: 'done', in: 2, unchanged: 2 });
-    expect((await j('GET', `/api/import/runs/${go.body.runId}/refusals`)).status).toBe(200);
+    const rf = await j('GET', `/api/import/runs/${go.body.runId}/refusals`);
+    expect(rf.status).toBe(200);
+    expect(rf.body.total).toBe(0);
     expect((await j('POST', '/api/import/sources/nope/run', { body: {} })).status).toBe(404);
+  });
+
+  it('معرّفات الإعلان الطويلة ما بتنقنّع، والأرقام الهندية والفواصل بتنقنّع بالنص الحر، وصفحة الوسائط ما بتنفضح', async () => {
+    const { cleanCell } = await import('../server/importer.mjs');
+    expect(cleanCell('120212345678901234', false)).toBe('120212345678901234');
+    expect(cleanCell('اتصل ٠٧٩١٢٣٤٥٦٧٨ غداً')).toBe('اتصل [رقم] غداً');
+    expect(cleanCell('(079) 123-4567')).toBe('[رقم]');
+    expect(cleanCell('https://www.tiktok.com/@a/video/7300000000000000001')).toContain('7300000000000000001');
+    expect(cleanCell('https://x.com/p?phone=0791234567')).toBe('https://x.com/p?phone=[رقم]');
+    const emoji = `${'a'.repeat(499)}😀`;
+    expect(JSON.parse(JSON.stringify(cleanCell(emoji)))).toBe(`${'a'.repeat(499)}😀`); // ما بيتقطّع إيموجي لنصفين
+    // صف إعلان بمعرّف 18 رقم بيدخل
+    files.set(F('ads2'), [['Ad ID', 'Creative Code'], ['120212345678901234', 'V1']]);
+    await src('ads2', 'ads', F('ads2'), {});
+    expect((await importer.run('ads2', EMAIL)).body).toMatchObject({ stored: 1, refused: 0 });
+  });
+
+  it('مفتاح مكرر بعد صف فاشل: الصحيح بيدخل، وعمود النوع الناقص ما بيحوّل دقيق لمناسب، وخلية معرّف طويلة بتنرفض', async () => {
+    files.set(F('prod2'), [['كود', 'اسم'], ['Q1', ''], ['Q1', 'منتج كيو'], ['x'.repeat(600), 'طويل']]);
+    await src('prod2', 'products', F('prod2'), {});
+    const r = await importer.run('prod2', EMAIL);
+    expect(r.body).toMatchObject({ in: 3, stored: 1, refused: 2 });
+    expect((await importer.refusals(r.body.runId)).rows.map((x) => x.reason).sort()).toEqual(['cell_too_long', 'missing_name']);
+    // P1 دقيق: استيراد بدون عمود النوع ما بيغيّره
+    files.set(F('prod3'), [['كود', 'اسم'], ['P1', 'مكنسة ذكية']]);
+    await src('prod3', 'products', F('prod3'), {});
+    expect((await importer.run('prod3', EMAIL)).body).toMatchObject({ unchanged: 1, updated: 0 });
+    expect((await pool.query("SELECT kind FROM product WHERE code = 'P1'")).rows[0].kind).toBe('exact');
+  });
+
+  it('سطر عناوين: بنفضّل اللي فيه كل المطلوب (مش أول سطر فيه كلمة وحدة)، وبنعدّ الأسطر المنتخطاة', async () => {
+    files.set(F('hdr'), [['name'], ['ملاحظة'], ['code', 'name'], ['H1', 'هاتش واحد']]);
+    await src('hdr', 'products', F('hdr'), {});
+    const r = await importer.run('hdr', EMAIL);
+    expect(r.body).toMatchObject({ in: 1, stored: 1, skippedHead: 2 });
+    expect((await importer.runs('hdr'))[0].skippedHead).toBe(2);
+  });
+
+  it('تشغيلة انقطعت (إيقاف الخادم) بتنعلّم وما بتحجز المصدر؛ وتشغيلة وحدة بالمرة للكل', async () => {
+    await pool.query("INSERT INTO import_run (source_id, started_by) VALUES ('hdr', 'x')");
+    expect((await importer.run('hdr', EMAIL)).status).toBe(409);
+    await importer.recover();
+    expect((await importer.runs('hdr'))[0]).toMatchObject({ state: 'failed', error: 'interrupted' });
+    expect((await importer.run('hdr', EMAIL)).status).toBe(200);
   });
 
   it('القاعدة نفسها بتفحص الحساب وتمنع تشغيلتين لنفس المصدر', async () => {

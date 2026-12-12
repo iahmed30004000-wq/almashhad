@@ -1,4 +1,5 @@
 // قسم «الربط والاستيراد» بالدرج: المفاتيح (بتنحفظ مشفّرة وما بترجع) + مصادر الاستيراد (معاينة، ربط أعمدة، تشغيل، رفض). كله DOM وأحداث، بدون رسم بالإطار.
+// ما بيطلب شي من الخادم إلا لما الدرج مفتوح (start/stop)؛ وأثناء تشغيلة شغّالة بيسأل عن المصادر بس، ومرة وحدة عند الانتهاء بيجيب الباقي.
 import { T } from '../i18n/ar';
 import { el } from './dom';
 
@@ -6,7 +7,20 @@ interface KeyRow {
   name: string;
   secret: boolean;
   set: boolean;
+  readable?: boolean;
   value?: string;
+}
+interface RunInfo {
+  id: string;
+  state: string;
+  in: number;
+  stored: number;
+  updated: number;
+  unchanged: number;
+  refused: number;
+  blank: number;
+  skippedHead: number;
+  error: string | null;
 }
 interface Source {
   id: string;
@@ -15,27 +29,29 @@ interface Source {
   tab: string | null;
   mapping: Record<string, string | number>;
   active: boolean;
-}
-interface Run {
-  id: string;
-  sourceId: string;
-  state: string;
-  in: number;
-  stored: number;
-  updated: number;
-  unchanged: number;
-  refused: number;
-  blank: number;
-  error: string | null;
+  lastRun: RunInfo | null;
 }
 interface Preview {
   headers: string[];
   mapped: Record<string, string | null>;
   missing: string[];
   rowCount: number;
+  skippedHead: number;
+}
+interface Sources {
+  sources: Source[];
+  entities: Record<string, string[]>;
+}
+
+export interface ConnectPanel {
+  root: HTMLElement;
+  start: () => void;
+  stop: () => void;
 }
 
 const POLL_MS = 2000; // تقني: كل كم نسأل عن تشغيلة شغّالة (حدث واجهة، مش إطار)
+const REFUSALS_SHOWN = 100; // تقني: كم صف رفض بنعرض
+const MISSING_PREFIX = 'missing:';
 
 async function call<R>(method: string, path: string, body?: unknown): Promise<{ status: number; body: R | null }> {
   try {
@@ -46,37 +62,63 @@ async function call<R>(method: string, path: string, body?: unknown): Promise<{ 
   }
 }
 
-const errText = (code: string | undefined): string => (code ? (T.connect.errors[code] ?? T.connect.keyErrors[code] ?? code) : T.connect.failed);
+/** رسالة عربية لأي كود؛ ما بنطلّع كود إنجليزي خام للشاشة. */
+const errText = (code: string | undefined): string => (code ? (T.connect.errors[code] ?? T.connect.keyErrors[code] ?? T.connect.failed) : T.connect.failed);
+const runError = (e: string): string => (e.startsWith(MISSING_PREFIX) ? `${T.connect.errors.missing} (${e.slice(MISSING_PREFIX.length).split(',').map((f) => T.connect.fields[f] ?? f).join('، ')})` : errText(e));
 
-export function buildConnectPanel(): HTMLElement {
+export function buildConnectPanel(): ConnectPanel {
   const root = el('section', { class: 'g open connect' }, el('div', { class: 'g-head static' }, el('span', { text: T.connect.title })));
   const body = el('div', { class: 'g-body' });
   root.append(body);
   let timer: ReturnType<typeof setTimeout> | null = null;
+  let active = false;
+  let keys: KeyRow[] = [];
+  let data: Sources = { sources: [], entities: {} };
+  let counts: Record<string, number> | null = null;
   const previews = new Map<string, Preview>();
-  const refusalsOpen = new Map<string, string>();
+  const refusalsOpen = new Set<string>(); // معرّفات المصادر المفتوحة قائمة رفضها
+  const refusalCache = new Map<string, { rows: { row: number; reason: string; detail: string }[]; total: number }>(); // مرة لكل تشغيلة
   const notes = new Map<string, string>(); // رسائل الخطأ بتبقى بعد إعادة الرسم
 
-  async function draw(): Promise<void> {
-    const [k, s, r, c] = await Promise.all([
-      call<{ keys: KeyRow[] }>('GET', '/api/vault'),
-      call<{ sources: Source[]; entities: Record<string, string[]> }>('GET', '/api/import/sources'),
-      call<{ runs: Run[] }>('GET', '/api/import/runs?limit=50'),
-      call<Record<string, number>>('GET', '/api/import/counts'),
-    ]);
-    if (!k.body || !s.body) return;
-    const active = document.activeElement;
-    if (active && body.contains(active) && (active.tagName === 'INPUT' || active.tagName === 'SELECT')) return; // ما نقطع على المستخدم وهو بيكتب
-    body.replaceChildren(keysBox(k.body.keys), sourcesBox(s.body.sources, s.body.entities, r.body?.runs ?? [], c.body));
-    if ((r.body?.runs ?? []).some((x) => x.state === 'running')) {
-      if (timer) clearTimeout(timer);
-      timer = setTimeout(() => void draw(), POLL_MS);
-    }
+  const typing = (): boolean => {
+    const a = document.activeElement;
+    return !!a && body.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'SELECT');
+  };
+  const running = (): boolean => data.sources.some((s) => s.lastRun?.state === 'running');
+
+  function schedule(): void {
+    if (timer) clearTimeout(timer);
+    timer = active && running() ? setTimeout(() => void poll(), POLL_MS) : null;
   }
 
-  function keysBox(keys: KeyRow[]): HTMLElement {
+  /** كل شي (مفاتيح، مصادر، عدّادات): عند الفتح وبعد أي إجراء. */
+  async function loadAll(): Promise<void> {
+    const [k, s, c] = await Promise.all([call<{ keys: KeyRow[] }>('GET', '/api/vault'), call<Sources>('GET', '/api/import/sources'), call<Record<string, number>>('GET', '/api/import/counts')]);
+    if (k.body) keys = k.body.keys;
+    if (s.body) data = s.body;
+    counts = c.body;
+    render();
+    schedule();
+  }
+  /** أثناء تشغيلة شغّالة: المصادر بس (فيها آخر تشغيلة). عند الانتهاء مرة وحدة نجيب الباقي. */
+  async function poll(): Promise<void> {
+    if (!active || document.hidden) return schedule();
+    const was = running();
+    const s = await call<Sources>('GET', '/api/import/sources');
+    if (s.body) data = s.body;
+    if (was && !running()) return void loadAll();
+    render();
+    schedule();
+  }
+
+  function render(): void {
+    if (typing()) return; // ما نقطع على المستخدم وهو بيكتب (الجدولة بتكمّل لحالها)
+    body.replaceChildren(keysBox(keys), sourcesBox());
+  }
+
+  function keysBox(list: KeyRow[]): HTMLElement {
     const box = el('div', { class: 'conn-keys' }, el('h4', { text: T.connect.keysTitle }), el('p', { class: 'hint', text: T.connect.keysHelp }));
-    for (const key of keys) {
+    for (const key of list) {
       const input = el('input', { type: key.secret ? 'password' : 'text', dir: 'ltr', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, 'aria-label': T.connect.keyNames[key.name] ?? key.name, placeholder: key.secret ? (key.set ? '••••••••' : '') : '' });
       if (!key.secret && key.value) input.value = key.value;
       const status = el('span', { class: 'hint', role: 'status' });
@@ -98,75 +140,85 @@ export function buildConnectPanel(): HTMLElement {
         status.textContent = r.status === 200 ? T.connect.saved : errText(r.body?.error);
         if (r.status === 200) {
           input.value = '';
-          void draw();
+          void loadAll();
         }
       });
       const rm = el('button', { class: 'ghost', type: 'button', text: T.connect.remove });
       rm.addEventListener('click', async () => {
         await call('DELETE', `/api/vault/${key.name}`);
-        void draw();
+        void loadAll();
       });
-      box.append(el('div', { class: 'conn-key' }, el('label', {}, el('span', { text: T.connect.keyNames[key.name] ?? key.name }), el('b', { class: key.set ? 'ok' : 'warn', text: ` ${key.set ? T.connect.set : T.connect.missing}` })), input, save, key.set ? rm : null, status));
+      const unreadable = key.set && key.readable === false;
+      box.append(el('div', { class: 'conn-key' }, el('label', {}, el('span', { text: T.connect.keyNames[key.name] ?? key.name }), el('b', { class: key.set && !unreadable ? 'ok' : 'warn', text: ` ${unreadable ? T.connect.keyUnreadable : key.set ? T.connect.set : T.connect.missing}` })), input, save, key.set ? rm : null, status));
     }
     return box;
   }
 
-  function sourcesBox(sources: Source[], entities: Record<string, string[]>, runs: Run[], counts: Record<string, number> | null): HTMLElement {
+  function sourcesBox(): HTMLElement {
     const box = el('div', { class: 'conn-src' }, el('h4', { text: T.connect.importTitle }), el('p', { class: 'hint', text: T.connect.importHelp }));
-    if (counts) box.append(el('p', { class: 'hint', text: Object.entries(T.connect.counts).map(([k, v]) => `${v} ${counts[k] ?? 0}`).join(' · ') }));
-    if (!sources.length) box.append(el('p', { class: 'hint', text: T.connect.noSources }));
-    for (const src of sources) {
-      const last = runs.find((x) => x.sourceId === src.id);
+    if (counts) box.append(el('p', { class: 'hint', text: Object.entries(T.connect.counts).map(([k, v]) => `${v} ${counts?.[k] ?? 0}`).join(' · ') }));
+    if (!data.sources.length) box.append(el('p', { class: 'hint', text: T.connect.noSources }));
+    for (const src of data.sources) {
+      const last = src.lastRun;
       const status = el('p', { class: 'hint', role: 'status', text: notes.get(src.id) ?? '' });
       const pv = el('button', { class: 'ghost', type: 'button', text: T.connect.preview });
-      const go = el('button', { class: 'ghost', type: 'button', text: T.connect.run });
+      const go = el('button', { class: 'ghost', type: 'button', text: T.connect.run, disabled: running() });
       pv.addEventListener('click', async () => {
         const r = await call<Preview & { error?: string }>('POST', `/api/import/sources/${src.id}/preview`);
         if (r.status === 200 && r.body) {
           previews.set(src.id, r.body);
           notes.delete(src.id);
         } else notes.set(src.id, errText(r.body?.error));
-        void draw();
+        render();
       });
       go.addEventListener('click', async () => {
         go.disabled = true;
         const r = await call<{ error?: string }>('POST', `/api/import/sources/${src.id}/run`);
         if (r.status !== 202) notes.set(src.id, errText(r.body?.error));
         else notes.delete(src.id);
-        void draw();
+        void loadAll();
       });
       const row = el('div', { class: 'conn-source' }, el('div', { class: 'conn-line' }, el('b', { text: src.id }), el('span', { text: ` · ${T.connect.entities[src.entity] ?? src.entity}${src.tab ? ` · ${src.tab}` : ''}` }), pv, go), status);
       if (last) {
-        row.append(el('p', { class: 'hint', text: `${T.connect.lastRun}: ${T.connect.states[last.state] ?? last.state}${last.state === 'running' ? ` · ${T.connect.running}` : ` · ${T.connect.runLine(last)}`}${last.error ? ` · ${errText(last.error.replace(/^missing:.*/, 'missing'))}${last.error.startsWith('missing:') ? ` (${last.error.slice(8)})` : ''}` : ''}` }));
+        const bits = [`${T.connect.lastRun}: ${T.connect.states[last.state] ?? last.state}`, last.state === 'running' ? T.connect.running : T.connect.runLine(last)];
+        if (last.skippedHead) bits.push(T.connect.skipped(last.skippedHead));
+        if (last.error) bits.push(runError(last.error));
+        row.append(el('p', { class: 'hint', text: bits.join(' · ') }));
         if (last.refused) {
           const rb = el('button', { class: 'ghost', type: 'button', text: `${T.connect.refused} (${last.refused})` });
           rb.addEventListener('click', async () => {
-            if (refusalsOpen.get(src.id)) refusalsOpen.delete(src.id);
-            else refusalsOpen.set(src.id, last.id);
-            void draw();
+            if (refusalsOpen.has(src.id)) refusalsOpen.delete(src.id);
+            else {
+              refusalsOpen.add(src.id);
+              if (!refusalCache.has(last.id)) {
+                const r = await call<{ refusals: { row: number; reason: string; detail: string }[]; total: number }>('GET', `/api/import/runs/${last.id}/refusals?limit=${REFUSALS_SHOWN}`);
+                if (r.body) refusalCache.set(last.id, { rows: r.body.refusals, total: r.body.total });
+              }
+            }
+            render();
           });
           row.append(rb);
-          if (refusalsOpen.get(src.id) === last.id) row.append(refusalList(last.id));
+          const cached = refusalCache.get(last.id);
+          if (refusalsOpen.has(src.id) && cached) row.append(refusalList(cached));
         }
       }
       const p = previews.get(src.id);
-      if (p) row.append(previewBox(src, p, entities[src.entity] ?? []));
+      if (p) row.append(previewBox(src, p, data.entities[src.entity] ?? []));
       box.append(row);
     }
-    box.append(addSourceForm(entities));
+    box.append(addSourceForm(data.entities));
     return box;
   }
 
-  function refusalList(runId: string): HTMLElement {
+  function refusalList(c: { rows: { row: number; reason: string; detail: string }[]; total: number }): HTMLElement {
     const ul = el('ul', { class: 'conn-refusals' });
-    void call<{ refusals: { row: number; reason: string; detail: string }[] }>('GET', `/api/import/runs/${runId}/refusals?limit=100`).then((r) => {
-      for (const x of r.body?.refusals ?? []) ul.append(el('li', {}, el('bdi', { dir: 'ltr', text: `#${x.row}` }), ` ${T.connect.reasons[x.reason] ?? x.reason}${x.detail ? ' · ' : ''}`, x.detail ? el('bdi', { dir: 'ltr', text: x.detail }) : null));
-    });
-    return ul;
+    for (const x of c.rows) ul.append(el('li', {}, el('bdi', { dir: 'ltr', text: `#${x.row}` }), ` ${T.connect.reasons[x.reason] ?? T.connect.reasons.refused}${x.detail ? ' · ' : ''}`, x.detail ? el('bdi', { dir: 'ltr', text: x.detail }) : null));
+    return el('div', {}, el('p', { class: 'hint', text: T.connect.showing(c.rows.length, c.total) }), ul);
   }
 
   function previewBox(src: Source, p: Preview, fields: string[]): HTMLElement {
-    const box = el('div', { class: 'conn-preview' }, el('p', { class: 'hint', text: `${T.connect.rows(p.rowCount)}${p.missing.length ? ` · ${T.connect.missingFields}: ${p.missing.map((m) => T.connect.fields[m] ?? m).join('، ')}` : ''}` }));
+    const head = `${T.connect.rows(p.rowCount)}${p.skippedHead ? ` · ${T.connect.skipped(p.skippedHead)}` : ''}${p.missing.length ? ` · ${T.connect.missingFields}: ${p.missing.map((m) => T.connect.fields[m] ?? m).join('، ')}` : ''}`;
+    const box = el('div', { class: 'conn-preview' }, el('p', { class: 'hint', text: head }));
     const selects = new Map<string, HTMLSelectElement>();
     for (const f of fields) {
       const sel = el('select', { 'aria-label': T.connect.fields[f] ?? f });
@@ -179,10 +231,12 @@ export function buildConnectPanel(): HTMLElement {
     const save = el('button', { class: 'ghost', type: 'button', text: T.connect.saveMapping });
     save.addEventListener('click', async () => {
       const mapping: Record<string, string | number> = {};
+      if (typeof src.mapping.headerRow === 'number') mapping.headerRow = src.mapping.headerRow; // ما نفقد سطر العناوين المحدّد يدوياً
       for (const [f, sel] of selects) if (sel.value) mapping[f] = sel.value;
       const r = await call<{ error?: string }>('PUT', `/api/import/sources/${src.id}`, { entity: src.entity, file: src.fileId, tab: src.tab ?? undefined, mapping });
       if (r.status === 200) previews.delete(src.id);
-      void draw();
+      else notes.set(src.id, errText(r.body?.error));
+      void loadAll();
     });
     box.append(save);
     return box;
@@ -199,11 +253,22 @@ export function buildConnectPanel(): HTMLElement {
     add.addEventListener('click', async () => {
       const r = await call<{ error?: string }>('PUT', `/api/import/sources/${id.value.trim()}`, { entity: ent.value, file: file.value.trim(), tab: tab.value.trim() || undefined, mapping: {} });
       status.textContent = r.status === 200 || r.status === 201 ? T.connect.saved : errText(r.body?.error);
-      if (r.status === 200 || r.status === 201) void draw();
+      if (r.status === 200 || r.status === 201) void loadAll();
     });
     return el('div', { class: 'conn-add' }, id, ent, file, tab, add, status);
   }
 
-  void draw();
-  return root;
+  return {
+    root,
+    start: () => {
+      if (active) return;
+      active = true;
+      void loadAll();
+    },
+    stop: () => {
+      active = false;
+      if (timer) clearTimeout(timer);
+      timer = null;
+    },
+  };
 }

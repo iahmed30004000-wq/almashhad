@@ -33,10 +33,11 @@ CREATE TABLE import_run (
   unchanged    integer NOT NULL DEFAULT 0,
   refused      integer NOT NULL DEFAULT 0,
   blank        integer NOT NULL DEFAULT 0,   -- أسطر فاضية: ما بتنعدّ بالحساب، بس بنسجّلها
+  skipped_head integer NOT NULL DEFAULT 0,   -- أسطر فوق سطر العناوين اللي ما انقرت
   error        text,
   CHECK (state <> 'done' OR rows_in = stored + updated + unchanged + refused)
 );
-CREATE INDEX import_run_source_idx ON import_run (source_id, started_at DESC);
+CREATE INDEX import_run_started_idx ON import_run (started_at DESC);
 -- تشغيلة وحدة شغّالة لكل مصدر بنفس الوقت (القاعدة بتمنع، مش الكود)
 CREATE UNIQUE INDEX import_run_one_running ON import_run (source_id) WHERE state = 'running';
 
@@ -45,7 +46,6 @@ CREATE TABLE import_refusal (
   row_no   integer NOT NULL,
   reason   text NOT NULL,
   detail   text NOT NULL DEFAULT '',
-  raw      jsonb NOT NULL DEFAULT '{}'::jsonb,
   PRIMARY KEY (run_id, row_no)
 );
 
@@ -66,8 +66,6 @@ CREATE TABLE video (
   updated_at        timestamptz NOT NULL DEFAULT now()
 );
 CREATE UNIQUE INDEX video_code_key ON video (lower(code));
-CREATE INDEX video_product_idx ON video (product_id);
-CREATE INDEX video_link_idx ON video (reference_link_id);
 
 -- إعلان مربوط بفيديو (من ads-mapping): معرّف الإعلان بيجي من الميديا باير، والأرقام بتنسحب بمرحلة لاحقة.
 CREATE TABLE video_ad (
@@ -78,4 +76,3 @@ CREATE TABLE video_ad (
   row_hash   text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE INDEX video_ad_video_idx ON video_ad (video_id);

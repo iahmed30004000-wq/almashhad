@@ -39,7 +39,9 @@ export async function route({ method, path, query, principal, body, settings, to
     if (!need('events:read')) return fail(403, 'forbidden');
     const n = Number.parseInt(query.get('limit') ?? '', 10);
     const limit = Number.isFinite(n) ? Math.min(Math.max(n, 1), MAX_LIMIT) : DEFAULT_LIMIT;
-    return { status: 200, body: { events: await listEvents(pool, limit) } };
+    const evs = await listEvents(pool, limit);
+    // توكن ما بيشوف إيميل أحمد ولا أسماء مصادر الاستيراد: بس اسم توكن أو «owner»
+    return { status: 200, body: { events: sessionOnly ? evs : evs.map((e) => ({ ...e, actor: String(e.actor).startsWith('token:') ? e.actor : 'owner' })) } };
   }
   if (path === '/api/tokens') {
     if (!sessionOnly) return fail(403, 'forbidden');
@@ -110,7 +112,10 @@ export async function route({ method, path, query, principal, body, settings, to
     if (sm2?.[2] === 'preview' && method === 'POST') return importer.preview(sm2[1]);
     if (sm2?.[2] === 'run' && method === 'POST') return importer.run(sm2[1], principal.name, { wait: false });
     const rm = /^\/api\/import\/runs\/([0-9a-f-]{36})\/refusals$/.exec(path);
-    if (rm && method === 'GET') return { status: 200, body: { refusals: await importer.refusals(rm[1], Number.parseInt(query.get('limit') ?? '', 10)) } };
+    if (rm && method === 'GET') {
+      const r = await importer.refusals(rm[1], Number.parseInt(query.get('limit') ?? '', 10));
+      return { status: 200, body: { refusals: r.rows, total: r.total } };
+    }
   }
   return fail(405, 'method_not_allowed');
 }

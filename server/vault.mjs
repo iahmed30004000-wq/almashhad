@@ -10,13 +10,16 @@ const KEY_BYTES = 32; // تقني: AES-256
 const MIN_SECRET = 32; // تقني: نفس حد AUTH_SECRET
 const MAX_VALUE = 3500; // تقني: أقصى طول قيمة (حد جسم الطلب 4096 بايت)
 
-const isHttps = (v) => {
+const BAD_SUFFIX = ['.local', '.internal', '.localhost', '.svc', '.cluster', '.nip.io', '.sslip.io', '.xip.io', '.lan', '.home', '.corp'];
+/** عنوان https عادي: بدون منفذ غريب ولا IP ولا أسماء داخلية. بيرجّع الأصل المنظّف (origin) أو null. */
+const cleanOrigin = (v) => {
   try {
     const u = new URL(v);
-    const h = u.hostname.toLowerCase();
-    return u.protocol === 'https:' && !u.username && !u.password && h.includes('.') && !/^[\d.]+$/.test(h) && !h.includes(':') && !h.endsWith('.local') && !h.endsWith('.internal') && u.pathname === '/' && !u.search && !u.hash;
+    const h = u.hostname.toLowerCase().replace(/\.$/, '');
+    const bad = u.protocol !== 'https:' || u.username || u.password || u.port || !h.includes('.') || /^[\d.]+$/.test(h) || h.includes(':') || h === 'localhost' || BAD_SUFFIX.some((x) => h.endsWith(x)) || (u.pathname !== '/' && u.pathname !== '') || u.search || u.hash;
+    return bad ? null : `https://${h}/`;
   } catch {
-    return false;
+    return null;
   }
 };
 
@@ -35,11 +38,11 @@ export const VAULT_KEYS = {
       return null;
     },
   },
-  'mediabuyer.baseUrl': { secret: false, validate: (v) => (isHttps(v) ? null : 'bad_url') },
+  'mediabuyer.baseUrl': { secret: false, validate: (v) => (cleanOrigin(v) ? null : 'bad_url'), normalize: cleanOrigin },
   'mediabuyer.token': { secret: true, validate: (v) => (/^\S{16,512}$/.test(v) ? null : 'bad_token') },
 };
 
-export function createVault({ pool, secret }) {
+export function createVault({ pool, secret, onChange = () => {} }) {
   if (typeof secret !== 'string' || secret.length < MIN_SECRET) throw new Error('vault: AUTH_SECRET قصير');
   const key = Buffer.from(hkdfSync('sha256', secret, 'mashhad-vault', 'v1', KEY_BYTES));
   const seal = (name, plain) => {
@@ -69,6 +72,18 @@ export function createVault({ pool, secret }) {
         return null;
       }
     },
+    /** حالة مفتاح: 'ok' | 'missing' | 'unreadable' (موجود بس ما بينفتح: AUTH_SECRET اتغيّر). */
+    async state(name) {
+      if (!VAULT_KEYS[name]) return 'missing';
+      const r = (await pool.query('SELECT ciphertext FROM vault WHERE name = $1', [name])).rows[0];
+      if (!r) return 'missing';
+      try {
+        open(name, r.ciphertext);
+        return 'ok';
+      } catch {
+        return 'unreadable';
+      }
+    },
     /** للشاشة: كل مفتاح مسموح وحالته. القيمة بتطلع بس لغير الأسرار. */
     async list() {
       const rows = (await pool.query('SELECT name, ciphertext, updated_by, updated_at FROM vault')).rows;
@@ -76,14 +91,16 @@ export function createVault({ pool, secret }) {
       return Object.entries(VAULT_KEYS).map(([name, def]) => {
         const r = by.get(name);
         let value;
-        if (r && !def.secret) {
+        let readable = true;
+        if (r) {
           try {
-            value = open(name, r.ciphertext);
+            const plain = open(name, r.ciphertext);
+            if (!def.secret) value = plain;
           } catch {
-            value = undefined;
+            readable = false; // AUTH_SECRET اتغيّر: المفتاح موجود بس ما بينفتح، لازم ينحط من جديد
           }
         }
-        return { name, secret: def.secret, set: Boolean(r), updatedBy: r?.updated_by ?? null, updatedAt: r?.updated_at ?? null, ...(value === undefined ? {} : { value }) };
+        return { name, secret: def.secret, set: Boolean(r), readable, updatedBy: r?.updated_by ?? null, updatedAt: r?.updated_at ?? null, ...(value === undefined ? {} : { value }) };
       });
     },
     async set(name, value, actor) {
@@ -93,10 +110,11 @@ export function createVault({ pool, secret }) {
       if (!v || v.length > MAX_VALUE) return { status: 422, body: { error: 'bad_value' } };
       const bad = def.validate(v);
       if (bad) return { status: 422, body: { error: bad } };
+      const stored = def.normalize ? def.normalize(v) : v;
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        await client.query('INSERT INTO vault (name, ciphertext, updated_by) VALUES ($1, $2, $3) ON CONFLICT (name) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, updated_by = EXCLUDED.updated_by, updated_at = now()', [name, seal(name, v), actor]);
+        await client.query('INSERT INTO vault (name, ciphertext, updated_by) VALUES ($1, $2, $3) ON CONFLICT (name) DO UPDATE SET ciphertext = EXCLUDED.ciphertext, updated_by = EXCLUDED.updated_by, updated_at = now()', [name, seal(name, stored), actor]);
         await recordEvent(client, { actor, verb: 'vault.set', entity: 'vault', entityId: name, summary: name }); // الاسم بس، ما بنسجّل القيمة
         await client.query('COMMIT');
       } catch (e) {
@@ -105,6 +123,7 @@ export function createVault({ pool, secret }) {
       } finally {
         client.release();
       }
+      onChange(name);
       return { status: 200, body: { ok: true } };
     },
     async remove(name, actor) {
@@ -121,6 +140,7 @@ export function createVault({ pool, secret }) {
       } finally {
         client.release();
       }
+      onChange(name);
       return { status: 200, body: { ok: true } };
     },
   };
