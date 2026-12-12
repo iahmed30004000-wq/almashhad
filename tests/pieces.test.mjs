@@ -100,9 +100,9 @@ describe.skipIf(!DB)('بنك القطع', () => {
 
   const piece = (token, args) => tool(token, 'add_piece', args);
   const putProduct = async (code) => (await pool.query("INSERT INTO product (code, name, kind) VALUES ($1, $1, 'exact') ON CONFLICT DO NOTHING", [code]));
-  const start = async (type, payload = {}) => {
+  const start = async (type, payload = {}, who = hermes) => {
     await jobs.put({ type, ref: 'R-1', payload }, 'test');
-    return (await tool(hermes, 'take_work', { types: [type] })).v;
+    return (await tool(who, 'take_work', { types: [type] })).v;
   };
 
   it('الترحيل 009 إضافة بس وتراجعه بيشيل جدول القطع بس وبيرجع ينبني', async () => {
@@ -126,8 +126,8 @@ describe.skipIf(!DB)('بنك القطع', () => {
     expect(sum.summary).toEqual(expect.arrayContaining([{ product: 'TRF01', type: 'hook_related', source: 'real', n: 1 }]));
     expect(sum.types.hook_related.label).toBeTruthy();
     // لقطات الذكاء الاصطناعي: المصدر ai
-    const j2 = await start('clips', { product: 'TRF01' });
-    expect((await piece(hermes, { job_id: j2.id, type: 'product_clip', drive_url: 'https://drive.google.com/file/d/ai1/view' })).v).toMatchObject({ source: 'ai', type: 'product_clip' });
+    const j2 = await start('flow_clip', { product: 'TRF01' }, claude);
+    expect((await piece(claude, { job_id: j2.id, type: 'product_clip', drive_url: 'https://drive.google.com/file/d/ai1/view' })).v).toMatchObject({ source: 'ai', type: 'product_clip' });
     expect((await j('GET', '/api/pieces?source=ai', { token: claude })).body.pieces.length).toBe(1);
   });
 
@@ -151,12 +151,12 @@ describe.skipIf(!DB)('بنك القطع', () => {
     expect((await piece(hermes, ok)).v).toMatchObject({ id: expect.any(String) });
     expect((await piece(hermes, ok)).v).toBe('duplicate_piece'); // نفس الملف
     expect((await piece(hermes, { ...ok, drive_url: 'https://drive.google.com/file/d/other/view' })).v).toBe('duplicate_piece'); // نفس القص من نفس المصدر
-    // شغلة مونتاج ما بتطلّع قطع
-    const m = await start('montage');
-    expect((await piece(hermes, { ...ok, job_id: m.id, drive_url: 'https://drive.google.com/file/d/m1/view' })).v).toBe('not_a_piece_job');
+    // شغلة مونتاج (Claude) ما بتطلّع قطع
+    const m = await start('montage', {}, claude);
+    expect((await piece(claude, { ...ok, job_id: m.id, drive_url: 'https://drive.google.com/file/d/m1/view' })).v).toBe('not_a_piece_job');
     // الذكاء الاصطناعي ما بيعمل فيديو خام
-    const a = await start('clips', { product: 'TRF01' });
-    expect((await piece(hermes, { job_id: a.id, type: 'raw_related', drive_url: 'https://drive.google.com/file/d/rawai/view' })).v).toBe('source_not_allowed');
+    const a = await start('flow_clip', { product: 'TRF01' }, claude);
+    expect((await piece(claude, { job_id: a.id, type: 'raw_related', drive_url: 'https://drive.google.com/file/d/rawai/view' })).v).toBe('source_not_allowed');
     // شغلة انتهت: ما بتقبل قطع
     await tool(hermes, 'finish_work', { id: c.id, drive_url: DRIVE, result: 'ok' });
     expect((await piece(hermes, { ...ok, drive_url: 'https://drive.google.com/file/d/late/view', from_ms: 5000, to_ms: 6000 })).v).toBe('not_yours');
@@ -251,19 +251,24 @@ describe.skipIf(!DB)('بنك القطع', () => {
     expect(listed.body.result.tools.map((t) => t.name)).not.toContain('list_pieces');
   });
 
-  it('مسار Claude الاحتياطي: شغلة لقطات أخذها Claude بتقبل قطع ai منه', async () => {
+  it('لقطات فلو شغل Claude مباشرة (هيرمز ما بيشوفها)، وشغلة قص عالقة بياخدها Claude بالبديل وبيضيف قطع حقيقية عليها', async () => {
     await pool.query('DELETE FROM piece');
     await pool.query('DELETE FROM job');
     await putProduct('TRF01');
-    const c = (await jobs.put({ type: 'clips', ref: 'R-9', payload: { product: 'TRF01' } }, 'test')).id;
-    const h = (await tool(hermes, 'take_work', { types: ['clips'] })).v;
-    expect(h.id).toBe(c);
+    await jobs.put({ type: 'flow_clip', ref: 'R-8', payload: { product: 'TRF01' } }, 'test');
+    expect((await tool(hermes, 'take_work', { types: ['flow_clip'] })).v).toBe('no_work');
+    const f = (await tool(claude, 'take_work', { types: ['flow_clip'] })).v;
+    expect(f).toMatchObject({ type: 'flow_clip', viaFallback: false });
+    expect((await piece(hermes, { job_id: f.id, type: 'product_clip', drive_url: 'https://drive.google.com/file/d/cl0/view' })).v).toBe('not_yours');
+    expect((await piece(claude, { job_id: f.id, type: 'product_clip', duration_ms: 8000, drive_url: 'https://drive.google.com/file/d/cl1/view' })).v).toMatchObject({ source: 'ai', durationMs: 8000 });
+    // قص عالق
+    const c = (await jobs.put({ type: 'cut', ref: 'R-9', payload: { product: 'TRF01', source: 'CR111' } }, 'test')).id;
+    expect((await tool(hermes, 'take_work', { types: ['cut'] })).v.id).toBe(c);
     await pool.query("UPDATE job SET heartbeat_at = now() - interval '21 minutes' WHERE id = $1", [c]);
     await jobs.sweep();
-    const t = (await tool(claude, 'take_work')).v;
-    expect(t).toMatchObject({ id: c, viaFallback: true });
-    expect((await piece(hermes, { job_id: c, type: 'product_clip', drive_url: 'https://drive.google.com/file/d/cl0/view' })).v).toBe('not_yours');
-    expect((await piece(claude, { job_id: c, type: 'product_clip', duration_ms: 8000, drive_url: 'https://drive.google.com/file/d/cl1/view' })).v).toMatchObject({ source: 'ai', durationMs: 8000 });
+    expect((await tool(claude, 'take_work', { types: ['cut'] })).v).toMatchObject({ id: c, viaFallback: true });
+    expect((await piece(hermes, { job_id: c, type: 'cta', from_ms: 0, to_ms: 900, drive_url: 'https://drive.google.com/file/d/cut1/view' })).v).toBe('not_yours');
+    expect((await piece(claude, { job_id: c, type: 'cta', from_ms: 0, to_ms: 900, drive_url: 'https://drive.google.com/file/d/cut2/view' })).v).toMatchObject({ source: 'real', type: 'cta' });
   });
 
   it('الأحداث: كل قطعة بتنسجّل باسم المفتاح، بلا رابط الدرايف', async () => {
