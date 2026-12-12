@@ -112,7 +112,7 @@ const sameOriginJson = (req) => isJson(req) && sameOrigin(req);
  * options.auth: مخرجات createAuth أو null (بدون دخول: تطوير وفحص المتصفح). options.pool: للـ health.
  * بدون auth الموقع مفتوح؛ وبالإنتاج loadConfig بيمنع هالحالة إلا بـ ALLOW_OPEN=1.
  */
-export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null, adsync = null } = {}) {
+export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null, adsync = null, google = null } = {}) {
   let dbCache = { at: 0, v: 'off' };
   const dbState = async () => {
     if (!pool) return 'off';
@@ -211,6 +211,7 @@ export function createApp({ auth = null, pool = null, trustProxy = false, settin
             vault,
             importer,
             adsync,
+            google,
             body: async () => {
               try {
                 return JSON.parse(await readBody(req));
@@ -299,7 +300,7 @@ export async function startFromEnv(env = process.env) {
   await importer.recover(); // تشغيلة انقطعت بإيقاف سابق ما لازم تحجز مصدرها
   const adsync = createAdSync({ pool, vault, settings });
   await adsync.recover();
-  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync }), pool, auth, config, settings, tokens, links, vault, google, importer, adsync };
+  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync, google }), pool, auth, config, settings, tokens, links, vault, google, importer, adsync };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

@@ -15,6 +15,7 @@ const YT = (i) => `https://www.youtube.com/watch?v=aaaaaaaaa${String(i).padStart
 
 describe.skipIf(!DB)('الخزنة والاستيراد', () => {
   let pool, server, base, cookie, importer, vault, links;
+  let checkFails = null;
   const files = new Map();
   const google = { rows: async (id, tab) => {
     const f = files.get(`${id}|${tab ?? ''}`) ?? files.get(id);
@@ -52,7 +53,7 @@ describe.skipIf(!DB)('الخزنة والاستيراد', () => {
     links = createLinks({ pool });
     vault = createVault({ pool, secret: SECRET });
     importer = createImporter({ pool, google, links });
-    server = srvmod.createApp({ auth, pool, settings, tokens: createTokens({ pool }), links, vault, importer });
+    server = srvmod.createApp({ auth, pool, settings, tokens: createTokens({ pool }), links, vault, importer, google: { check: async () => { if (checkFails) throw Object.assign(new Error('x'), { code: checkFails }); return { files: [{ id: 'F1', name: 'f', mimeType: 'text/csv' }], firstSheet: null }; } } });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${server.address().port}`;
     const login = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: EMAIL, password: PASSWORD }) });
@@ -61,6 +62,18 @@ describe.skipIf(!DB)('الخزنة والاستيراد', () => {
   afterAll(async () => {
     await new Promise((r) => server?.close(r));
     await pool?.end();
+  });
+
+  it('فحص القراءة: جلسة المالك بس، وأخطاء جوجل بأكوادها بدون تسريب', async () => {
+    expect((await j('POST', '/api/connect/check', { body: {} })).body.files[0].name).toBe('f');
+    const { createTokens } = await import('../server/tokens.mjs');
+    const t = await createTokens({ pool }).create({ name: 'chk-probe', scopes: ['catalog:read', 'catalog:write'] }, EMAIL);
+    expect((await j('POST', '/api/connect/check', { token: t.token, body: {} })).status).toBe(403);
+    checkFails = 'google_denied';
+    expect((await j('POST', '/api/connect/check', { body: {} })).body).toEqual({ error: 'google_denied' });
+    checkFails = 'google_key_missing';
+    expect((await j('POST', '/api/connect/check', { body: {} })).status).toBe(409);
+    checkFails = null;
   });
 
   it('الخزنة: مشفّرة بالقاعدة، القيمة ما بترجع، التوكن ممنوع، والمفتاح الغلط مرفوض', async () => {
@@ -73,6 +86,12 @@ describe.skipIf(!DB)('الخزنة والاستيراد', () => {
     expect(JSON.stringify(stored)).not.toMatch(/MIIsecret|tok_abcdef|mediabuyer\.zakiai/);
     const list = await j('GET', '/api/vault');
     expect(JSON.stringify(list.body)).not.toMatch(/MIIsecret|tok_abcdef/);
+    const g = list.body.keys.find((k) => k.name === 'google.serviceAccount');
+    expect(g.hint).toBe('a@b.iam.gserviceaccount.com'); // الإيميل بس بينعرض بعد الرفع
+    expect(Object.keys(g).sort()).toEqual(['hint', 'name', 'readable', 'secret', 'set', 'updatedAt', 'updatedBy']); // ولا حقل فيه المفتاح
+    expect(list.body.keys.find((k) => k.name === 'mediabuyer.token').hint).toBeUndefined();
+    const odd = JSON.stringify({ type: 'service_account', client_email: 'not an email', private_key: `-----BEGIN ${'PRIVATE'} KEY-----\nx\n` });
+    expect((await j('PUT', '/api/vault/google.serviceAccount', { body: { value: odd } })).status).toBe(422); // الخادم بيرفض إيميل مش صالح
     const byName = Object.fromEntries(list.body.keys.map((k) => [k.name, k]));
     expect(byName['google.serviceAccount']).toMatchObject({ secret: true, set: true });
     expect(byName['google.serviceAccount'].value).toBeUndefined();

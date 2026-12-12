@@ -6,6 +6,11 @@ import { parseCsv } from './csv.mjs';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
+const CHECK_FILES = 30; // تقني: كم ملف بنعرض بفحص القراءة
+const CHECK_CELL = 40; // تقني: أقصى طول خلية بالفحص
+const CHECK_COLS = 15; // تقني: أقصى أعمدة بالفحص
+const CHECK_TABS = 20; // تقني: أقصى أوراق بالفحص
+const CHECK_NAME = 120; // تقني: أقصى طول اسم ملف/ورقة بالفحص
 const SCOPE = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/spreadsheets.readonly';
 const SHEET_MIME = 'application/vnd.google-apps.spreadsheet';
 const FILE_ID = /^[A-Za-z0-9_-]{10,128}$/; // تقني: شكل معرّف ملف جوجل
@@ -77,6 +82,29 @@ export function createGoogle({ vault, fetchImpl = fetch, now = () => Date.now() 
     return cached.value;
   }
 
+  let checking = null;
+  async function runCheck() {
+    const list = await (await authed(`${DRIVE}?pageSize=${CHECK_FILES}&fields=files(id,name,mimeType)&supportsAllDrives=true&includeItemsFromAllDrives=true&q=${encodeURIComponent('trashed=false')}`)).json();
+    const all = list.files ?? [];
+    const files = all.map((f) => ({ name: String(f.name ?? '').slice(0, CHECK_NAME), mimeType: String(f.mimeType ?? '') }));
+    const sheet = all.find((f) => f.mimeType === SHEET_MIME);
+    let firstSheet = null;
+    if (sheet) {
+      const id = checkId(sheet.id);
+      const meta = await (await authed(`${SHEETS}/${id}?fields=sheets.properties.title`)).json();
+      const tabs = (meta.sheets ?? []).map((x) => String(x.properties?.title ?? '').slice(0, CHECK_NAME)).slice(0, CHECK_TABS);
+      const tab = (meta.sheets ?? [])[0]?.properties?.title;
+      let headers = [];
+      if (tab) {
+        const j = await (await authed(`${SHEETS}/${id}/values/${encodeURIComponent(`'${String(tab).replace(/'/g, "''")}'!1:1`)}?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE`)).json();
+        // سطر أول ممكن يكون بيانات (مش عناوين): نقص الأعمدة والخلية ونقنّع الأرقام الطويلة (هواتف)
+        headers = (j.values?.[0] ?? []).slice(0, CHECK_COLS).map((c) => String(c ?? '').replace(/\d{6,}/g, '••••').slice(0, CHECK_CELL));
+      }
+      firstSheet = { name: String(sheet.name ?? '').slice(0, CHECK_NAME), tabs, tab: tab ? String(tab).slice(0, CHECK_NAME) : null, headers };
+    }
+    return { files, firstSheet };
+  }
+
   const authed = async (url) => call(url, { headers: { authorization: `Bearer ${await token()}` } });
   const checkId = (id) => {
     if (!FILE_ID.test(String(id))) throw err('bad_file_id');
@@ -93,6 +121,11 @@ export function createGoogle({ vault, fetchImpl = fetch, now = () => Date.now() 
       const id = checkId(fileId);
       const res = await authed(`${DRIVE}/${id}?fields=id,name,mimeType,size,modifiedTime&supportsAllDrives=true`);
       return res.json();
+    },
+    /** فحص القراءة: الملفات اللي الحساب بيشوفها (أسماء وأنواع) + أول شيت: أسماء أوراقه والصف الأول بس (مقصوص ومقنّع الأرقام الطويلة). للمالك بس، ونداء واحد بالمرة. */
+    check() {
+      checking ??= runCheck().finally(() => (checking = null));
+      return checking;
     },
     /** أسماء الأوراق (للشيت) أو null (ملف نصي). */
     async tabs(fileId) {
