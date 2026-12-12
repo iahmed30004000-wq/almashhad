@@ -291,13 +291,14 @@ export function buildRibbons(b: RibbonBuf, material: THREE.Material): THREE.Mesh
   return m;
 }
 
-export function disposeObject(o: THREE.Object3D): void {
+/** keep: مادة بتعيش أطول من المحتوى (ما بنتلفها: إتلافها بيفرض إعادة ترجمة برنامجها). */
+export function disposeObject(o: THREE.Object3D, keep: THREE.Material | null = null): void {
   o.traverse((c) => {
     const m = c as THREE.Mesh;
     if (m.geometry) m.geometry.dispose();
     const mat = m.material as THREE.Material | THREE.Material[] | undefined;
-    if (Array.isArray(mat)) mat.forEach((x) => x.dispose());
-    else mat?.dispose();
+    if (Array.isArray(mat)) mat.forEach((x) => x !== keep && x.dispose());
+    else if (mat !== keep) mat?.dispose();
   });
 }
 

@@ -33,6 +33,10 @@ interface Seg {
   skipped: number;
   secs: number;
   tier: string;
+  pr0: number; // عدد برامج الشيدر عند بداية المقطع
+  t0: number; // وقت بداية المقطع/نهايته (performance.now) لربطه بقياسات خارجية (مثل زمن ترجمة الشيدر)
+  t1: number;
+  pr1: number; // وعند نهايته: الفرق = كم برنامج انترجم أثناء المقطع (ترجمة شيدر = توقف)
 }
 
 export interface PerfRow {
@@ -91,7 +95,7 @@ export class PerfCheck {
 
   private start(): void {
     if (this.running) return;
-    this.segs = PLAN.map((step) => ({ step, ms: new Float32Array(MAX_FRAMES), n: 0, skipped: 0, secs: 0, tier: '' }));
+    this.segs = PLAN.map((step) => ({ step, ms: new Float32Array(MAX_FRAMES), n: 0, skipped: 0, secs: 0, tier: '', pr0: 0, pr1: 0, t0: 0, t1: 0 }));
     this.idx = -1;
     this.running = true;
     this.begun = false;
@@ -139,10 +143,20 @@ export class PerfCheck {
     else if (nav.settled && seg.secs > 0.2) this.next();
   }
 
+  private programs(): number {
+    return this.engine.renderer.info.programs?.length ?? 0;
+  }
+
   private next(): void {
-    if (this.idx >= 0) this.segs[this.idx].tier = this.engine.stats.tier;
+    if (this.idx >= 0) {
+      this.segs[this.idx].tier = this.engine.stats.tier;
+      this.segs[this.idx].pr1 = this.programs();
+      this.segs[this.idx].t1 = performance.now();
+    }
     this.idx++;
     if (this.idx >= this.segs.length) return this.finish();
+    this.segs[this.idx].pr0 = this.programs();
+    this.segs[this.idx].t0 = performance.now();
     const { kind } = this.segs[this.idx].step;
     this.status.textContent = `${this.idx + 1} / ${this.segs.length}`;
     // الانتقال يبدأ من أول إطار بالمقطع (ولو رفضه المحرك نعيد المحاولة)
@@ -214,7 +228,7 @@ export class PerfCheck {
       quality: { mode: this.settings.str('quality.mode'), tier: this.engine.stats.tier, targetFps: this.settings.num('quality.targetFps') },
       limitMs: limit,
       dwellSeconds: this.settings.num('perf.dwellSeconds'),
-      rows: rows.map((r, i) => ({ step: PLAN[i].kind, level: PLAN[i].level, tier: this.segs[i].tier, frames: r.frames, fps: Math.round(r.fps), p95Ms: +r.p95.toFixed(1), worstMs: +r.worst.toFixed(1), ok: r.ok })),
+      rows: rows.map((r, i) => ({ step: PLAN[i].kind, level: PLAN[i].level, tier: this.segs[i].tier, frames: r.frames, fps: Math.round(r.fps), p95Ms: +r.p95.toFixed(1), worstMs: +r.worst.toFixed(1), compiled: this.segs[i].pr1 - this.segs[i].pr0, t0: Math.round(this.segs[i].t0), t1: Math.round(this.segs[i].t1), ok: r.ok })),
     };
   }
 
