@@ -91,6 +91,11 @@ interface CodeStats {
   bankVideos: number;
   sampleNoMatch: { code: string; days: number }[];
   sampleBank: string[];
+  nameAds?: number;
+  nameKeyAds?: number;
+  nameUnknownProduct?: number;
+  sampleNameKeys?: string[];
+  sampleUnparsed?: string[];
 }
 interface SyncData {
   codes?: CodeStats | null;
@@ -261,6 +266,9 @@ export function buildConnectPanel(): ConnectPanel {
       const c = sync.codes;
       box.append(el('p', { class: 'hint', text: S.codesLine(c.rowsWithCode, c.distinctCodes, c.codesInBank, c.bankVideos) }));
       if (c.sampleNoMatch.length) box.append(el('p', { class: 'hint', dir: 'ltr', text: `${S.codesNoMatch}: ${c.sampleNoMatch.map((x) => x.code).join(S.comma)}` }));
+      if (c.nameAds) box.append(el('p', { class: 'hint', text: S.nameLine(c.nameAds, c.nameKeyAds ?? 0, c.nameUnknownProduct ?? 0) }));
+      if (c.sampleNameKeys?.length) box.append(el('p', { class: 'hint', dir: 'ltr', text: `${S.nameKeys}: ${c.sampleNameKeys.join(S.comma)}` }));
+      if (c.sampleUnparsed?.length) box.append(el('p', { class: 'hint', dir: 'ltr', text: `${S.nameUnparsed}: ${c.sampleUnparsed.join(S.comma)}` }));
       if (c.sampleBank.length) box.append(el('p', { class: 'hint', dir: 'ltr', text: `${S.codesBank}: ${c.sampleBank.join(S.comma)}` }));
     }
     if (!last) box.append(el('p', { class: 'hint', text: S.none }));
