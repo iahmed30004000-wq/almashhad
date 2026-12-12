@@ -2,6 +2,7 @@
 // ما بيطلب شي من الخادم إلا لما الدرج مفتوح (start/stop)؛ وأثناء تشغيلة شغّالة بيسأل عن المصادر بس، ومرة وحدة عند الانتهاء بيجيب الباقي.
 import { T } from '../i18n/ar';
 import { el } from './dom';
+import { parseServiceAccount } from './serviceAccount';
 
 interface KeyRow {
   name: string;
@@ -9,6 +10,7 @@ interface KeyRow {
   set: boolean;
   readable?: boolean;
   value?: string;
+  hint?: string; // معلومة غير سرية (إيميل حساب الخدمة)
 }
 interface RunInfo {
   id: string;
@@ -85,6 +87,7 @@ interface SyncData {
   ads: { adName: string; days: number; spend: number; orders: number }[];
 }
 
+const UPLOAD_MAX = 100000; // تقني: أكبر ملف نقراه قبل ما نرفضه (حساب الخدمة العادي ~2.4KB)
 const UNLINKED_SHOWN = 20; // عدد الإعلانات بلا فيديو اللي بنعرضها بالشاشة
 
 export function buildConnectPanel(): ConnectPanel {
@@ -152,17 +155,7 @@ export function buildConnectPanel(): ConnectPanel {
       if (!key.secret && key.value) input.value = key.value;
       const status = el('span', { class: 'hint', role: 'status' });
       const save = el('button', { class: 'ghost', type: 'button', text: T.connect.save });
-      save.addEventListener('click', async () => {
-        let value = input.value.trim();
-        if (!value) return;
-        if (key.name === 'google.serviceAccount') {
-          try {
-            const j = JSON.parse(value) as Record<string, unknown>;
-            value = JSON.stringify({ type: j.type, client_email: j.client_email, private_key: j.private_key }); // بس اللي بنحتاجه (الحد الأقصى لحجم الطلب)
-          } catch {
-            /* الخادم بيرفض بسبب واضح */
-          }
-        }
+      const put = async (value: string): Promise<boolean> => {
         save.disabled = true;
         const r = await call<{ error?: string }>('PUT', `/api/vault/${key.name}`, { value });
         save.disabled = false;
@@ -171,14 +164,44 @@ export function buildConnectPanel(): ConnectPanel {
           input.value = '';
           void loadAll();
         }
+        return r.status === 200;
+      };
+      save.addEventListener('click', async () => {
+        let value = input.value.trim();
+        if (!value) return;
+        if (key.name === 'google.serviceAccount') {
+          const p = parseServiceAccount(value);
+          if (p.ok) value = p.value; // بس اللي بنحتاجه (الحد الأقصى لحجم الطلب)
+        }
+        await put(value);
       });
+      // «ارفع ملف JSON»: بيقرا الملف بالمتصفح وبيتأكد إنه مفتاح حساب خدمة، وبيحفظه بنفس الطريق المشفّر. ما بيظهر منه إلا الإيميل.
+      let upload: HTMLElement | null = null;
+      if (key.name === 'google.serviceAccount') {
+        const file = el('input', { type: 'file', accept: '.json,application/json', hidden: true, 'aria-label': T.connect.uploadJson });
+        file.addEventListener('change', async () => {
+          const f = file.files?.[0];
+          file.value = ''; // نفس الملف ممكن ينرفع مرتين
+          if (!f) return;
+          const text = f.size > UPLOAD_MAX ? '' : await f.text().catch(() => '');
+          const p = parseServiceAccount(text);
+          if (!p.ok) {
+            status.textContent = T.connect.uploadErrors[p.reason] ?? T.connect.failed;
+            return;
+          }
+          if (await put(p.value)) status.textContent = `${T.connect.saved} · ${p.email}`;
+        });
+        const pick = el('button', { class: 'ghost', type: 'button', text: T.connect.uploadJson });
+        pick.addEventListener('click', () => file.click());
+        upload = el('span', {}, pick, file);
+      }
       const rm = el('button', { class: 'ghost', type: 'button', text: T.connect.remove });
       rm.addEventListener('click', async () => {
         await call('DELETE', `/api/vault/${key.name}`);
         void loadAll();
       });
       const unreadable = key.set && key.readable === false;
-      box.append(el('div', { class: 'conn-key' }, el('label', {}, el('span', { text: T.connect.keyNames[key.name] ?? key.name }), el('b', { class: key.set && !unreadable ? 'ok' : 'warn', text: ` ${unreadable ? T.connect.keyUnreadable : key.set ? T.connect.set : T.connect.missing}` })), input, save, key.set ? rm : null, status));
+      box.append(el('div', { class: 'conn-key' }, el('label', {}, el('span', { text: T.connect.keyNames[key.name] ?? key.name }), el('b', { class: key.set && !unreadable ? 'ok' : 'warn', text: ` ${unreadable ? T.connect.keyUnreadable : key.set ? T.connect.set : T.connect.missing}` })), input, save, upload, key.set ? rm : null, key.hint && key.set && !unreadable ? el('p', { class: 'hint', dir: 'ltr', text: `${T.connect.serviceEmail}: ${key.hint}` }) : null, status));
     }
     return box;
   }

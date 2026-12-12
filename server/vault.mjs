@@ -37,6 +37,15 @@ export const VAULT_KEYS = {
       if (j?.type !== 'service_account' || typeof j.client_email !== 'string' || !new RegExp('^-----BEGIN ' + 'PRIVATE KEY-----').test(String(j.private_key ?? ''))) return 'not_service_account';
       return null;
     },
+    // معلومة غير سرية بتنعرض بدل المفتاح: الإيميل بس
+    hint(v) {
+      try {
+        const e = JSON.parse(v)?.client_email;
+        return typeof e === 'string' ? e : undefined;
+      } catch {
+        return undefined;
+      }
+    },
   },
   'mediabuyer.baseUrl': { secret: false, validate: (v) => (cleanOrigin(v) ? null : 'bad_url'), normalize: cleanOrigin },
   'mediabuyer.token': { secret: true, validate: (v) => (/^\S{16,512}$/.test(v) ? null : 'bad_token') },
@@ -91,16 +100,18 @@ export function createVault({ pool, secret, onChange = () => {} }) {
       return Object.entries(VAULT_KEYS).map(([name, def]) => {
         const r = by.get(name);
         let value;
+        let hint;
         let readable = true;
         if (r) {
           try {
             const plain = open(name, r.ciphertext);
             if (!def.secret) value = plain;
+            else hint = def.hint?.(plain);
           } catch {
             readable = false; // AUTH_SECRET اتغيّر: المفتاح موجود بس ما بينفتح، لازم ينحط من جديد
           }
         }
-        return { name, secret: def.secret, set: Boolean(r), readable, updatedBy: r?.updated_by ?? null, updatedAt: r?.updated_at ?? null, ...(value === undefined ? {} : { value }) };
+        return { name, secret: def.secret, set: Boolean(r), readable, updatedBy: r?.updated_by ?? null, updatedAt: r?.updated_at ?? null, ...(hint === undefined ? {} : { hint }), ...(value === undefined ? {} : { value }) };
       });
     },
     async set(name, value, actor) {
