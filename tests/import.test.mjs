@@ -77,6 +77,8 @@ describe.skipIf(!DB)('الخزنة والاستيراد', () => {
     expect(g.hint).toBe('a@b.iam.gserviceaccount.com'); // الإيميل بس بينعرض بعد الرفع
     expect(Object.keys(g).sort()).toEqual(['hint', 'name', 'readable', 'secret', 'set', 'updatedAt', 'updatedBy']); // ولا حقل فيه المفتاح
     expect(list.body.keys.find((k) => k.name === 'mediabuyer.token').hint).toBeUndefined();
+    const odd = JSON.stringify({ type: 'service_account', client_email: 'not an email', private_key: `-----BEGIN ${'PRIVATE'} KEY-----\nx\n` });
+    expect((await j('PUT', '/api/vault/google.serviceAccount', { body: { value: odd } })).status).toBe(422); // الخادم بيرفض إيميل مش صالح
     const byName = Object.fromEntries(list.body.keys.map((k) => [k.name, k]));
     expect(byName['google.serviceAccount']).toMatchObject({ secret: true, set: true });
     expect(byName['google.serviceAccount'].value).toBeUndefined();

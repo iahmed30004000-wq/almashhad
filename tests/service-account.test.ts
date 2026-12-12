@@ -26,5 +26,6 @@ describe('ملف مفتاح حساب الخدمة', () => {
     expect(bad('[]')).toEqual({ ok: false, reason: 'not_service_account' });
     expect(bad('null')).toEqual({ ok: false, reason: 'not_service_account' });
     expect(bad({ ...good, junk: 'x'.repeat(30000) })).toEqual({ ok: false, reason: 'too_big' });
+    expect(bad({ ...good, private_key: pem + 'A'.repeat(4000) })).toEqual({ ok: false, reason: 'value_too_big' });
   });
 });

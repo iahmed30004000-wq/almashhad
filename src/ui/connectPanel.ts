@@ -2,7 +2,7 @@
 // ما بيطلب شي من الخادم إلا لما الدرج مفتوح (start/stop)؛ وأثناء تشغيلة شغّالة بيسأل عن المصادر بس، ومرة وحدة عند الانتهاء بيجيب الباقي.
 import { T } from '../i18n/ar';
 import { el } from './dom';
-import { parseServiceAccount } from './serviceAccount';
+import { FILE_MAX, parseServiceAccount } from './serviceAccount';
 
 interface KeyRow {
   name: string;
@@ -87,7 +87,6 @@ interface SyncData {
   ads: { adName: string; days: number; spend: number; orders: number }[];
 }
 
-const UPLOAD_MAX = 100000; // تقني: أكبر ملف نقراه قبل ما نرفضه (حساب الخدمة العادي ~2.4KB)
 const UNLINKED_SHOWN = 20; // عدد الإعلانات بلا فيديو اللي بنعرضها بالشاشة
 
 export function buildConnectPanel(): ConnectPanel {
@@ -153,16 +152,20 @@ export function buildConnectPanel(): ConnectPanel {
     for (const key of list) {
       const input = el('input', { type: key.secret ? 'password' : 'text', dir: 'ltr', autocomplete: 'off', autocapitalize: 'none', spellcheck: false, 'aria-label': T.connect.keyNames[key.name] ?? key.name, placeholder: key.secret ? (key.set ? '••••••••' : '') : '' });
       if (!key.secret && key.value) input.value = key.value;
-      const status = el('span', { class: 'hint', role: 'status' });
+      const status = el('span', { class: 'hint', role: 'status', text: notes.get(`key:${key.name}`) ?? '' });
       const save = el('button', { class: 'ghost', type: 'button', text: T.connect.save });
-      const put = async (value: string): Promise<boolean> => {
+      let pick: HTMLButtonElement | null = null;
+      const put = async (value: string, okNote = ''): Promise<boolean> => {
         save.disabled = true;
+        if (pick) pick.disabled = true;
         const r = await call<{ error?: string }>('PUT', `/api/vault/${key.name}`, { value });
         save.disabled = false;
+        if (pick) pick.disabled = false;
         status.textContent = r.status === 200 ? T.connect.saved : errText(r.body?.error);
         if (r.status === 200) {
           input.value = '';
-          void loadAll();
+          notes.set(`key:${key.name}`, `${T.connect.saved}${okNote}`); // الرسم بيتعاد بعد التحميل: الرسالة بتضل من notes
+          await loadAll();
         }
         return r.status === 200;
       };
@@ -183,17 +186,21 @@ export function buildConnectPanel(): ConnectPanel {
           const f = file.files?.[0];
           file.value = ''; // نفس الملف ممكن ينرفع مرتين
           if (!f) return;
-          const text = f.size > UPLOAD_MAX ? '' : await f.text().catch(() => '');
-          const p = parseServiceAccount(text);
+          if (f.size > FILE_MAX) {
+            status.textContent = T.connect.uploadErrors.too_big ?? T.connect.failed;
+            return;
+          }
+          const p = parseServiceAccount(await f.text().catch(() => ''));
           if (!p.ok) {
             status.textContent = T.connect.uploadErrors[p.reason] ?? T.connect.failed;
             return;
           }
-          if (await put(p.value)) status.textContent = `${T.connect.saved} · ${p.email}`;
+          await put(p.value, ` · ${p.email}`);
         });
-        const pick = el('button', { class: 'ghost', type: 'button', text: T.connect.uploadJson });
-        pick.addEventListener('click', () => file.click());
-        upload = el('span', {}, pick, file);
+        pick = el('button', { class: 'ghost', type: 'button', text: T.connect.uploadJson });
+        const btn = pick;
+        btn.addEventListener('click', () => file.click());
+        upload = el('span', {}, btn, file);
       }
       const rm = el('button', { class: 'ghost', type: 'button', text: T.connect.remove });
       rm.addEventListener('click', async () => {

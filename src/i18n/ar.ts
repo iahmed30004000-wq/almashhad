@@ -46,7 +46,7 @@ export const T = {
     keysTitle: 'المفاتيح',
     uploadJson: 'ارفع ملف JSON',
     serviceEmail: 'حساب الخدمة',
-    uploadErrors: { too_big: 'الملف أكبر من ملف مفتاح عادي', not_json: 'الملف مش JSON', not_service_account: 'مش مفتاح حساب خدمة جوجل (لازم type=service_account وفيه client_email ومفتاح خاص)' } as Record<string, string>,
+    uploadErrors: { value_too_big: 'مفتاح الحساب أطول من المسموح', too_big: 'الملف أكبر من ملف مفتاح عادي', not_json: 'الملف مش JSON', not_service_account: 'مش مفتاح حساب خدمة جوجل (لازم type=service_account وفيه client_email ومفتاح خاص)' } as Record<string, string>,
     keysHelp: 'بتنحط هون مرة وحدة وبتنحفظ مشفّرة. المفتاح ما بيرجع يظهر بعد الحفظ، وبتقدر تبدّله أو تشيله.',
     set: 'موجود',
     missing: 'ناقص',

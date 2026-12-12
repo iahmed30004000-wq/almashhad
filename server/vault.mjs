@@ -1,5 +1,5 @@
 // خزنة المفاتيح: كل مفتاح بيتشفّر (AES-256-GCM) قبل ما ينكتب بالقاعدة، ومفتاح التشفير مشتق من AUTH_SECRET.
-// القيمة ما بترجع للمتصفح أبداً (بس «موجود/ناقص»)، إلا الإعدادات العادية اللي مش سر (مثل العنوان).
+// القيمة ما بترجع للمتصفح أبداً (بس «موجود/ناقص»)، إلا الإعدادات العادية اللي مش سر (مثل العنوان) وhint غير سرّي (إيميل حساب الخدمة).
 // ملاحظة: تغيير AUTH_SECRET بيخلّي المفاتيح المخزّنة ما تنفتح؛ بتنحط من جديد من الشاشة.
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
 import { recordEvent } from './events.mjs';
@@ -8,6 +8,8 @@ const IV_BYTES = 12; // تقني: طول IV لـGCM
 const TAG_BYTES = 16; // تقني: طول وسم المصادقة
 const KEY_BYTES = 32; // تقني: AES-256
 const MIN_SECRET = 32; // تقني: نفس حد AUTH_SECRET
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_MAX = 254; // تقني: أقصى طول إيميل (RFC 5321)
 const MAX_VALUE = 3500; // تقني: أقصى طول قيمة (حد جسم الطلب 4096 بايت)
 
 const BAD_SUFFIX = ['.local', '.internal', '.localhost', '.svc', '.cluster', '.nip.io', '.sslip.io', '.xip.io', '.lan', '.home', '.corp'];
@@ -34,14 +36,14 @@ export const VAULT_KEYS = {
       } catch {
         return 'not_json';
       }
-      if (j?.type !== 'service_account' || typeof j.client_email !== 'string' || !new RegExp('^-----BEGIN ' + 'PRIVATE KEY-----').test(String(j.private_key ?? ''))) return 'not_service_account';
+      if (j?.type !== 'service_account' || typeof j.client_email !== 'string' || !EMAIL.test(j.client_email) || j.client_email.length > EMAIL_MAX || !new RegExp('^-----BEGIN ' + 'PRIVATE KEY-----').test(String(j.private_key ?? ''))) return 'not_service_account';
       return null;
     },
     // معلومة غير سرية بتنعرض بدل المفتاح: الإيميل بس
     hint(v) {
       try {
         const e = JSON.parse(v)?.client_email;
-        return typeof e === 'string' ? e : undefined;
+        return typeof e === 'string' && EMAIL.test(e) && e.length <= EMAIL_MAX ? e : undefined;
       } catch {
         return undefined;
       }
