@@ -383,16 +383,15 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
       let problems = [];
       for (const [a, b] of windows(from, to)) {
         const got = await pull(creds, a, b);
-        meta = got.meta;
+        meta = got.meta; // الأحدث بيفوز: آخر نطاق = أحدث اقتصاديات وإعدادات
         problems = got.problems;
-        // الأحدث بيفوز: آخر نطاق = أحدث اقتصاديات وإعدادات
         await store(got.rows, a, b, counters, (reason) => {
           counters.refused++;
           if (refusals.length < REFUSAL_CAP) refusals.push([counters.rows_in, reason]);
         });
       }
       if (!meta) {
-        await recordEvent(pool, { actor: 'system', verb: 'sync.meta_refused', entity: 'ad_perf', entityId: runId, summary: problems.slice(0, META_PROBLEMS_SHOWN).join(', ').slice(0, META_PROBLEMS_CHARS) }).catch(() => {});
+        await recordEvent(pool, { actor: 'system', verb: 'sync.meta_refused', entity: 'ad_perf', entityId: runId, summary: (problems.slice(0, META_PROBLEMS_SHOWN).join(', ') || 'unknown').slice(0, META_PROBLEMS_CHARS) }).catch(() => {});
         throw err('mediabuyer_bad_answer'); // بعد ما انكتبت الصفوف
       }
       await saveMeta(meta);
@@ -477,7 +476,7 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
           (SELECT count(DISTINCT lower(p.creative_code)) FROM ad_perf p JOIN video v ON lower(v.code) = lower(p.creative_code))::int AS "codesInBank",
           (SELECT count(*) FROM ad_perf WHERE video_id IS NOT NULL)::int AS "linkedRows",
           (SELECT count(*) FROM video)::int AS "bankVideos"`)).rows[0];
-      const noMatch = (await pool.query(`SELECT creative_code AS code, count(*)::int AS days FROM ad_perf p WHERE creative_code IS NOT NULL AND NOT EXISTS (SELECT 1 FROM video v WHERE lower(v.code) = lower(p.creative_code)) GROUP BY creative_code ORDER BY count(*) DESC, creative_code LIMIT $1`, [CODE_SAMPLE])).rows;
+      const noMatch = (await pool.query(`SELECT min(creative_code) AS code, count(*)::int AS days FROM ad_perf p WHERE creative_code IS NOT NULL AND NOT EXISTS (SELECT 1 FROM video v WHERE lower(v.code) = lower(p.creative_code)) GROUP BY lower(creative_code) ORDER BY count(*) DESC, min(creative_code) LIMIT $1`, [CODE_SAMPLE])).rows;
       const bank = (await pool.query('SELECT code FROM video ORDER BY created_at DESC, code LIMIT $1', [CODE_SAMPLE])).rows.map((r) => r.code);
       return { ...t, sampleNoMatch: noMatch, sampleBank: bank };
     },

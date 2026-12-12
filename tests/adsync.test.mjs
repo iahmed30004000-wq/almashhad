@@ -248,7 +248,7 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
   });
 
   it('رد تالف جزئياً: الصفوف تنكتب، السحبة failed، والحدث بيسمّي الحقل المرفوض (بلا قيم)', async () => {
-    const bad = { products: [PRODUCTS[0], { ...PRODUCTS[0], product_code: 'Z9', economics_estimated: 'yes' }], judge: { real_cost_factor: 1.2, nested: { a: 1 }, 'Bad Key': 1 } };
+    const bad = { products: [PRODUCTS[0], { ...PRODUCTS[0], product_code: 'Z9', economics_estimated: 'yes' }], judge: { real_cost_factor: 1.2, nested: { a: 1 }, 'Bad Key': 1, note: 'secret words here that are far too long to be a setting value, certainly more than sixty chars' } };
     answer = door([row('DG1', '2026-05-19')], bad);
     const r = await go();
     expect(r.state).toBe('failed');
@@ -258,17 +258,33 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
     expect(ev).toContain('products[1].economics_estimated');
     expect(ev).toContain('judge.nested');
     expect(ev).toContain('judge.bad_key');
+    expect(ev).toContain('judge.note');
     expect(ev).not.toContain('Bad Key'); // مفتاح غريب ما بينسخ
+    expect(ev).not.toMatch(/yes|secret|words/); // أسماء حقول بس، ما في قيم
+  });
+
+  it('اقتصاديات منتج بكلفة وتعادل سالبين: بتنخزّن والسحبة done (قيد القاعدة مخفّف بترحيل 008)', async () => {
+    const neg = { product_code: 'NEG1', home_market: 'JO', break_even_usd: -1.5, economics_margin_usd: -2, target_order_cost_usd: -0.25, economics_estimated: true };
+    PRODUCTS.push(neg);
+    answer = door([row('NG1', '2026-05-19')]);
+    const r = await go();
+    PRODUCTS.pop();
+    expect(r.state).toBe('done');
+    expect((await pool.query("SELECT break_even_usd::float8 AS be, target_order_cost_usd::float8 AS tc FROM ad_product WHERE product_code = 'NEG1'")).rows).toEqual([{ be: -1.5, tc: -0.25 }]);
   });
 
   it('تشخيص الربط: أعداد الصفوف والأكواد وعيّنات الجهتين', async () => {
     await pool.query("INSERT INTO video (code, row_hash) VALUES ('CR500', 'h5') ON CONFLICT DO NOTHING");
     answer = door([row('CS1', '2026-05-19', { creative_code: 'cr500' }), row('CS2', '2026-05-19', { creative_code: 'CR777' }), row('CS3', '2026-05-19', { creative_code: null })]);
+    const b = await adsync.codeStats();
     await go();
     const c = await adsync.codeStats();
-    expect(c.rowsWithCode).toBeGreaterThanOrEqual(2);
-    expect(c.codesInBank).toBeGreaterThanOrEqual(1);
-    expect(c.bankVideos).toBeGreaterThanOrEqual(1);
+    expect(c.rows - b.rows).toBe(3);
+    expect(c.ads - b.ads).toBe(3);
+    expect(c.rowsWithCode - b.rowsWithCode).toBe(2);
+    expect(c.distinctCodes - b.distinctCodes).toBe(2);
+    expect(c.codesInBank - b.codesInBank).toBe(1); // cr500 = CR500 (الحروف ما بتفرق)
+    expect(c.linkedRows - b.linkedRows).toBe(1);
     expect(c.sampleNoMatch.map((x) => x.code)).toContain('CR777');
     expect(c.sampleNoMatch.map((x) => x.code)).not.toContain('CR500');
     expect(c.sampleBank).toContain('CR500');
@@ -392,7 +408,7 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
     await pool.query(down);
     for (const t of ['ad_perf', 'ad_product', 'ad_judge']) expect((await pool.query('SELECT to_regclass($1) AS t', [`public.${t}`])).rows[0].t, t).toBeNull();
     expect((await pool.query("SELECT to_regclass('public.ad_day') AS t, to_regclass('public.sync_run') AS s")).rows[0]).toEqual({ t: 'ad_day', s: 'sync_run' });
-    expect(await migrate(pool)).toEqual(['006_ad_perf.sql']);
+    expect(await migrate(pool)).toEqual(['006_ad_perf.sql', '008_ad_product_signed.sql']);
     expect((await pool.query("SELECT to_regclass('public.ad_perf') AS t")).rows[0].t).toBe('ad_perf');
   });
 });
