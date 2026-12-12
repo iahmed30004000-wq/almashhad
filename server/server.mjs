@@ -13,6 +13,7 @@ import { createLinks } from './links.mjs';
 import { createVault } from './vault.mjs';
 import { createGoogle } from './google.mjs';
 import { createImporter } from './importer.mjs';
+import { createAdSync } from './adsync.mjs';
 import { API_PREFIXES, principalOfSession, route } from './api.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -111,7 +112,7 @@ const sameOriginJson = (req) => isJson(req) && sameOrigin(req);
  * options.auth: مخرجات createAuth أو null (بدون دخول: تطوير وفحص المتصفح). options.pool: للـ health.
  * بدون auth الموقع مفتوح؛ وبالإنتاج loadConfig بيمنع هالحالة إلا بـ ALLOW_OPEN=1.
  */
-export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null } = {}) {
+export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null, adsync = null } = {}) {
   let dbCache = { at: 0, v: 'off' };
   const dbState = async () => {
     if (!pool) return 'off';
@@ -209,6 +210,7 @@ export function createApp({ auth = null, pool = null, trustProxy = false, settin
             links,
             vault,
             importer,
+            adsync,
             body: async () => {
               try {
                 return JSON.parse(await readBody(req));
@@ -295,15 +297,17 @@ export async function startFromEnv(env = process.env) {
   holder.google = google;
   const importer = createImporter({ pool, google, links });
   await importer.recover(); // تشغيلة انقطعت بإيقاف سابق ما لازم تحجز مصدرها
-  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer }), pool, auth, config, settings, tokens, links, vault, google, importer };
+  const adsync = createAdSync({ pool, vault, settings });
+  await adsync.recover();
+  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync }), pool, auth, config, settings, tokens, links, vault, google, importer, adsync };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   try {
-    const { server, pool, importer } = await startFromEnv();
+    const { server, pool, importer, adsync } = await startFromEnv();
     server.listen(port, '0.0.0.0', () => console.log(`almashhad: http://0.0.0.0:${port} (dist: ${root})`));
     const stop = () => server.close(async () => {
-      await Promise.race([importer?.drain(), new Promise((r) => setTimeout(r, DRAIN_MS))]); // استيراد شغّال بالخلفية: ننتظره شوي قبل ما نسكّر القاعدة
+      await Promise.race([Promise.all([importer?.drain(), adsync?.drain()]), new Promise((r) => setTimeout(r, DRAIN_MS))]); // استيراد شغّال بالخلفية: ننتظره شوي قبل ما نسكّر القاعدة
       await (pool ? pool.end() : Promise.resolve()).catch(() => {});
       process.exit(0);
     });

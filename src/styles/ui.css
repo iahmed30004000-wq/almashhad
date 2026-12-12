@@ -317,6 +317,8 @@
 .conn-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; }
 .conn-add { display: grid; gap: 0.4em; padding-block-start: 0.8em; }
 .conn-map { display: grid; grid-template-columns: 8em 1fr; align-items: center; gap: 0.5em; }
+.conn-sync { display: grid; gap: 0.4em; padding-block-start: 0.8em; }
+.conn-unlinked { margin: 0; padding-inline-start: 1.2em; font-size: 0.85em; opacity: 0.85; word-break: break-all; }
 .conn-refusals { margin: 0; padding-inline-start: 1.2em; max-height: 12em; overflow: auto; font-size: 0.85em; }
 .connect .ok { color: #6fdc8c; }
 .connect .warn { color: #ffb86b; }
