@@ -281,7 +281,7 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     await reset();
   });
 
-  it('علقت 20 دقيقة بلا نبضة ← «بدّه إيد» + إشعار؛ ولقطات علقت: Claude بياخدها؛ والنبضة بتأجّل العلوق', async () => {
+  it('علقت 20 دقيقة بلا نبضة ← «بدّه إيد» + إشعار؛ وسيناريو علق: Claude بياخده؛ والنبضة بتأجّل العلوق', async () => {
     await reset();
     alerts.length = 0;
     await jobs.put({ type: 'download', ref: 'V-10' }, 'test');
@@ -565,6 +565,33 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     expect((await tool(claude, 'fail_work', { id: v.id, reason: 'تعطّل كمان' })).v).toMatchObject({ status: 'needs_hand' });
     expect((await tool(claude, 'take_work')).v).toBe('no_work');
     expect((await tool(hermes, 'take_work')).v).toBe('no_work');
+    await reset();
+  });
+
+  it('شغل Claude ما إله بديل: فشل أو علق ← «بدّه إيد» لأحمد وما حدا بياخده؛ وفحص اللقطة بلا رابط درايف بينقبل والمونتاج لأ', async () => {
+    await reset();
+    await jobs.put({ type: 'flow_clip', ref: 'CF-1' }, 'test');
+    await jobs.put({ type: 'montage', ref: 'CF-2' }, 'test');
+    const f = (await tool(claude, 'take_work', { types: ['flow_clip'] })).v;
+    expect((await tool(claude, 'fail_work', { id: f.id, reason: 'فلو وقف' })).v).toMatchObject({ status: 'needs_hand' });
+    const m = (await tool(claude, 'take_work', { types: ['montage'] })).v;
+    await pool.query("UPDATE job SET heartbeat_at = now() - interval '21 minutes' WHERE id = $1", [m.id]);
+    expect(await jobs.sweep()).toBe(1);
+    const rows = Object.fromEntries((await pool.query('SELECT id, status, hand_kind, fallback_role FROM job')).rows.map((r) => [r.id, r]));
+    expect(rows[f.id]).toMatchObject({ status: 'needs_hand', hand_kind: 'failed', fallback_role: null });
+    expect(rows[m.id]).toMatchObject({ status: 'needs_hand', hand_kind: 'stuck', fallback_role: null });
+    expect((await tool(claude, 'take_work')).v).toBe('no_work');
+    expect((await tool(hermes, 'take_work')).v).toBe('no_work');
+    // أحمد بيرجّعها للطابور: بترجع لClaude
+    expect((await j('POST', `/api/jobs/${f.id}/requeue`, { body: {} })).status).toBe(200);
+    expect((await tool(claude, 'take_work')).v).toMatchObject({ id: f.id, viaFallback: false });
+    // فحص اللقطة: الإنهاء بلا رابط درايف، أما المونتاج فلازم رابط
+    await jobs.put({ type: 'clip_check', ref: 'CF-3', payload: { clip: 'x' } }, 'test');
+    const c = (await tool(claude, 'take_work', { types: ['clip_check'] })).v;
+    expect((await tool(claude, 'finish_work', { id: c.id, result: 'نجح' })).v).toMatchObject({ status: 'done' });
+    await jobs.put({ type: 'montage', ref: 'CF-4' }, 'test');
+    const m2 = (await tool(claude, 'take_work', { types: ['montage'] })).v;
+    expect((await tool(claude, 'finish_work', { id: m2.id, result: 'خلص' })).v).toBe('drive_url_required');
     await reset();
   });
 });

@@ -28,7 +28,7 @@ export const T = {
   },
   board: {
     title: 'لوحة الشغل (هيرمز وClaude)',
-    help: 'كل شغلة (تنزيل، تفريغ، سيناريو، صوت، لقطات، مونتاج) بتنحط هون، والمنفّذ بياخدها وبيسجّل نتيجتها ورابط الدرايف. شغلة فشلت أو علقت بتصير «بدّه إيد».',
+    help: 'كل شغلة (تنزيل، قص قطع، تصنيف وتسمية، تفريغ، سيناريو، موسيقى، فحص لقطة، لقطات فلو، تعليق صوتي، مونتاج) بتنحط هون، والمنفّذ بياخدها وبيسجّل نتيجتها ورابط الدرايف. شغلة فشلت أو علقت بتصير «بدّه إيد».',
     counts: { queued: 'منتظرة', running: 'شغّالة', needs_hand: 'بدّها إيد', done: 'خلصت (24 ساعة)' } as Record<string, string>,
     statuses: { queued: 'منتظرة', running: 'شغّالة', needs_hand: 'بدّها إيد', done: 'خلصت', canceled: 'ملغاة' } as Record<string, string>,
     minutes: 'د',
@@ -36,7 +36,7 @@ export const T = {
     dot: '·',
     comma: '،',
     loadFailed: 'ما قدرنا نحدّث اللوحة، بنجرّب كمان شوي',
-    pieces: { na: '—', title: 'بنك القطع (الجاهزة)', none: 'ما في قطع لسا. هيرمز بيسجّلها لما يخلّص شغلة «قص قطع» أو «لقطات».', type: 'النوع', products: (n: number) => `${n} عنقود (منتج أو «عام») فيه قطع` },
+    pieces: { na: '—', title: 'بنك القطع (الجاهزة)', none: 'ما في قطع لسا. هيرمز بيسجّلها لما يخلّص «قص قطع»، وClaude لما يخلّص «لقطات فلو».', type: 'النوع', products: (n: number) => `${n} عنقود (منتج أو «عام») فيه قطع` },
     gap: {
       title: 'الناقص لكل منتج',
       none: 'ما في منتجات لسا.',
@@ -49,8 +49,8 @@ export const T = {
       credits: 'رصيد فلو',
       haveOf: (have: number, missing: number) => `${have} موجود · ${missing} ناقص`,
       pending: (n: number) => `${n} لقطة بالطريق`,
-      actions: { queue_flow: 'حصة الذكاء الاصطناعي تحت المطلوب: بنطلب لقطات فلو من هيرمز.', pause_flow: 'حصة الذكاء الاصطناعي فوق المطلوب: وقّفنا طلبات فلو، والناقص بدّه روابط حقيقية من ميوز.', ok: 'المزيج تمام.' } as Record<string, string>,
-      queue: (clips: number, credits: number) => `اطلب ${clips} لقطة من هيرمز (${credits} رصيد فلو)`,
+      actions: { queue_flow: 'حصة الذكاء الاصطناعي تحت المطلوب: بنطلب لقطات فلو من Claude.', pause_flow: 'حصة الذكاء الاصطناعي فوق المطلوب: وقّفنا طلبات فلو، والناقص بدّه روابط حقيقية من ميوز.', ok: 'المزيج تمام.' } as Record<string, string>,
+      queue: (clips: number, credits: number) => `اطلب ${clips} لقطة من Claude (${credits} رصيد فلو)`,
       confirm: (clips: number, credits: number) => `تأكيد: ${clips} لقطة بتصرف ${credits} رصيد فلو`,
       queued: (jobs: number, clips: number, credits: number) => `انحطّ ${jobs} شغلة (${clips} لقطة، ${credits} رصيد)`,
       queuedNone: 'ما في شي ينطلب هلق',
