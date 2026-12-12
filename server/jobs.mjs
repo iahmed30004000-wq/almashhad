@@ -149,9 +149,9 @@ export function createJobs({ pool, settings, types, notify = null }) {
   return {
     /** رابط درايف مفحوص (https وأماكن مسموحة) أو '' ؛ بيرمي bad_drive_url */
     driveUrl: (u) => goodUrl(u),
-    /** مصدر القطع اللي بتطلّعها شغلة من هالنوع (real/ai) أو null */
     /** هل شغلات هالنوع بتصنّف وتسمّي قطع البنك (classify_piece)؟ */
     classifies: (type) => def(type)?.classifies === true,
+    /** مصدر القطع اللي بتطلّعها شغلة من هالنوع (real/ai) أو null */
     produces: (type) => (typeof def(type)?.produces === 'string' && /^[a-z][a-z_]{1,19}$/.test(def(type).produces) ? def(type).produces : null), // المصادر المسموحة بتتفحص عند الإقلاع من piecetypes.json
     types: () => Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, { label: v.label, role: v.role, fallbackRole: v.fallbackRole ?? null }])),
     roles: () => Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, { label: v.label, scope: v.scope }])),

@@ -47,7 +47,7 @@ const TOOLS = {
     pieces: true,
   },
   classify_piece: {
-    description: 'While you work on a classify_name job you took: give one bank piece (by its piece id from list_pieces) a short name and, if needed, the right piece type. The piece must belong to the product of the job. Never put customer names or phones in the name.',
+    description: 'While you work on a classify_name job you took: give one bank piece (by its piece id from pieces_to_classify) a short name and, if needed, the right piece type. The piece must belong to the product of the job. Never put customer names or phones in the name.',
     schema: obj({ job_id: str('the classify_name job you took'), piece_id: str('piece id'), name: str('short piece name (max 120 characters)'), type: str('corrected piece type, optional') }, ['job_id', 'piece_id']),
     need: (_s, roles) => roles.length > 0,
     pieces: true,

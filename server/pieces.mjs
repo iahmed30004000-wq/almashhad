@@ -18,7 +18,7 @@ const DEFAULT_LIST = 50; // تقني: العدد الافتراضي بالقائ
 /** اسم القطعة: نص قصير نظيف، ما بيشبه رقم تلفون ولا فيه رموز تحكّم */
 const cleanName = (n) => {
   if (n === undefined || n === null) return null;
-  if (typeof n !== 'string') throw err(BAD_INPUT, 'bad_name');
+  if (typeof n !== 'string' || n.length > NAME_MAX * 4) throw err(BAD_INPUT, 'bad_name'); // تقني: الفحص الأولي قبل التنضيف (حروف مركّبة)
   const v = n.toWellFormed().normalize('NFKC').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim();
   if (!v || Array.from(v).length > NAME_MAX) throw err(BAD_INPUT, 'bad_name');
   if (looksPhone(v)) throw err(BAD_INPUT, 'customer_data');
@@ -143,9 +143,13 @@ export function createPieces({ pool, jobs, types }) {
         const p = (await client.query(`${SELECT} WHERE p.id = $1 FOR UPDATE OF p`, [pieceId])).rows[0];
         if (!p || p.state !== 'ready') throw err(NOT_FOUND, 'not_found');
         const jobCode = j.payload?.product ?? null;
-        if (jobCode !== null && (p.product_code === null || String(jobCode).toLowerCase() !== p.product_code.toLowerCase())) throw err(BAD_INPUT, 'product_mismatch');
+        // شغلة بمنتج ← قطع منتجها بس؛ شغلة بلا منتج ← قطع «عام» بس (نفس اللي بتشوفه pieces_to_classify)
+        if (jobCode === null ? p.product_code !== null : p.product_code === null || String(jobCode).toLowerCase() !== p.product_code.toLowerCase()) throw err(BAD_INPUT, 'product_mismatch');
+        if (nm !== null && p.name !== null) throw err(CONFLICT, 'already_named'); // ما بنكتب فوق اسم موجود
         const newType = type ?? p.type;
         if (!TYPES[newType].sources.includes(p.source)) throw err(BAD_INPUT, 'source_not_allowed');
+        // نفس قاعدة add: القطعة الحقيقية المقصوصة لازم مدى ومصدر (وإلا ما في قفل تكرار)
+        if (p.source === 'real' && !TYPES[newType].raw && (p.from_ms === null || p.source_ref === null)) throw err(BAD_INPUT, 'cut_needs_range_and_source');
         let row;
         try {
           row = (await client.query('UPDATE piece SET name = COALESCE($2, name), type = $3 WHERE id = $1 RETURNING *', [pieceId, nm, newType])).rows[0];

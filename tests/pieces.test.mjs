@@ -300,7 +300,7 @@ describe.skipIf(!DB)('بنك القطع', () => {
     expect((await tool(hermes, 'classify_piece', { job_id: c.id, piece_id: b.id, name: 'x' })).v).toBe('not_a_classify_job');
     expect((await tool(claude, 'classify_piece', { job_id: k.id, piece_id: b.id, name: 'x' })).v).toBe('not_yours');
     expect((await tool(claude, 'pieces_to_classify', { job_id: k.id })).v).toBe('not_yours');
-    // النوع الجديد لازم يسمح بمصدر القطعة: القطعة الحقيقية ما بتصير فيديو خام؟ (raw بيقبل real) ← مقبول؛ والذكاء الاصطناعي لأ
+    // raw_related بيسمح بالمصدر real بس: تحويل قطعة ذكاء اصطناعي له مرفوض
     const f = await start('flow_clip', { product: 'TRF01' }, claude);
     const ai = (await piece(claude, { job_id: f.id, type: 'product_clip', duration_ms: 8000, drive_url: 'https://drive.google.com/file/d/n4/view' })).v;
     expect((await cls(ai.id, { type: 'raw_related' })).v).toBe('source_not_allowed');
@@ -312,6 +312,33 @@ describe.skipIf(!DB)('بنك القطع', () => {
     const ev = (await pool.query("SELECT summary FROM events WHERE verb = 'piece.classify'")).rows;
     expect(ev.length).toBe(1);
     expect(ev[0].summary).not.toContain('بشكر');
+  });
+
+  it('تصنيف: قطعة مسمّاة ما بتنكتب فوقها، تحويل خام لقص بلا مدى مرفوض، تصادم النوع، قطعة مسحوبة، وشغلة بلا منتج بتلمس «عام» بس', async () => {
+    await pool.query('DELETE FROM piece');
+    await pool.query('DELETE FROM job');
+    await putProduct('TRF01');
+    const c = await start('cut', { product: 'TRF01', source: 'CR130' });
+    const raw = (await piece(hermes, { job_id: c.id, type: 'raw_related', drive_url: 'https://drive.google.com/file/d/rw1/view', name: 'فيديو كامل' })).v;
+    const h1 = (await piece(hermes, { job_id: c.id, type: 'hook_related', from_ms: 0, to_ms: 1000, drive_url: 'https://drive.google.com/file/d/h1/view' })).v;
+    const h2 = (await piece(hermes, { job_id: c.id, type: 'ending', from_ms: 0, to_ms: 1000, drive_url: 'https://drive.google.com/file/d/h2/view' })).v;
+    expect((await piece(hermes, { job_id: c.id, type: 'cta', from_ms: 2000, to_ms: 3000, drive_url: 'https://drive.google.com/file/d/h3/view', name: 'x'.repeat(121) })).v).toBe('bad_name');
+    expect((await piece(hermes, { job_id: c.id, type: 'cta', from_ms: 2000, to_ms: 3000, drive_url: 'https://drive.google.com/file/d/h3/view', name: 'رقمي 0791234567' })).v).toBe('customer_data');
+    await jobs.put({ type: 'classify_name', ref: 'CL-2', payload: { product: 'TRF01' } }, 'test');
+    const k = (await tool(hermes, 'take_work', { types: ['classify_name'] })).v;
+    const cls = (id, args) => tool(hermes, 'classify_piece', { job_id: k.id, piece_id: id, ...args });
+    expect((await cls(raw.id, { name: 'اسم جديد' })).v).toBe('already_named');
+    expect((await cls(raw.id, { type: 'cta' })).v).toBe('cut_needs_range_and_source'); // الخام بلا مدى ما بيصير قص
+    expect((await cls(h1.id, { name: 'هوك' })).v).toMatchObject({ name: 'هوك' });
+    expect((await cls(h1.id, { type: 'ending' })).v).toBe('duplicate_piece'); // ending بنفس القص موجودة (h2)
+    // مسحوبة
+    expect((await j('POST', `/api/pieces/${h2.id}/retire`, { body: {} })).status).toBe(200);
+    expect((await cls(h2.id, { name: 'مسحوبة' })).v).toBe('not_found');
+    // شغلة تصنيف بلا منتج: «عام» بس
+    await jobs.put({ type: 'classify_name', ref: 'CL-3' }, 'test');
+    const g = (await tool(hermes, 'take_work', { types: ['classify_name'] })).v;
+    expect((await tool(hermes, 'classify_piece', { job_id: g.id, piece_id: h1.id, type: 'hook_unrelated' })).v).toBe('product_mismatch'); // قطعة منتج، والشغلة عامة
+    expect((await tool(hermes, 'pieces_to_classify', { job_id: g.id })).v).toEqual([]);
   });
 
   it('الترحيل 010: إضافة عمود بس، تراجعه بيشيل العمود، وتراجع 009 بيشيله هو كمان', async () => {
