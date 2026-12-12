@@ -8,7 +8,7 @@ import { cleanRow, isPublicIp, safeLookup, windows } from '../server/adsync.mjs'
 
 describe('أدوات السحب (بدون قاعدة)', () => {
   it('عناوين عامة بس: الداخلية والخاصة والمعزولة مرفوضة', () => {
-    for (const ip of ['127.0.0.1', '10.0.0.5', '172.16.1.1', '172.31.255.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', '::', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1', '::ffff:10.1.1.1', 'not-an-ip']) expect(isPublicIp(ip), ip).toBe(false);
+    for (const ip of ['::ffff:7f00:1', '::ffff:a00:1', '::7f00:1', '0:0:0:0:0:0:0:1', '2002:7f00:1::', 'fec0::1', '100::1', '192.88.99.1', '127.0.0.1', '10.0.0.5', '172.16.1.1', '172.31.255.1', '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', '::1', '::', 'fd00::1', 'fe80::1', '::ffff:127.0.0.1', '::ffff:10.1.1.1', 'not-an-ip']) expect(isPublicIp(ip), ip).toBe(false);
     for (const ip of ['8.8.8.8', '104.21.4.5', '172.32.0.1', '2606:4700::1111', '::ffff:8.8.8.8']) expect(isPublicIp(ip), ip).toBe(true);
   });
   it('الاتصال نفسه بيرفض اسم بيحل لعنوان داخلي (فحص وقت الاتصال)', async () => {
@@ -30,6 +30,7 @@ describe('أدوات السحب (بدون قاعدة)', () => {
     expect(r({ ad_name: '' })).toBe('bad_name');
     expect(r({ ad_name: 'x'.repeat(301) })).toBe('bad_name');
     expect(r({ date: '2026-02-30' })).toBe('bad_date');
+    for (const d of ['2026-13-45', '2026-00-10', '2026-05-00', '2026-5-2', 'x']) expect(r({ date: d }), d).toBe('bad_date'); // ما لازم ترمي: الصف بيترفض لحاله
     expect(r({ date: '2026-06-01' })).toBe('out_of_window');
     expect(r({ spend: -1 })).toBe('bad_spend');
     expect(r({ spend: '10' })).toBe('bad_spend');
@@ -199,13 +200,14 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
     expect(first.status).toBe(202);
     expect((await j('POST', '/api/sync/run', { body: {} })).status).toBe(409);
     await pool.query("UPDATE sync_run SET state = 'failed', finished_at = now(), error = 'interrupted' WHERE id = $1", [first.body.id]);
-    expect((await j('POST', '/api/sync/run', { body: { days: 0 } })).body?.error ?? 'ok').not.toBe('already_running');
+    for (const days of [0, 1.5, -3, '5']) expect((await j('POST', '/api/sync/run', { body: { days } })).status, String(days)).toBe(400);
     expect((await j('POST', '/api/sync/run', { body: { days: 9999 } })).status).toBe(400);
     const { createTokens } = await import('../server/tokens.mjs');
-    const t = await createTokens({ pool }).create({ name: 'x', scopes: ['catalog:read', 'catalog:write'] }, EMAIL).catch(() => null);
-    if (t?.token) {
-      for (const [m, p] of [['GET', '/api/sync/runs'], ['GET', '/api/sync/unlinked'], ['POST', '/api/sync/run'], ['GET', '/api/sync/video/VP100']]) expect((await j(m, p, { token: t.token, body: m === 'POST' ? {} : undefined })).status).toBe(403);
-    }
+    const t = await createTokens({ pool }).create({ name: 'sync-probe', scopes: ['catalog:read', 'catalog:write', 'settings:read', 'settings:write'] }, EMAIL);
+    const tok = t.token ?? t.body?.token;
+    expect(tok).toBeTruthy();
+    for (const [m, p] of [['GET', '/api/sync/runs'], ['GET', '/api/sync/unlinked'], ['POST', '/api/sync/run'], ['GET', '/api/sync/video/VP100']]) expect((await j(m, p, { token: tok, body: m === 'POST' ? {} : undefined })).status, `${m} ${p}`).toBe(403);
+    expect((await j('PUT', '/api/settings/sync.lookbackDays', { token: tok, body: { value: 180 } })).status).toBe(403); // إعداد جلسة أحمد بس
     const anon = await fetch(base + '/api/sync/runs');
     expect(anon.status).toBe(401);
   });
@@ -214,6 +216,46 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
     await expect(pool.query("INSERT INTO sync_run (started_by, state, from_day, to_day, rows_in, stored) VALUES ('t', 'done', '2026-05-01', '2026-05-02', 3, 1)")).rejects.toThrow();
     await expect(pool.query("INSERT INTO ad_day (ad_name, day, spend, orders, delivered, collected, row_hash) VALUES ('z', '2026-05-01', 1, 1, 2, 0, 'h')")).rejects.toThrow();
     await expect(pool.query("INSERT INTO ad_day (ad_name, day, spend, orders, delivered, collected, row_hash) VALUES ('z', '2026-05-01', -1, 1, 1, 0, 'h')")).rejects.toThrow();
+  });
+
+  it('أكتر من نافذة (60 يوم = نداءين)، وفشل النافذة الثانية: الحساب صادق والسحبة failed', async () => {
+    await pool.query("DELETE FROM ad_day; UPDATE sync_run SET state = 'failed' WHERE state = 'running'");
+    calls.length = 0;
+    let n = 0;
+    answer = (url) => {
+      n++;
+      if (n === 2) return { status: 500, text: 'x' };
+      const since = new URL(url).searchParams.get('since');
+      return { status: 200, text: JSON.stringify({ rows: [row('W|P|pg|video|VPW', since), row('W|P|pg|video|VPW', '2099-01-01')] }) };
+    };
+    const r = await go(60);
+    expect(calls.map((c) => new URL(c.url).searchParams.get('since') + '→' + new URL(c.url).searchParams.get('until'))).toEqual(['2026-03-22→2026-04-21', '2026-04-22→2026-05-20']);
+    expect(r.state).toBe('failed');
+    expect(r.error).toBe('mediabuyer_error');
+    expect({ stored: r.stored, refused: r.refused, rows_in: r.rows_in }).toEqual({ stored: 1, refused: 1, rows_in: 2 }); // اللي انحسم بس
+    expect((await pool.query('SELECT count(*)::int AS n FROM ad_day')).rows[0].n).toBe(1);
+  });
+
+  it('التقليم: 35 سحبة بمرفوضات: ما بيفشل بالمفتاح الأجنبي وبيبقى 30', async () => {
+    await pool.query("UPDATE sync_run SET state = 'failed' WHERE state = 'running'");
+    answer = () => ({ status: 200, text: JSON.stringify({ rows: [row('PR|P|pg|video|VPR', '2026-05-19', { delivered: 99 })] }) }); // كل سحبة فيها مرفوض
+    for (let i = 0; i < 35; i++) await go(1);
+    expect((await pool.query('SELECT count(*)::int AS n FROM sync_run')).rows[0].n).toBe(30);
+    expect((await pool.query('SELECT count(*)::int AS n FROM sync_refusal r LEFT JOIN sync_run s ON s.id = r.run_id WHERE s.id IS NULL')).rows[0].n).toBe(0);
+  });
+
+  it('الربط ثابت بعد أول مرة (موثّق): إعلان انربط ما بينتقل لو تغيّر video_ad', async () => {
+    await pool.query("UPDATE sync_run SET state = 'failed' WHERE state = 'running'");
+    await pool.query("INSERT INTO video (code, row_hash) VALUES ('STB', 's')");
+    answer = () => ({ status: 200, text: JSON.stringify({ rows: [row('S|P|pg|video|STB', '2026-05-19')] }) });
+    await go(2);
+    const before = (await pool.query("SELECT video_id FROM ad_day WHERE ad_name = 'S|P|pg|video|STB'")).rows[0].video_id;
+    expect(before).toBeTruthy();
+    await pool.query("INSERT INTO video (code, row_hash) VALUES ('OTHER', 'o')");
+    const other = (await pool.query("SELECT id FROM video WHERE code = 'OTHER'")).rows[0].id;
+    await pool.query("INSERT INTO video_ad (ad_id, video_id, ad_name, row_hash) VALUES ('ad_stb', $1, 'S|P|pg|video|STB', 'z')", [other]);
+    await go(2);
+    expect((await pool.query("SELECT video_id FROM ad_day WHERE ad_name = 'S|P|pg|video|STB'")).rows[0].video_id).toBe(before);
   });
 
   it('recover(): سحبة كانت شغّالة وقت الإيقاف بتنعلّم فاشلة', async () => {

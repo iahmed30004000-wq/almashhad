@@ -14,8 +14,9 @@ CREATE TABLE ad_day (
   pulled_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (ad_name, day),
   CHECK (delivered <= orders AND collected <= delivered)
-);
+) WITH (fillfactor = 90);
 CREATE INDEX ad_day_video_idx ON ad_day (video_id, day) WHERE video_id IS NOT NULL;
+CREATE INDEX video_ad_name_idx ON video_ad (ad_name) WHERE ad_name IS NOT NULL;
 CREATE INDEX ad_day_unlinked_idx ON ad_day (ad_name) WHERE video_id IS NULL;
 
 -- سحبة: نفس قاعدة الاستيراد: كل صف داخل = انخزن + تعدّل + ما تغيّر + انرفض (القاعدة بتفرضها)
@@ -41,7 +42,7 @@ CREATE INDEX sync_run_started_idx ON sync_run (started_at DESC);
 CREATE UNIQUE INDEX sync_run_one_running ON sync_run ((true)) WHERE state = 'running';
 
 CREATE TABLE sync_refusal (
-  run_id uuid NOT NULL REFERENCES sync_run (id),
+  run_id uuid NOT NULL REFERENCES sync_run (id) ON DELETE CASCADE,
   row_no integer NOT NULL,
   reason text NOT NULL,
   PRIMARY KEY (run_id, row_no)

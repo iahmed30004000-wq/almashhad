@@ -121,11 +121,11 @@ export async function route({ method, path, query, principal, body, settings, to
     if (!sessionOnly) return fail(403, 'forbidden');
     if (path === '/api/sync/run' && method === 'POST') {
       const d = ((await body()) ?? {}).days;
-      return adsync.run(principal.name, { days: typeof d === 'number' ? d : undefined });
+      return adsync.run(principal.name, { days: d ?? undefined }); // القيمة الغلط بترجع 400 من adsync
     }
-    if (path === '/api/sync/runs' && method === 'GET') return { status: 200, body: { runs: await adsync.runs(Number.parseInt(query.get('limit') ?? '', 10)), counts: await adsync.counts() } };
-    if (path === '/api/sync/unlinked' && method === 'GET') return { status: 200, body: { ads: await adsync.unlinked() } };
-    const rr = /^\/api\/sync\/runs\/([0-9a-f-]{36})\/refusals$/.exec(path);
+    if (path === '/api/sync/runs' && method === 'GET') return { status: 200, body: { runs: await adsync.runs(Number.parseInt(query.get('limit') ?? '', 10)), ...(query.get('counts') === '0' ? {} : { counts: await adsync.counts() }) } };
+    if (path === '/api/sync/unlinked' && method === 'GET') return { status: 200, body: { ads: await adsync.unlinked(Number.parseInt(query.get('limit') ?? '', 10)) } };
+    const rr = /^\/api\/sync\/runs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/refusals$/.exec(path);
     if (rr && method === 'GET') return { status: 200, body: { refusals: await adsync.refusals(rr[1]) } };
     const vr = /^\/api\/sync\/video\/([A-Za-z0-9._-]{1,60})$/.exec(path);
     if (vr && method === 'GET') {
