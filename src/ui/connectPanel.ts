@@ -81,7 +81,19 @@ interface SyncRun {
   to: string;
   error: string | null;
 }
+interface CodeStats {
+  rows: number;
+  ads: number;
+  rowsWithCode: number;
+  distinctCodes: number;
+  codesInBank: number;
+  linkedRows: number;
+  bankVideos: number;
+  sampleNoMatch: { code: string; days: number }[];
+  sampleBank: string[];
+}
 interface SyncData {
+  codes?: CodeStats | null;
   runs: SyncRun[];
   counts: { rows: number; unlinked: number } | null;
   ads: { adName: string; days: number; spend: number; orders: number }[];
@@ -123,7 +135,8 @@ export function buildConnectPanel(): ConnectPanel {
     if (sr.body) {
       // قائمة الإعلانات بلا فيديو: بنجيبها بس لو في منها (وأول 20 بس، هاد اللي بنعرضه)؛ لو فشلت بنبقي القديمة
       const su = sr.body.counts && sr.body.counts.unlinked > 0 ? await call<{ ads: SyncData['ads'] }>('GET', `/api/sync/unlinked?limit=${UNLINKED_SHOWN}`) : null;
-      sync = { runs: sr.body.runs, counts: sr.body.counts, ads: sr.body.counts?.unlinked ? (su?.body?.ads ?? sync.ads) : [] };
+      const cs = sr.body.counts && sr.body.counts.rows > 0 ? await call<{ codes: CodeStats }>('GET', '/api/sync/codes') : null; // تشخيص الربط
+      sync = { runs: sr.body.runs, counts: sr.body.counts, codes: cs?.body?.codes ?? null, ads: sr.body.counts?.unlinked ? (su?.body?.ads ?? sync.ads) : [] };
     } else sync = { runs: [], counts: null, ads: [] }; // ما قدرنا نقرا: ما نظل نظن إنها شغّالة
     if (k.body) keys = k.body.keys;
     if (s.body) data = s.body;
@@ -244,6 +257,12 @@ export function buildConnectPanel(): ConnectPanel {
     });
     const box = el('div', { class: 'conn-sync' }, el('h4', { text: S.title }), el('p', { class: 'hint', text: S.help }), go, status);
     if (sync.counts) box.append(el('p', { class: 'hint', text: `${S.rows}: ${sync.counts.rows} · ${S.unlinked}: ${sync.counts.unlinked}` }));
+    if (sync.codes) {
+      const c = sync.codes;
+      box.append(el('p', { class: 'hint', text: S.codesLine(c.rowsWithCode, c.distinctCodes, c.codesInBank, c.bankVideos) }));
+      if (c.sampleNoMatch.length) box.append(el('p', { class: 'hint', dir: 'ltr', text: `${S.codesNoMatch}: ${c.sampleNoMatch.map((x) => x.code).join(S.comma)}` }));
+      if (c.sampleBank.length) box.append(el('p', { class: 'hint', dir: 'ltr', text: `${S.codesBank}: ${c.sampleBank.join(S.comma)}` }));
+    }
     if (!last) box.append(el('p', { class: 'hint', text: S.none }));
     else {
       const stats = Object.entries(S.stats).map(([k, v]) => `${v} ${(last as unknown as Record<string, number>)[k] ?? 0}`).join(' · ');
