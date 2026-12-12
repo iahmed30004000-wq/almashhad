@@ -97,15 +97,15 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     await pool?.end();
   });
 
-  it('الترحيل 006 إضافة بس وفيه تراجع يشتغل: الجدول بيروح والترحيلات القديمة بتضل', async () => {
-    const before = (await pool.query("SELECT count(*)::int AS n FROM schema_migrations WHERE name <> '006_work_board.sql'")).rows[0].n;
+  it('الترحيل 007 إضافة بس وفيه تراجع يشتغل: الجدول بيروح والترحيلات القديمة بتضل', async () => {
+    const before = (await pool.query("SELECT count(*)::int AS n FROM schema_migrations WHERE name <> '007_work_board.sql'")).rows[0].n;
     expect((await pool.query("SELECT to_regclass('public.job') AS t")).rows[0].t).toBe('job');
-    const down = await readFile(new URL('../server/migrations/down/006_work_board.sql', import.meta.url), 'utf8');
+    const down = await readFile(new URL('../server/migrations/down/007_work_board.sql', import.meta.url), 'utf8');
     await pool.query(down);
     expect((await pool.query("SELECT to_regclass('public.job') AS t")).rows[0].t).toBeNull();
     expect((await pool.query('SELECT count(*)::int AS n FROM schema_migrations')).rows[0].n).toBe(before);
     const { migrate } = await import('../server/db.mjs');
-    expect(await migrate(pool)).toEqual(['006_work_board.sql']); // بيرجع ينبني من جديد
+    expect(await migrate(pool)).toEqual(['007_work_board.sql']); // بيرجع ينبني من جديد
     expect((await pool.query("SELECT to_regclass('public.job') AS t")).rows[0].t).toBe('job');
   });
 
@@ -187,7 +187,7 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     const put = await jobs.put({ type: 'montage', ref: 'V-77', payload: { script: 'S-1' } }, 'test');
     const took = (await tool(hermes, 'take_work', { types: ['montage'] })).v;
     expect(took).toMatchObject({ id: put.id, type: 'montage', status: 'running', ref: 'V-77', attempts: 1, viaFallback: false });
-    expect(took.heartbeatEveryMinutes).toBe(5); // 20 دقيقة علوق ÷ 4
+    expect(took.heartbeat_every_minutes).toBe(5); // 20 دقيقة علوق ÷ 4
     expect((await tool(hermes, 'heartbeat_work', { id: took.id, progress: 'render 40%' })).v).toMatchObject({ status: 'running', progress: 'render 40%' });
     expect((await tool(hermes, 'finish_work', { id: took.id, drive_url: 'https://evil.example.com/x' })).v).toBe('bad_drive_url');
     expect((await tool(hermes, 'finish_work', { id: took.id, drive_url: 'http://drive.google.com/x' })).v).toBe('bad_drive_url');
@@ -293,9 +293,11 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     await tool(hermes, 'heartbeat_work', { id: v.id });
     await pool.query("UPDATE job SET heartbeat_at = now() - interval '21 minutes' WHERE id IN ($1, $2)", [m.id, c.id]);
     expect(await jobs.sweep()).toBe(2);
-    expect(alerts.length).toBe(2);
-    const rows = Object.fromEntries((await pool.query('SELECT id, status, hand_reason FROM job')).rows.map((r) => [r.id, r]));
-    expect(rows[m.id]).toMatchObject({ status: 'needs_hand', hand_reason: 'stuck' });
+    expect(alerts.length).toBe(1); // رسالة وحدة للدفعة كلها
+    expect(alerts[0]).toContain('مونتاج');
+    expect(alerts[0]).toContain('لقطات');
+    const rows = Object.fromEntries((await pool.query('SELECT id, status, hand_kind FROM job')).rows.map((r) => [r.id, r]));
+    expect(rows[m.id]).toMatchObject({ status: 'needs_hand', hand_kind: 'stuck' });
     expect(rows[v.id].status).toBe('running'); // النبضة أنقذتها
     // اللقطات: بديلها Claude بياخدها (والمونتاج لأ)
     expect((await tool(claude, 'take_work')).v).toMatchObject({ id: c.id, type: 'clips', viaFallback: true });
@@ -315,8 +317,11 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     expect(await jobs.sweep()).toBe(0);
     await pool.query("UPDATE job SET queued_at = now() - interval '61 minutes' WHERE id = $1", [p.id]);
     expect(await jobs.sweep()).toBe(1);
-    expect((await pool.query('SELECT hand_reason FROM job WHERE id = $1', [p.id])).rows[0].hand_reason).toBe('not_taken');
+    expect((await pool.query('SELECT status, hand_kind FROM job WHERE id = $1', [p.id])).rows[0]).toMatchObject({ status: 'queued', hand_kind: null }); // تنبيه بس: بتضل منتظرة
     expect(alerts.length).toBe(1);
+    expect(await jobs.sweep()).toBe(0); // التنبيه مرة وحدة
+    expect(alerts.length).toBe(1);
+    expect((await tool(hermes, 'take_work')).v).toMatchObject({ id: p.id }); // لما هيرمز يرجع بياخدها عادي
     await reset();
   });
 
@@ -326,7 +331,7 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     await reset();
     await jobs.put({ type: 'montage', ref: 'V-13' }, 'test');
     const m = (await tool(hermes, 'take_work')).v;
-    expect(m.heartbeatEveryMinutes).toBe(1);
+    expect(m.heartbeat_every_minutes).toBe(1);
     await pool.query("UPDATE job SET heartbeat_at = now() - interval '6 minutes'");
     expect(await jobs.sweep()).toBe(1);
     expect((await j('PUT', '/api/settings/jobs.stuckMinutes', { body: { value: 20 } })).status).toBe(200);
@@ -371,6 +376,98 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     const d = await j('POST', `/api/jobs/${b.id}/done`, { body: { driveUrl: DRIVE, result: 'سكّرتها بإيدي' } });
     expect(d.body.job).toMatchObject({ status: 'done', driveUrl: DRIVE });
     expect((await j('POST', `/api/jobs/${b.id}/done`, { body: {} })).status).toBe(404); // مو «بدّها إيد» هلق
+    await reset();
+  });
+
+  it('Claude بيفشّل لقطات بديلة: ما بترجع له بحلقة، وبتضل «بدّها إيد»', async () => {
+    await reset();
+    await jobs.put({ type: 'clips', ref: 'P-3' }, 'test');
+    const c = (await tool(hermes, 'take_work', { types: ['clips'] })).v;
+    await pool.query("UPDATE job SET heartbeat_at = now() - interval '25 minutes' WHERE id = $1", [c.id]);
+    await jobs.sweep();
+    expect((await tool(claude, 'take_work')).v).toMatchObject({ id: c.id, viaFallback: true });
+    expect((await tool(claude, 'fail_work', { id: c.id, reason: 'no credits' })).v).toMatchObject({ status: 'needs_hand', handKind: 'failed' });
+    expect((await tool(claude, 'take_work')).v).toBe('no_work');
+    expect((await tool(hermes, 'take_work')).v).toBe('no_work'); // وما بترجع لطابور هيرمز لحالها
+    await reset();
+  });
+
+  it('محتوى كبير أو شبه تلفون أو نوع «constructor»: 422 مش 500', async () => {
+    await reset();
+    const put = (body) => j('POST', '/api/jobs', { token: claude, body });
+    expect((await put({ type: 'montage', payload: { a: 'x'.repeat(1500), b: 'y'.repeat(1500) } })).status).toBe(422);
+    expect((await put({ type: 'montage', ref: '0791234567' })).status).toBe(422);
+    expect((await put({ type: 'montage', ref: 'V-1', payload: { note: 'اتصل ٠٧٩ ١٢٣ ٤٥٦٧' } })).status).toBe(422);
+    expect((await put({ type: 'montage', ref: 'V-1', payload: { note: 'bad\u0000char' } })).status).toBe(422);
+    for (const type of ['constructor', '__proto__', 'toString']) {
+      const r = await put({ type });
+      expect(r.status, type).toBe(422);
+      expect(r.body.error).toBe('bad_type');
+    }
+    expect((await put({ type: 'montage', ref: 'V-1', payload: { note: 'عادي' } })).status).toBe(201);
+    await reset();
+  });
+
+  it('معرّف مو UUID عبر MCP: «مش موجود» مش خطأ داخلي', async () => {
+    expect((await tool(hermes, 'heartbeat_work', { id: 'not-a-uuid' })).v).toBe('not_found');
+    expect((await tool(hermes, 'finish_work', { id: "1'; DROP TABLE job;--", drive_url: DRIVE })).v).toBe('not_found');
+  });
+
+  it('علقت ثم رجعت النبضة: بترجع شغّالة (job.revive)؛ وهيرمز المتأخر ما بيلمس شغلة أخدها غيره', async () => {
+    await reset();
+    await jobs.put({ type: 'montage', ref: 'V-20' }, 'test');
+    const m = (await tool(hermes, 'take_work')).v;
+    await pool.query("UPDATE job SET heartbeat_at = now() - interval '30 minutes'");
+    await jobs.sweep();
+    expect((await tool(hermes, 'heartbeat_work', { id: m.id, progress: 'still' })).v).toMatchObject({ status: 'running' });
+    expect((await pool.query("SELECT count(*)::int AS n FROM events WHERE verb = 'job.revive'")).rows[0].n).toBeGreaterThan(0);
+    // علقت من جديد وأحمد رجّعها وانأخذت مرة تانية: attempts بيزيد
+    await pool.query("UPDATE job SET heartbeat_at = now() - interval '30 minutes'");
+    await jobs.sweep();
+    expect((await j('POST', `/api/jobs/${m.id}/requeue`, { body: {} })).status).toBe(200);
+    expect((await tool(hermes, 'take_work')).v).toMatchObject({ id: m.id, attempts: 2 });
+    await reset();
+  });
+
+  it('أحمد بيرجّع الملغاة للطابور؛ وعدّادات اللوحة: المفتوحة + خلصت آخر 24 ساعة بس', async () => {
+    await reset();
+    const a = await jobs.put({ type: 'voice', ref: 'V-30' }, 'test');
+    expect((await j('POST', `/api/jobs/${a.id}/cancel`, { body: {} })).status).toBe(200);
+    expect((await j('POST', `/api/jobs/${a.id}/requeue`, { body: {} })).body.job).toMatchObject({ status: 'queued' });
+    await jobs.put({ type: 'voice', ref: 'V-31' }, 'test');
+    const t = (await tool(hermes, 'take_work')).v;
+    await tool(hermes, 'finish_work', { id: t.id, drive_url: DRIVE, result: 'ok' });
+    await pool.query("UPDATE job SET finished_at = now() - interval '3 days' WHERE id = $1", [t.id]);
+    const sum = (await j('GET', '/api/jobs/summary')).body.summary;
+    expect(sum).toMatchObject({ queued: 1, running: 0, needs_hand: 0, done: 0 });
+    await reset();
+  });
+
+  it('take_work بدور: مفتاح بدورين لازم يسمّي الدور، والدور اللي مو عنده مرفوض', async () => {
+    await reset();
+    await jobs.put({ type: 'montage', ref: 'V-40' }, 'test');
+    const both = (await j('POST', '/api/tokens', { body: { name: 'both-roles', scopes: ['jobs:hermes', 'jobs:claude'] } })).body.token;
+    const none = await tool(both, 'take_work');
+    expect(none.isError || none.rpcError).toBeTruthy(); // بدون دور: رفض
+    expect((await tool(both, 'take_work', { role: 'claude' })).v).toBe('no_work'); // المونتاج مو لClaude
+    expect((await tool(both, 'take_work', { role: 'hermes' })).v).toMatchObject({ type: 'montage' });
+    // مفتاح بدور وحد: الاسم ما بيغيّر شي
+    await jobs.put({ type: 'montage', ref: 'V-41' }, 'test');
+    expect((await tool(hermes, 'take_work', { role: 'claude' })).v).toMatchObject({ type: 'montage', viaFallback: false });
+    await reset();
+  });
+
+  it('الإنهاء والكنس بنفس اللحظة: واحد بس بينتصر والحالة ما بتخرب', async () => {
+    await reset();
+    await jobs.put({ type: 'montage', ref: 'V-50' }, 'test');
+    const m = (await tool(hermes, 'take_work')).v;
+    await pool.query("UPDATE job SET heartbeat_at = now() - interval '30 minutes'");
+    const [, f] = await Promise.all([jobs.sweep(), tool(hermes, 'finish_work', { id: m.id, drive_url: DRIVE, result: 'ok' })]);
+    expect(typeof f.v === 'string' || f.v?.status === 'done').toBe(true);
+    const st = (await pool.query('SELECT status, hand_kind, finished_at FROM job WHERE id = $1', [m.id])).rows[0];
+    expect(['done', 'needs_hand']).toContain(st.status);
+    if (st.status === 'done') expect(st.finished_at).not.toBeNull();
+    else expect(st.hand_kind).toBe('stuck');
     await reset();
   });
 

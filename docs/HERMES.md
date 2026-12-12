@@ -5,11 +5,11 @@
 
 ## كيف بتشتغل
 - أنواع الشغل **بيانات** (`server/jobtypes.json`): تنزيل · تفريغ · سيناريو · صوت · لقطات · مونتاج. نوع جديد = سطر بالملف، بدون ترحيل.
-- شغلة = صف بجدول `job` (ترحيل 006، إضافة بس، تراجعه `server/migrations/down/006_work_board.sql`).
+- شغلة = صف بجدول `job` (ترحيل 007، إضافة بس، تراجعه `server/migrations/down/007_work_board.sql`).
 - **الأخذ:** `take_work` بياخد أقدم شغلة منتظرة لدور المفتاح (هيرمز/Claude) بقفل صف (`FOR UPDATE SKIP LOCKED`): اتنين بنفس اللحظة ما بيطلعوا بنفس الشغلة.
-- **النبضة:** `heartbeat_work` وهي شغّالة (المونتاج طويل). الرد على الأخذ بيقول كل كم دقيقة (ربع مدة العلوق).
+- **النبضة:** `heartbeat_work` لكل شغلة وهي شغّالة (مهما بدت قصيرة). الرد على الأخذ بيقول كل كم دقيقة (`heartbeat_every_minutes`، ربع مدة العلوق).
 - **الإنهاء:** `finish_work` برابط درايف (`drive.google.com`/`docs.google.com` بس، https) وسطر نتيجة قصير. أو `fail_work` بسبب.
-- **«بدّه إيد»:** فشلت، أو شغّالة بلا نبضة 20 دقيقة (إعداد `jobs.stuckMinutes`)، أو منتظرة ما حدا أخدها 60 دقيقة (`jobs.waitingMinutes`، غالباً هيرمز واقف). بتظهر بلوحة الشغل بالإعدادات وبينبعت سطر لأحمد على تيليجرام (لو مفاتيحه محطوطة بالخزنة: `telegram.botToken` و`telegram.chatId`؛ وإلا بتضل ظاهرة باللوحة بس). اللقطات (`fallbackRole: claude`): Claude بياخدها بدل هيرمز وأحمد بينعلم.
+- **«بدّه إيد»:** فشلت، أو شغّالة بلا نبضة 20 دقيقة (إعداد `jobs.stuckMinutes`)، أو منتظرة ما حدا أخدها 60 دقيقة (`jobs.waitingMinutes`، غالباً هيرمز واقف): هاي بتنبّه مرة وحدة وبتضل منتظرة بدون ما تتغيّر حالتها. بتظهر بلوحة الشغل بالإعدادات وبينبعت سطر لأحمد على تيليجرام (لو مفاتيحه محطوطة بالخزنة: `telegram.botToken` و`telegram.chatId`؛ وإلا بتضل ظاهرة باللوحة بس). اللقطات (`fallbackRole: claude`): Claude بياخدها بدل هيرمز وأحمد بينعلم.
 - أحمد بيقدر: يرجّعها للطابور، يلغيها، أو يسكّرها «بإيده».
 - Claude بيحط شغل بمفتاحه (`put_work` أو `POST /api/jobs`) ويشوف اللوحة (`list_work`).
 
@@ -20,7 +20,7 @@
 - واحد فعّال لكل دور؛ لتبديله: ألغي القديم واعمل جديد.
 
 ## ما بيتسجّل
-كل نداء بيغيّر شي (حط، أخذ، تقدّم جديد، إنهاء، فشل، علوق، إرجاع، إلغاء) حدث باسم المفتاح بسجل الأحداث. الأخذ الفاضي (ما في شغل) والنبضة المكرّرة بنفس التقدّم ما بينسجّلوا (كل دقيقتين لكل جهاز بتكبّر السجل بلا فايدة)؛ بتتحدّث «آخر نداء» للمفتاح بالدقيقة. ما في بيانات زبائن: محتوى الشغلة مسطّح، ومفاتيح مثل تلفون/عنوان/اسم زبون مرفوضة، وأرقام تشبه التلفون بالنتيجة بتتغطّى.
+كل نداء بيغيّر شي (`job.put`، أخذ، تقدّم جديد، إنهاء، `job.fail`، علوق، `job.revive` لما شغلة علقت وعاد نبضها، `job.done_by_hand` لما أحمد بيسكّرها بإيده، `job.alert` للتنبيه، `job.waiting`، إرجاع، إلغاء) حدث باسم المفتاح بسجل الأحداث. الأخذ الفاضي (ما في شغل) والنبضة المكرّرة بنفس التقدّم ما بينسجّلوا (كل دقيقتين لكل جهاز بتكبّر السجل بلا فايدة)؛ بتتحدّث «آخر نداء» للمفتاح بالدقيقة. ما في بيانات زبائن: محتوى الشغلة مسطّح، ومفاتيح مثل تلفون/عنوان/اسم زبون مرفوضة، وأرقام تشبه التلفون بالنتيجة بتتغطّى.
 
 ## ربط هيرمز (مرة وحدة)
 هالنص نفسه بيطلع بشاشة الإعدادات بعنوان الموقع الحقيقي. بدّل مكان المفتاح.
@@ -42,11 +42,12 @@ mcp_servers:
 /reload-mcp
 
 # 4) One cron, every 2 minutes (if your Hermes version words the schedule differently, see: hermes cron create --help)
-hermes cron create "every 2m" "You are the production worker of Mashhad. Use ONLY the mashhad MCP tools for the board. 1) Call take_work. If it answers no_work, stop and say nothing. 2) Otherwise do the job on this server by its type and payload: download = download the source video; transcribe = transcribe the audio; scenario = write the scenario; voice = generate the voice; clips = generate the clips with Google Flow in your own browser (when the credits of an account run out, switch to the next Flow account and continue); montage = assemble the final video. 3) While a job runs, call heartbeat_work with the job id at least every heartbeat_every_minutes minutes (always for clips and montage). 4) Upload every output file to Google Drive, then DELETE the local copies (downloads, temp files, renders). Nothing stays on this server. 5) Call finish_work with the job id, the Drive link and one short result line. 6) If you cannot finish, call fail_work with one short reason. Never write customer names, phones or addresses anywhere. After a job is finished, take the next one until take_work says no_work." --name mashhad-work
+hermes cron create "every 2m" "You are the production worker of Mashhad. Use ONLY the mashhad MCP tools for the board. 1) Call take_work. If it answers no_work, stop and say nothing. 2) Otherwise do the job on this server by its type and payload: download = download the source video; transcribe = transcribe the audio; scenario = write the scenario; voice = generate the voice; clips = generate the clips with Google Flow in your own browser (when the credits of an account run out, switch to the next Flow account and continue); montage = assemble the final video. 3) While a job runs, call heartbeat_work with the job id at least every heartbeat_every_minutes minutes (for every job, however short it looks). 4) Upload every output file to Google Drive, then DELETE the local copies (downloads, temp files, renders). Nothing stays on this server. 5) Call finish_work with the job id, the Drive link and one short result line. 6) If you cannot finish, call fail_work with one short reason. Never write customer names, phones or addresses anywhere. After a job is finished, take the next one until take_work says no_work." --name mashhad-work
+
 ```
 
 ## البوابة
 `POST /api/mcp`: MCP (Streamable HTTP، ردود JSON بس، بدون SSE؛ GET بيرجع 405). الأدوات: `take_work` · `heartbeat_work` · `finish_work` · `fail_work` (دور منفّذ)، و`put_work` · `list_work` (`jobs:put`). المفتاح بيشوف أدواته بس بـ`tools/list`؛ غيرها «أداة مجهولة». نفس العمليات REST: `/api/jobs` (`GET`/`POST`)، `/api/jobs/take`، `/api/jobs/:id/(heartbeat|finish|fail)`، والأحمد بس `/api/jobs/:id/(requeue|cancel|done)` و`/api/jobs/keys`.
 
 ## التراجع
-`psql -f server/migrations/down/006_work_board.sql` (بيمسح جدول الشغل وسجل ترحيله؛ سجل الأحداث بيضل). بعدها الخادم القديم بيشتغل عادي.
+`psql -f server/migrations/down/007_work_board.sql` (بيمسح جدول الشغل وسجل ترحيله؛ سجل الأحداث بيضل). بعدها الخادم القديم بيشتغل عادي.

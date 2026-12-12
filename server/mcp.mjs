@@ -16,7 +16,7 @@ const str = (description) => ({ type: 'string', description });
 const TOOLS = {
   take_work: {
     description: 'Take the oldest waiting job for your role (nobody else can take the same job). Returns the job (id, type, ref, payload) or says there is none. Optional "types" limits which job types you accept.',
-    schema: obj({ types: { type: 'array', items: str('job type'), description: 'only these job types' } }),
+    schema: obj({ types: { type: 'array', items: str('job type'), description: 'only these job types' }, role: str('only when the key has more than one role') }),
     need: (_s, roles) => roles.length > 0,
   },
   heartbeat_work: {
@@ -64,7 +64,8 @@ export function createMcp({ jobs, version = 'dev', roles }) {
     const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
     const role = () => {
       if (mine.length === 1) return mine[0];
-      throw Object.assign(new Error('bad_role'), { status: 422 });
+      if (typeof a.role === 'string' && mine.includes(a.role)) return a.role;
+      throw Object.assign(new Error('bad_role'), { status: 422 }); // تقني: رمز HTTP
     };
     try {
       switch (name) {
@@ -117,6 +118,6 @@ export function createMcp({ jobs, version = 'dev', roles }) {
         return { status: 200, body: rpcErr(id, RPC_INTERNAL, 'internal error') };
       }
     },
-    parseError: () => ({ status: 400, body: rpcErr(null, RPC_PARSE, 'parse error') }),
+    parseError: (tooBig = false) => ({ status: tooBig ? 413 : 400, body: rpcErr(null, RPC_PARSE, tooBig ? 'request too large' : 'parse error') }), // تقني: رموز HTTP للحجم والتحليل
   };
 }

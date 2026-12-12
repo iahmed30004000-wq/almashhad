@@ -1,56 +1,22 @@
 {
-  "_": "أنواع الشغل على لوحة الشغل: بيانات مش كود. role = مين بيشتغلها؛ fallbackRole = مين بياخدها لو فشلت أو علقت؛ heartbeat = لازم نبضة وهي شغّالة (الطويلة). driveRequired = لازم رابط درايف عند الإنهاء؛ driveHosts = الأماكن المسموحة لرابط الملف.",
+  "_": "لوحة الشغل: بيانات مش كود. types: role = مين بيشتغلها، fallbackRole = مين بياخدها لو فشلت أو علقت، driveRequired = لازم رابط درايف عند الإنهاء. roles: scope = صلاحية الدور، key = اسم وصلاحيات المفتاح اللي بينعمل من الإعدادات (صلاحية جديدة لازم تنضاف لقائمة tokens.mjs). driveHosts = أماكن رابط الملف المسموحة. reasons = نصوص إشعار أحمد.",
   "types": {
-    "download": {
-      "label": "تنزيل",
-      "role": "hermes",
-      "heartbeat": false,
-      "driveRequired": true
-    },
-    "transcribe": {
-      "label": "تفريغ",
-      "role": "hermes",
-      "heartbeat": false,
-      "driveRequired": true
-    },
-    "scenario": {
-      "label": "سيناريو",
-      "role": "hermes",
-      "heartbeat": false,
-      "driveRequired": true
-    },
-    "voice": {
-      "label": "صوت",
-      "role": "hermes",
-      "heartbeat": false,
-      "driveRequired": true
-    },
-    "clips": {
-      "label": "لقطات",
-      "role": "hermes",
-      "fallbackRole": "claude",
-      "heartbeat": true,
-      "driveRequired": true
-    },
-    "montage": {
-      "label": "مونتاج",
-      "role": "hermes",
-      "heartbeat": true,
-      "driveRequired": true
-    }
+    "download": { "label": "تنزيل", "role": "hermes", "driveRequired": true },
+    "transcribe": { "label": "تفريغ", "role": "hermes", "driveRequired": true },
+    "scenario": { "label": "سيناريو", "role": "hermes", "driveRequired": true },
+    "voice": { "label": "صوت", "role": "hermes", "driveRequired": true },
+    "clips": { "label": "لقطات", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
+    "montage": { "label": "مونتاج", "role": "hermes", "driveRequired": true }
   },
   "roles": {
-    "hermes": {
-      "label": "هيرمز",
-      "scope": "jobs:hermes"
-    },
-    "claude": {
-      "label": "Claude",
-      "scope": "jobs:claude"
-    }
+    "hermes": { "label": "هيرمز", "scope": "jobs:hermes", "key": { "name": "hermes", "scopes": ["jobs:hermes"] } },
+    "claude": { "label": "Claude", "scope": "jobs:claude", "key": { "name": "claude-board", "scopes": ["jobs:put", "jobs:claude"] } }
   },
-  "driveHosts": [
-    "drive.google.com",
-    "docs.google.com"
-  ]
+  "driveHosts": ["drive.google.com", "docs.google.com"],
+  "reasons": {
+    "head": "شغلات بدّها إيد:",
+    "headWaiting": "شغلات منتظرة وما حدا أخدها (المنفّذ واقف؟):",
+    "stuck": "علقت (بلا نبضة)",
+    "waiting": "منتظرة من زمان"
+  }
 }

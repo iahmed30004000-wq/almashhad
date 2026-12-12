@@ -16,6 +16,7 @@ interface Job {
   label: string;
   status: string;
   ref: string | null;
+  handKind: string | null;
   handReason: string | null;
   driveUrl: string | null;
 }
@@ -41,7 +42,7 @@ async function call<R>(method: string, path: string, body?: unknown): Promise<{ 
 const ago = (iso: string | null): string => {
   if (!iso) return T.board.neverCalled;
   const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); // وحدة: ميلي ثانية ← دقيقة
-  return `${T.board.lastCall}: ${m < 1 ? '< 1' : m} د`;
+  return `${T.board.lastCall}: ${m < 1 ? '< 1' : m} ${T.board.minutes}`;
 };
 
 export function buildBoardPanel(): BoardPanel {
@@ -54,11 +55,13 @@ export function buildBoardPanel(): BoardPanel {
   let hand: Job[] = [];
   let recent: Job[] = [];
   let keys: RoleKey[] = [];
+  let failedLoad = false;
   let fresh: { role: string; token: string } | null = null; // المفتاح الجديد: بالذاكرة وبالشاشة لحد ما يتغيّر الدرج
   const notes = new Map<string, string>();
 
   const typing = (): boolean => {
     const a = document.activeElement;
+    if (body.querySelector('details[open]')) return true; // ما نسكّر النص اللي عم يقراه
     return !!a && body.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
   };
 
@@ -69,18 +72,23 @@ export function buildBoardPanel(): BoardPanel {
       call<{ jobs: Job[] }>('GET', `/api/jobs?limit=${RECENT}`),
       call<{ keys: RoleKey[] }>('GET', '/api/jobs/keys'),
     ]);
+    failedLoad = !(s.body && h.body && r.body && k.body);
     if (s.body) summary = s.body.summary;
     if (h.body) hand = h.body.jobs;
     if (r.body) recent = r.body.jobs;
     if (k.body) keys = k.body.keys;
     render();
+    schedule();
+  }
+
+  function schedule(): void {
     if (timer) clearTimeout(timer);
-    timer = active ? setTimeout(() => void load(), POLL_MS) : null;
+    timer = active ? setTimeout(() => (document.hidden ? schedule() : void load()), POLL_MS) : null; // التبويب مخفي: ما بنسأل
   }
 
   function render(): void {
-    if (typing()) return;
-    body.replaceChildren(el('p', { class: 'hint', text: T.board.help }), countsBox(), handBox(), keysBox(), setupBox(), recentBox());
+    if (!active || typing()) return;
+    body.replaceChildren(el('p', { class: 'hint', text: T.board.help }), ...(failedLoad ? [el('p', { class: 'hint warn', role: 'status', text: T.board.loadFailed })] : []), countsBox(), handBox(), keysBox(), setupBox(), recentBox());
   }
 
   const countsBox = (): HTMLElement => el('p', { class: 'hint', text: Object.entries(T.board.counts).map(([k, v]) => `${v} ${summary[k] ?? 0}`).join(' · ') });
@@ -89,17 +97,20 @@ export function buildBoardPanel(): BoardPanel {
     const box = el('div', { class: 'conn-src' }, el('h4', { text: `${T.board.handTitle}${hand.length ? ` (${hand.length})` : ''}` }));
     if (!hand.length) box.append(el('p', { class: 'hint', text: T.board.noHand }));
     for (const j of hand) {
-      const reason = j.handReason ? (T.board.reasons[j.handReason] ?? j.handReason) : '';
+      const reason = j.handKind === 'stuck' ? T.board.reasons.stuck : (j.handReason ?? '');
       const requeue = el('button', { class: 'ghost', type: 'button', text: T.board.requeue });
       const cancel = el('button', { class: 'ghost', type: 'button', text: T.board.cancel });
+      const done = el('button', { class: 'ghost', type: 'button', text: T.board.doneByHand });
       const act = (verb: string) => async () => {
+        requeue.disabled = cancel.disabled = done.disabled = true;
         const r = await call<{ error?: string }>('POST', `/api/jobs/${j.id}/${verb}`);
         notes.set(`job:${j.id}`, r.status === 200 ? '' : (T.board.errors[r.body?.error ?? ''] ?? T.connect.failed));
         void load();
       };
       requeue.addEventListener('click', act('requeue'));
       cancel.addEventListener('click', act('cancel'));
-      box.append(el('div', { class: 'conn-source' }, el('div', { class: 'conn-line' }, el('b', { text: j.label }), el('span', { text: `${j.ref ? ` · ${j.ref}` : ''} · ${reason}` }), requeue, cancel), el('p', { class: 'hint', role: 'status', text: notes.get(`job:${j.id}`) ?? '' })));
+      done.addEventListener('click', act('done'));
+      box.append(el('div', { class: 'conn-source' }, el('div', { class: 'conn-line' }, el('b', { text: j.label }), el('span', { text: `${j.ref ? ` · ${j.ref}` : ''} · ${reason}` }), requeue, done, cancel), el('p', { class: 'hint', role: 'status', text: notes.get(`job:${j.id}`) ?? '' })));
     }
     return box;
   }
@@ -118,7 +129,7 @@ export function buildBoardPanel(): BoardPanel {
           test.disabled = true;
           notes.set(`key:${k.role}`, T.board.testing);
           const r = await call<{ ok: boolean; tools: string[]; lastUsedAt: string | null }>('POST', '/api/jobs/keys/test', { role: k.role });
-          notes.set(`key:${k.role}`, r.status === 200 && r.body?.ok ? T.board.testOk(r.body.tools.join('، '), ago(r.body.lastUsedAt)) : T.board.testBad);
+          notes.set(`key:${k.role}`, r.status === 200 && r.body?.ok ? T.board.testOk(r.body.tools.join(T.board.comma), ago(r.body.lastUsedAt)) : T.board.testBad);
           void load();
         });
         const revoke = el('button', { class: 'ghost', type: 'button', text: T.board.revoke });
@@ -182,7 +193,7 @@ export function buildBoardPanel(): BoardPanel {
     const box = el('div', { class: 'conn-src' }, el('h4', { text: T.board.recent }));
     if (!recent.length) box.append(el('p', { class: 'hint', text: T.board.none }));
     const ul = el('ul', { class: 'conn-unlinked' });
-    for (const j of recent) ul.append(el('li', { text: `${j.label}${j.ref ? ` · ${j.ref}` : ''} · ${T.board.counts[j.status] ?? j.status}` }));
+    for (const j of recent) ul.append(el('li', { text: `${j.label}${j.ref ? ` · ${j.ref}` : ''} · ${T.board.statuses[j.status] ?? j.status}` }));
     if (recent.length) box.append(ul);
     return box;
   }
@@ -197,6 +208,7 @@ export function buildBoardPanel(): BoardPanel {
       active = false;
       if (timer) clearTimeout(timer);
       timer = null;
+      body.replaceChildren(); // ما بيضل شي بالشاشة (ولا المفتاح الجديد)
       fresh = null; // المفتاح الجديد ما بيضل بالذاكرة بعد سكر الدرج
     },
   };

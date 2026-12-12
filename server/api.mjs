@@ -151,7 +151,7 @@ export async function route({ method, path, query, principal, body, settings, to
     try {
       msg = await body();
     } catch (e) {
-      return e.status === 413 ? fail(413, 'bad_request') : mcp.parseError();
+      return mcp.parseError(e.status === 413); // JSON-RPC بكل الحالات
     }
     return mcp.handle(msg, principal);
   }
@@ -160,14 +160,13 @@ export async function route({ method, path, query, principal, body, settings, to
 }
 
 const UUID = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
-// مفتاح لكل دور: اسم ثابت وصلاحيات ضيّقة (المفتاح الجديد ما بيصنع مفاتيح ولا بيقرا غير لوحة الشغل)
-export const ROLE_KEYS = { hermes: { name: 'hermes', scopes: ['jobs:hermes'] }, claude: { name: 'claude-board', scopes: ['jobs:put', 'jobs:claude'] } };
 
 async function jobRoute({ method, path, query, principal, body, jobs, tokens, mcp }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
   const roles = jobs.roles();
-  const mine = rolesOf(principal.scopes, Object.fromEntries(Object.keys(roles).map((r) => [r, { scope: `jobs:${r}` }])));
+  const ROLE_KEYS = jobs.roleKeys(); // مفتاح لكل دور بالبيانات: اسم وصلاحيات ضيّقة (المفتاح الجديد ما بيصنع مفاتيح ولا بيقرا غير لوحة الشغل)
+  const mine = rolesOf(principal.scopes, roles);
   const run = async (fn) => {
     try {
       return { status: 200, body: await fn() };

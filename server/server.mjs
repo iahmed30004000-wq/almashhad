@@ -8,7 +8,7 @@ import { loadConfig } from './config.mjs';
 import { createPool, migrate } from './db.mjs';
 import { createAuth } from './auth.mjs';
 import { createSettings } from './settings.mjs';
-import { createTokens } from './tokens.mjs';
+import { SCOPES, createTokens } from './tokens.mjs';
 import { createLinks } from './links.mjs';
 import { createVault } from './vault.mjs';
 import { createGoogle } from './google.mjs';
@@ -310,7 +310,17 @@ export async function startFromEnv(env = process.env) {
   const notify = createNotify({ vault, siteUrl: env.PUBLIC_URL ?? '' });
   const jobs = createJobs({ pool, settings, types, notify });
   const mcp = createMcp({ jobs, version, roles: types.roles });
-  const sweeper = setInterval(() => jobs.sweep().catch((e) => console.error('sweep failed', e?.code ?? e?.message)), SWEEP_MS);
+  for (const r of Object.values(types.roles)) {
+    if (![r.scope, ...(r.key?.scopes ?? [])].every((s) => SCOPES.includes(s))) throw new Error(`jobtypes.json: صلاحية دور مش معروفة (${r.scope})`);
+  }
+  let sweeping = false; // ما بنبدأ كنسة وفي وحدة شغّالة
+  const sweeper = setInterval(() => {
+    if (sweeping) return;
+    sweeping = true;
+    jobs.sweep().catch((e) => console.error('sweep failed', e?.code ?? e?.message)).finally(() => {
+      sweeping = false;
+    });
+  }, SWEEP_MS);
   sweeper.unref();
   return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync, google, jobs, mcp }), pool, auth, config, settings, tokens, links, vault, google, importer, adsync, jobs, mcp, sweeper };
 }
