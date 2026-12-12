@@ -172,7 +172,7 @@ export function createJobs({ pool, settings, types, notify = null }) {
       });
     },
 
-    /** يأخذ أقدم شغلة لهالدور. بيرجّع null لو ما في. شغلة «بدّه إيد» اللي دورها البديل هالدور بتنأخذ كمان (أي نوع بديله هالدور، مثلاً Claude)، بس مش اللي فشلت عنده. */
+    /** يأخذ أقدم شغلة لهالدور. بيرجّع null لو ما في. شغلة «بدّه إيد» (أو منتظرة أكتر من jobs.waitingMinutes) اللي دورها البديل هالدور بتنأخذ كمان (وشغل الدور نفسه أول) (أي نوع بديله هالدور، مثلاً Claude)، بس مش اللي فشلت عنده. */
     async take({ role, types: only }, actor) {
       if (typeof role !== 'string' || !Object.hasOwn(ROLES, role)) throw err(FORBIDDEN, 'forbidden');
       let list = Object.keys(TYPES);
@@ -181,16 +181,16 @@ export function createJobs({ pool, settings, types, notify = null }) {
         list = list.filter((t) => only.includes(t));
       }
       const stuckMin = await settings.get('jobs.stuckMinutes');
-      const waitMin = await settings.get('jobs.waitingMinutes');
+      const waitMin = await settings.get('jobs.waitingMinutes'); // منتظرة وما حدا أخدها هالمدة: البديل بياخدها كمان (قاعدة أحمد: أي خطوة عالقة بتنعمل)؛ شغل الدور نفسه أول
       return inTx(async (c) => {
         const r = (
           await c.query(
             `WITH pick AS (
                SELECT id, status AS was, role AS was_role FROM job
                 WHERE type = ANY($3) AND ((status = 'queued' AND role = $1)
-                   OR (status = 'queued' AND fallback_role = $1 AND role <> $1 AND queued_at < now() - make_interval(mins => $4)) -- منتظرة وما حدا أخدها: البديل بياخدها (قاعدة أحمد: أي خطوة عالقة بتنعمل)
+                   OR (status = 'queued' AND fallback_role = $1 AND role <> $1 AND queued_at < now() - make_interval(mins => $4))
                    OR (status = 'needs_hand' AND fallback_role = $1 AND role <> $1))
-                ORDER BY queued_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
+                ORDER BY (role <> $1), queued_at, id LIMIT 1 FOR UPDATE SKIP LOCKED)
              UPDATE job j SET status = 'running', role = $1, taken_by = $2, taken_at = now(), heartbeat_at = now(), progress = NULL, attempts = j.attempts + 1, hand_kind = NULL, hand_reason = NULL, hand_at = NULL, notified_at = NULL
                FROM pick WHERE j.id = pick.id RETURNING j.*, pick.was, pick.was_role`,
             [role, actor, list, waitMin],
@@ -256,7 +256,7 @@ export function createJobs({ pool, settings, types, notify = null }) {
      */
     async sweep() {
       const stuckMin = await settings.get('jobs.stuckMinutes');
-      const waitMin = await settings.get('jobs.waitingMinutes');
+      const waitMin = await settings.get('jobs.waitingMinutes'); // منتظرة وما حدا أخدها هالمدة: البديل بياخدها كمان (قاعدة أحمد: أي خطوة عالقة بتنعمل)؛ شغل الدور نفسه أول
       const { stuck, waiting } = await inTx(async (c) => {
         const a = (await c.query("UPDATE job SET status = 'needs_hand', hand_kind = 'stuck', hand_at = now(), notified_at = now() WHERE status = 'running' AND heartbeat_at < now() - make_interval(mins => $1) RETURNING *", [stuckMin])).rows;
         const b = (await c.query("UPDATE job SET notified_at = now() WHERE status = 'queued' AND notified_at IS NULL AND queued_at < now() - make_interval(mins => $1) RETURNING *", [waitMin])).rows;
