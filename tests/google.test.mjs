@@ -112,14 +112,39 @@ describe('createGoogle', () => {
     };
     const r = await createGoogle({ vault, fetchImpl }).check();
     expect(r.files.map((f) => f.name)).toEqual(['مجلد', 'سجل']);
+    expect(JSON.stringify(r)).not.toContain('"id"'); // معرّفات الملفات ما بترجع
     expect(r.firstSheet).toMatchObject({ name: 'سجل', tabs: ["ورقة 'أولى'"], tab: "ورقة 'أولى'" });
     expect(r.firstSheet.headers.slice(0, 2)).toEqual(['الكود', 'المنتج']);
-    expect(r.firstSheet.headers[2].length).toBe(80);
+    expect(r.firstSheet.headers[2].length).toBe(40);
     expect(decodeURIComponent(urls.find((u) => u.includes('/values/')))).toContain("/values/'ورقة ''أولى'''!1:1");
   });
   it('فحص القراءة بدون ملفات: قائمة فاضية وبدون شيت؛ ومفتاح ناقص: خطأ واضح', async () => {
     const fetchImpl = async (url) => (String(url).startsWith('https://oauth2') ? json({ access_token: 't', expires_in: 3600 }) : json({ files: [] }));
     expect(await createGoogle({ vault, fetchImpl }).check()).toEqual({ files: [], firstSheet: null });
+    const denied = async (url) => (String(url).startsWith('https://oauth2') ? json({ access_token: 't', expires_in: 3600 }) : json({}, 403));
+    await expect(createGoogle({ vault, fetchImpl: denied }).check()).rejects.toMatchObject({ code: 'google_denied' });
     await expect(createGoogle({ vault: { get: async () => null }, fetchImpl }).check()).rejects.toMatchObject({ code: 'google_key_missing' });
+  });
+
+  it('فحص القراءة: الصف الأول بقناع للأرقام الطويلة، أعمدة محدودة، ونداء واحد بالمرة', async () => {
+    let lists = 0;
+    const fetchImpl = async (url) => {
+      const u = String(url);
+      if (u.startsWith('https://oauth2.googleapis.com/token')) return json({ access_token: 'tok', expires_in: 3600 });
+      if (u.startsWith('https://www.googleapis.com/drive/v3/files?')) {
+        lists++;
+        await new Promise((r) => setTimeout(r, 20));
+        return json({ files: [{ id: ID, name: 'سجل', mimeType: 'application/vnd.google-apps.spreadsheet' }] });
+      }
+      if (u.includes('?fields=sheets.properties.title')) return json({ sheets: [{ properties: { title: 'A' } }] });
+      if (u.includes('/values/')) return json({ values: [['ahmad', '0791234567', ...Array.from({ length: 40 }, (_, i) => `c${i}`)]] });
+      throw new Error('unexpected ' + u);
+    };
+    const g = createGoogle({ vault, fetchImpl });
+    const [a, b] = await Promise.all([g.check(), g.check()]);
+    expect(lists).toBe(1);
+    expect(a).toEqual(b);
+    expect(a.firstSheet.headers).toHaveLength(15);
+    expect(a.firstSheet.headers.slice(0, 2)).toEqual(['ahmad', '••••']);
   });
 });
