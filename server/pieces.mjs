@@ -10,10 +10,20 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REF_RE = /^[A-Za-z0-9._-]{1,100}$/;
 const CODE_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$/;
 const MAX_MS = 6 * 60 * 60 * 1000; // تقني: أقصى موضع قص (6 ساعات بالميلي ثانية)
+const NAME_MAX = 120; // تقني: أقصى طول لاسم القطعة (نفس قيد العمود)
 const MAX_PER_JOB = 200; // تقني: أقصى قطع تتسجّل من شغلة وحدة (حماية من حلقة)
 const MAX_LIST = 200; // تقني: أقصى عدد بالقائمة
 const DEFAULT_LIST = 50; // تقني: العدد الافتراضي بالقائمة
 
+/** اسم القطعة: نص قصير نظيف، ما بيشبه رقم تلفون ولا فيه رموز تحكّم */
+const cleanName = (n) => {
+  if (n === undefined || n === null) return null;
+  if (typeof n !== 'string' || n.length > NAME_MAX * 4) throw err(BAD_INPUT, 'bad_name'); // تقني: الفحص الأولي قبل التنضيف (حروف مركّبة)
+  const v = n.toWellFormed().normalize('NFKC').replace(/[\p{Cc}\p{Cf}]/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (!v || Array.from(v).length > NAME_MAX) throw err(BAD_INPUT, 'bad_name');
+  if (looksPhone(v)) throw err(BAD_INPUT, 'customer_data');
+  return v;
+};
 const err = (status, error) => Object.assign(new Error(error), { status });
 /** نفس الملف بروابط مختلفة (?usp=sharing، #…) = نفس القطعة: بنشيل الاستعلام والجزء لروابط /d/<id> */
 const normDrive = (u) => {
@@ -38,6 +48,7 @@ export function createPieces({ pool, jobs, types }) {
     sourceRef: r.source_ref,
     fromMs: r.from_ms,
     toMs: r.to_ms,
+    name: r.name ?? null,
     durationMs: r.duration_ms,
     driveUrl: r.drive_url,
     jobId: r.job_id,
@@ -57,9 +68,10 @@ export function createPieces({ pool, jobs, types }) {
     sources: () => ({ ...SOURCES }),
 
     /** قطعة من شغلة المنفّذ الشغّالة: المصدر من نوع الشغلة، والمنتج من payload.product أو من الطلب (لازم يكون موجود). */
-    async add({ jobId, type, fromMs, toMs, durationMs, driveUrl, product, sourceRef }, actor) {
+    async add({ jobId, type, fromMs, toMs, durationMs, driveUrl, product, sourceRef, name }, actor) {
       if (typeof jobId !== 'string' || !UUID.test(jobId)) throw err(NOT_FOUND, 'not_found');
       if (!has(TYPES, type)) throw err(BAD_INPUT, 'bad_piece_type');
+      const nm = cleanName(name);
       const checked = jobs.driveUrl(driveUrl);
       if (!checked) throw err(BAD_INPUT, 'drive_url_required');
       const url = normDrive(checked);
@@ -99,7 +111,7 @@ export function createPieces({ pool, jobs, types }) {
         const dur = to !== null ? to - from : (durationMs ?? null);
         let row;
         try {
-          row = (await client.query('INSERT INTO piece (product_id, type, source, source_ref, from_ms, to_ms, duration_ms, drive_url, job_id, made_by) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *', [productId, type, src, ref, from, to, dur, url, jobId, actor])).rows[0];
+          row = (await client.query('INSERT INTO piece (product_id, type, source, source_ref, from_ms, to_ms, duration_ms, drive_url, job_id, made_by, name) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *', [productId, type, src, ref, from, to, dur, url, jobId, actor, nm])).rows[0];
         } catch (e) {
           if (e.code === '23505') throw err(CONFLICT, 'duplicate_piece'); // نفس الملف أو نفس القص
           throw e;
@@ -113,6 +125,59 @@ export function createPieces({ pool, jobs, types }) {
       } finally {
         client.release();
       }
+    },
+
+    /** شغلة «تصنيف وتسمية» (classifies بـjobtypes.json) بتحط اسم القطعة وبتصحّح نوعها. القطعة جاهزة ومنتجها نفس منتج الشغلة (لو الشغلة إلها منتج). */
+    async classify({ jobId, pieceId, name, type }, actor) {
+      if (typeof jobId !== 'string' || !UUID.test(jobId) || typeof pieceId !== 'string' || !UUID.test(pieceId)) throw err(NOT_FOUND, 'not_found');
+      const nm = cleanName(name);
+      if (type !== undefined && type !== null && !has(TYPES, type)) throw err(BAD_INPUT, 'bad_piece_type');
+      if (nm === null && (type === undefined || type === null)) throw err(BAD_INPUT, 'nothing_to_change');
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN');
+        const j = (await client.query('SELECT type, status, taken_by, payload FROM job WHERE id = $1 FOR UPDATE', [jobId])).rows[0];
+        if (!j) throw err(NOT_FOUND, 'not_found');
+        if (!jobs.classifies(j.type)) throw err(BAD_INPUT, 'not_a_classify_job');
+        if (j.status !== 'running' || j.taken_by !== actor) throw err(CONFLICT, 'not_yours');
+        const p = (await client.query(`${SELECT} WHERE p.id = $1 FOR UPDATE OF p`, [pieceId])).rows[0];
+        if (!p || p.state !== 'ready') throw err(NOT_FOUND, 'not_found');
+        const jobCode = j.payload?.product ?? null;
+        // شغلة بمنتج ← قطع منتجها بس؛ شغلة بلا منتج ← قطع «عام» بس (نفس اللي بتشوفه pieces_to_classify)
+        if (jobCode === null ? p.product_code !== null : p.product_code === null || String(jobCode).toLowerCase() !== p.product_code.toLowerCase()) throw err(BAD_INPUT, 'product_mismatch');
+        if (nm !== null && p.name !== null) throw err(CONFLICT, 'already_named'); // ما بنكتب فوق اسم موجود
+        const newType = type ?? p.type;
+        if (!TYPES[newType].sources.includes(p.source)) throw err(BAD_INPUT, 'source_not_allowed');
+        // نفس قاعدة add: القطعة الحقيقية المقصوصة لازم مدى ومصدر (وإلا ما في قفل تكرار)
+        if (p.source === 'real' && !TYPES[newType].raw && (p.from_ms === null || p.source_ref === null)) throw err(BAD_INPUT, 'cut_needs_range_and_source');
+        let row;
+        try {
+          row = (await client.query('UPDATE piece SET name = COALESCE($2, name), type = $3 WHERE id = $1 RETURNING *', [pieceId, nm, newType])).rows[0];
+        } catch (e) {
+          if (e.code === '23505') throw err(CONFLICT, 'duplicate_piece'); // النوع الجديد بيتصادم مع قطعة بنفس القص
+          throw e;
+        }
+        await recordEvent(client, { actor, verb: 'piece.classify', entity: 'piece', entityId: pieceId, summary: `${p.type}${newType !== p.type ? ` -> ${newType}` : ''}${nm ? ' named' : ''}` });
+        await client.query('COMMIT');
+        return view({ ...row, product_code: p.product_code });
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        client.release();
+      }
+    },
+
+    /** القطع الجاهزة بلا اسم لمنتج شغلة التصنيف اللي أخدها المنفّذ (أو «عام» لو الشغلة بلا منتج): الشغلة بتشوف هاي بس، مش البنك كله. */
+    async toClassify({ jobId }, actor) {
+      if (typeof jobId !== 'string' || !UUID.test(jobId)) throw err(NOT_FOUND, 'not_found');
+      const j = (await pool.query('SELECT type, status, taken_by, payload FROM job WHERE id = $1', [jobId])).rows[0];
+      if (!j) throw err(NOT_FOUND, 'not_found');
+      if (!jobs.classifies(j.type)) throw err(BAD_INPUT, 'not_a_classify_job');
+      if (j.status !== 'running' || j.taken_by !== actor) throw err(CONFLICT, 'not_yours');
+      const code = j.payload?.product ?? null;
+      const rows = (await pool.query(`${SELECT} WHERE p.state = 'ready' AND p.name IS NULL AND ($1::text IS NULL AND p.product_id IS NULL OR lower(pr.code) = lower($1)) ORDER BY p.created_at, p.id LIMIT $2`, [typeof code === 'string' ? code : null, DEFAULT_LIST])).rows;
+      return rows.map((r) => ({ id: r.id, type: r.type, label: TYPES[r.type]?.label ?? r.type, source: r.source, sourceRef: r.source_ref, fromMs: r.from_ms, toMs: r.to_ms, durationMs: r.duration_ms, driveUrl: r.drive_url }));
     },
 
     async list({ product, type, source, state, limit } = {}) {

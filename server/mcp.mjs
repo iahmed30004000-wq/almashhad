@@ -36,7 +36,19 @@ const TOOLS = {
   },
   add_piece: {
     description: 'Register one finished bank piece while you work on a cut or flow_clip job you took: its piece type (the exact type names are in your setup text), the Google Drive link of the piece file, and for cuts the from_ms/to_ms inside the source video (cut pieces other than the whole raw video need a range and the source of the job). The product comes from the job (pass product only if the job has none; a different one is refused). Upload to Drive first, then call this, one call per piece.',
-    schema: obj({ job_id: str('the job you took'), type: str('piece type'), drive_url: str('https Google Drive/Docs link of the piece file'), from_ms: { type: 'integer', description: 'cut start in the source video (ms)' }, to_ms: { type: 'integer', description: 'cut end (ms)' }, duration_ms: { type: 'integer', description: 'clip length in ms (AI clips, which have no cut range)' }, product: str('product code, only if the job does not carry it'), source_ref: str('short code of the source link/video') }, ['job_id', 'type', 'drive_url']),
+    schema: obj({ job_id: str('the job you took'), type: str('piece type'), drive_url: str('https Google Drive/Docs link of the piece file'), from_ms: { type: 'integer', description: 'cut start in the source video (ms)' }, to_ms: { type: 'integer', description: 'cut end (ms)' }, duration_ms: { type: 'integer', description: 'clip length in ms (AI clips, which have no cut range)' }, name: str('short piece name, optional (max 120 characters)'), product: str('product code, only if the job does not carry it'), source_ref: str('short code of the source link/video') }, ['job_id', 'type', 'drive_url']),
+    need: (_s, roles) => roles.length > 0,
+    pieces: true,
+  },
+  pieces_to_classify: {
+    description: 'While you work on a classify_name job you took: the ready bank pieces of the job product that still have no name (up to 50), with their id, type, source, range and Drive link.',
+    schema: obj({ job_id: str('the classify_name job you took') }, ['job_id']),
+    need: (_s, roles) => roles.length > 0,
+    pieces: true,
+  },
+  classify_piece: {
+    description: 'While you work on a classify_name job you took: give one bank piece (by its piece id from pieces_to_classify) a short name and, if needed, the right piece type. The piece must belong to the product of the job. Never put customer names or phones in the name.',
+    schema: obj({ job_id: str('the classify_name job you took'), piece_id: str('piece id'), name: str('short piece name (max 120 characters)'), type: str('corrected piece type, optional') }, ['job_id', 'piece_id']),
     need: (_s, roles) => roles.length > 0,
     pieces: true,
   },
@@ -92,7 +104,11 @@ export function createMcp({ jobs, pieces = null, version = 'dev', roles }) {
         case 'fail_work':
           return text(await jobs.fail(String(a.id ?? ''), principal.name, a.reason));
         case 'add_piece':
-          return text(await pieces.add({ jobId: String(a.job_id ?? ''), type: a.type, fromMs: a.from_ms, toMs: a.to_ms, durationMs: a.duration_ms, driveUrl: a.drive_url, product: a.product, sourceRef: a.source_ref }, principal.name));
+          return text(await pieces.add({ jobId: String(a.job_id ?? ''), type: a.type, fromMs: a.from_ms, toMs: a.to_ms, durationMs: a.duration_ms, driveUrl: a.drive_url, product: a.product, sourceRef: a.source_ref, name: a.name }, principal.name));
+        case 'pieces_to_classify':
+          return text(await pieces.toClassify({ jobId: String(a.job_id ?? '') }, principal.name));
+        case 'classify_piece':
+          return text(await pieces.classify({ jobId: String(a.job_id ?? ''), pieceId: String(a.piece_id ?? ''), name: a.name, type: a.type }, principal.name));
         case 'list_pieces':
           return text(await pieces.list({ product: a.product, type: a.type, source: a.source, state: a.state, limit: a.limit }));
         case 'put_work':
