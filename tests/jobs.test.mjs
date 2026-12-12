@@ -299,13 +299,37 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     const rows = Object.fromEntries((await pool.query('SELECT id, status, hand_kind FROM job')).rows.map((r) => [r.id, r]));
     expect(rows[m.id]).toMatchObject({ status: 'needs_hand', hand_kind: 'stuck' });
     expect(rows[v.id].status).toBe('running'); // النبضة أنقذتها
-    // اللقطات: بديلها Claude بياخدها (والمونتاج لأ)
-    expect((await tool(claude, 'take_work')).v).toMatchObject({ id: c.id, type: 'clips', viaFallback: true });
+    // كل أنواع الشغل بديلها Claude: العالق (المونتاج) واللقطات الاتنين بيأخدهم
+    const got = [(await tool(claude, 'take_work')).v, (await tool(claude, 'take_work')).v];
+    expect(got.map((x) => x.id).sort()).toEqual([c.id, m.id].sort());
+    expect(got.every((x) => x.viaFallback === true)).toBe(true);
     expect((await tool(claude, 'take_work')).v).toBe('no_work');
-    // هيرمز القديم ما بيقدر ينهي لقطات اللي أخدها Claude
+    // هيرمز القديم ما بيقدر ينهي شغلة أخدها Claude
     expect((await tool(hermes, 'finish_work', { id: c.id, drive_url: DRIVE })).v).toBe('not_yours');
-    // المونتاج العالق: لو هيرمز رجع وأنهاه قبل ما حدا يأخذه، بينقبل
-    expect((await tool(hermes, 'finish_work', { id: m.id, drive_url: DRIVE, result: 'خلص' })).v).toMatchObject({ status: 'done' });
+    expect((await tool(hermes, 'finish_work', { id: m.id, drive_url: DRIVE, result: 'خلص' })).v).toBe('not_yours');
+    // Claude بينهي اللي أخدها
+    expect((await tool(claude, 'finish_work', { id: m.id, drive_url: DRIVE, result: 'خلص' })).v).toMatchObject({ status: 'done' });
+    await reset();
+  });
+
+  it('كل نوع شغل بديله Claude (قاعدة أحمد): الفاشلة بتروح لطابور Claude، وأحمد بينعلم', async () => {
+    await reset();
+    const def = await jobs.types();
+    for (const [name, d] of Object.entries(def)) expect(d.fallbackRole, name).toBe('claude');
+    for (const type of Object.keys(def)) await jobs.put({ type, ref: `FB-${type}` }, 'test');
+    for (const type of Object.keys(def)) {
+      const t = (await tool(hermes, 'take_work', { types: [type] })).v;
+      expect(t.type).toBe(type);
+    }
+    await pool.query("UPDATE job SET heartbeat_at = now() - interval '21 minutes'"); // علقوا كلهم: رسالة وحدة للدفعة
+    alerts.length = 0;
+    expect(await jobs.sweep()).toBe(Object.keys(def).length);
+    expect(alerts.length).toBe(1);
+    const taken = [];
+    for (let i = 0; i < Object.keys(def).length; i++) taken.push((await tool(claude, 'take_work')).v);
+    expect(taken.map((x) => x.type).sort()).toEqual(Object.keys(def).sort());
+    expect(taken.every((x) => x.viaFallback)).toBe(true);
+    expect((await tool(claude, 'take_work')).v).toBe('no_work');
     await reset();
   });
 
