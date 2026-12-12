@@ -25,6 +25,9 @@ interface PieceSummary {
   types: Record<string, { label: string; raw: boolean; sources?: string[] }>;
   sources: Record<string, string>;
 }
+interface GapRow { type: string; label: string; need: number; needReal: number; needAi: number; haveReal: number; haveAi: number; missingReal: number; missingAi: number; pendingAi: number; credits: number }
+interface GapProduct { product: string; name: string; types: GapRow[]; totals: { toQueueAi: number; credits: number; pendingAi: number }; action: string }
+interface Gap { settings: { targetVideos: number; aiSharePct: number }; products: GapProduct[] }
 interface RoleKey {
   role: string;
   label: string;
@@ -61,29 +64,34 @@ export function buildBoardPanel(): BoardPanel {
   let recent: Job[] = [];
   let keys: RoleKey[] = [];
   let pieces: PieceSummary | null = null;
+  let gap: Gap | null = null;
+  let gapProduct = '';
+  let gapConfirm = false;
   let failedLoad = false;
   let fresh: { role: string; token: string } | null = null; // المفتاح الجديد: بالذاكرة وبالشاشة لحد ما يتغيّر الدرج
   const notes = new Map<string, string>();
 
   const typing = (): boolean => {
     const a = document.activeElement;
-    return !!a && body.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
+    return !!a && body.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT');
   };
 
   async function load(): Promise<void> {
-    const [s, h, r, k, pc] = await Promise.all([
+    const [s, h, r, k, pc, gp] = await Promise.all([
       call<{ summary: Record<string, number> }>('GET', '/api/jobs/summary'),
       call<{ jobs: Job[] }>('GET', `/api/jobs?status=needs_hand&limit=${HAND_SHOWN}`),
       call<{ jobs: Job[] }>('GET', `/api/jobs?limit=${RECENT}`),
       call<{ keys: RoleKey[] }>('GET', '/api/jobs/keys'),
       call<PieceSummary>('GET', '/api/pieces/summary'),
+      call<Gap>('GET', '/api/pieces/gap'),
     ]);
-    failedLoad = !(s.body && h.body && r.body && k.body && pc.body);
+    failedLoad = !(s.body && h.body && r.body && k.body && pc.body && gp.body);
     if (s.body) summary = s.body.summary;
     if (h.body) hand = h.body.jobs;
     if (r.body) recent = r.body.jobs;
     if (k.body) keys = k.body.keys;
     if (pc.body) pieces = pc.body;
+    if (gp.body) gap = gp.body;
     render();
     schedule();
   }
@@ -95,7 +103,7 @@ export function buildBoardPanel(): BoardPanel {
 
   function render(): void {
     if (!active || typing()) return;
-    body.replaceChildren(el('p', { class: 'hint', text: T.board.help }), ...(failedLoad ? [el('p', { class: 'hint warn', role: 'status', text: T.board.loadFailed })] : []), countsBox(), handBox(), piecesBox(), keysBox(), setupBox(), recentBox());
+    body.replaceChildren(el('p', { class: 'hint', text: T.board.help }), ...(failedLoad ? [el('p', { class: 'hint warn', role: 'status', text: T.board.loadFailed })] : []), countsBox(), handBox(), piecesBox(), gapBox(), keysBox(), setupBox(), recentBox());
   }
 
   const countsBox = (): HTMLElement => el('p', { class: 'hint', text: Object.entries(T.board.counts).map(([k, v]) => `${v} ${summary[k] ?? 0}`).join(' · ') });
@@ -138,6 +146,48 @@ export function buildBoardPanel(): BoardPanel {
       for (const [t, def] of Object.entries(pieces.types)) tbl.append(el('tr', {}, el('td', { text: def.label }), ...srcs.map((s) => el('td', { text: def.sources?.includes(s) ? String(total.get(`${t}|${s}`) ?? 0) : T.board.pieces.na }))));
       box.append(tbl, el('p', { class: 'hint', text: T.board.pieces.products(products.size) }));
     }
+    return box;
+  }
+
+  function gapBox(): HTMLElement {
+    const G = T.board.gap;
+    const box = el('div', { class: 'conn-src' }, el('h4', { text: G.title }));
+    if (!gap || !gap.products.length) {
+      box.append(el('p', { class: 'hint', text: G.none }));
+      return box;
+    }
+    if (!gap.products.some((p) => p.product === gapProduct)) gapProduct = gap.products[0].product;
+    const sel = el('select', { 'aria-label': G.product });
+    for (const p of gap.products) sel.append(el('option', { value: p.product, text: p.name && p.name !== p.product ? `${p.product} · ${p.name}` : p.product }));
+    sel.value = gapProduct;
+    sel.addEventListener('change', () => {
+      gapProduct = sel.value;
+      gapConfirm = false;
+      render();
+    });
+    const cur = gap.products.find((p) => p.product === gapProduct) as GapProduct;
+    const tbl = el('table', { class: 'conn-table' }, el('tr', {}, ...[G.type, G.need, G.real, G.ai, G.credits].map((h) => el('th', { text: h }))));
+    for (const r of cur.types) tbl.append(el('tr', {}, el('td', { text: r.label }), el('td', { text: String(r.need) }), el('td', { text: G.haveOf(r.haveReal, r.missingReal) }), el('td', { text: `${G.haveOf(r.haveAi, r.missingAi)}${r.pendingAi ? ` · ${G.pending(r.pendingAi)}` : ''}` }), el('td', { text: String(r.credits) })));
+    box.append(el('p', { class: 'hint', text: G.head(gap.settings.targetVideos, gap.settings.aiSharePct) }), sel, tbl, el('p', { class: 'hint', text: G.actions[cur.action] ?? '' }));
+    if (cur.action === 'queue_flow' && cur.totals.toQueueAi > 0) {
+      const clips = cur.totals.toQueueAi;
+      const btn = el('button', { class: 'ghost', type: 'button', text: gapConfirm ? G.confirm(clips, cur.totals.credits) : G.queue(clips, cur.totals.credits) });
+      btn.addEventListener('click', async () => {
+        if (!gapConfirm) {
+          gapConfirm = true;
+          render();
+          return;
+        }
+        btn.disabled = true;
+        gapConfirm = false;
+        const r = await call<{ queued: number; clips: number; credits: number }>('POST', '/api/pieces/queue-flow', { product: cur.product });
+        notes.set('gap', r.status === 200 && r.body ? (r.body.queued ? G.queued(r.body.queued, r.body.clips, r.body.credits) : G.queuedNone) : G.failed);
+        void load();
+      });
+      box.append(btn);
+    }
+    const note = notes.get('gap');
+    if (note) box.append(el('p', { class: 'hint', role: 'status', text: note }));
     return box;
   }
 

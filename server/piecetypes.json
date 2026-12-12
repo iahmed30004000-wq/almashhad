@@ -1,14 +1,79 @@
 {
-  "_": "بنك القطع: بيانات مش كود. types: label = الاسم بالواجهة، sources = مصادر مسموحة لهالنوع (real حقيقي · ai ذكاء اصطناعي)، raw = مادة خام (فيديو كامل) مش قطعة بتدخل التجميع. sources: أسماء المصادر.",
+  "_": "بنك القطع: بيانات مش كود. types: label = الاسم بالواجهة، sources = مصادر مسموحة لهالنوع (real حقيقي · ai ذكاء اصطناعي)، raw = مادة خام (فيديو كامل) مش قطعة بتدخل التجميع. sources: أسماء المصادر. perVideo = كم قطعة من هالنوع بالفيديو الوحد (0 = ما بنحتسبه بالناقص). cap = سقف استخدام ثابت (الهوك مرة وحدة)، capSetting = اسم إعداد السقف بـsettings.mjs.",
   "types": {
-    "hook_related": { "label": "هوك مرتبط بالمنتج", "sources": ["real", "ai"] },
-    "hook_unrelated": { "label": "هوك غير مرتبط", "sources": ["real", "ai"] },
-    "intrusive_related": { "label": "لقطة دخيلة مرتبطة", "sources": ["real", "ai"] },
-    "product_clip": { "label": "لقطة فيديو المنتج", "sources": ["real", "ai"] },
-    "explain_scene": { "label": "مشهد شرح", "sources": ["real", "ai"] },
-    "ending": { "label": "نهاية", "sources": ["real", "ai"] },
-    "cta": { "label": "CTA", "sources": ["real", "ai"] },
-    "raw_related": { "label": "فيديو كامل مرتبط (مادة خام)", "sources": ["real"], "raw": true }
+    "hook_related": {
+      "label": "هوك مرتبط بالمنتج",
+      "sources": [
+        "real",
+        "ai"
+      ],
+      "perVideo": 1,
+      "cap": 1
+    },
+    "hook_unrelated": {
+      "label": "هوك غير مرتبط",
+      "sources": [
+        "real",
+        "ai"
+      ],
+      "perVideo": 0,
+      "cap": 1
+    },
+    "intrusive_related": {
+      "label": "لقطة دخيلة مرتبطة",
+      "sources": [
+        "real",
+        "ai"
+      ],
+      "perVideo": 1,
+      "capSetting": "bank.capIntrusive"
+    },
+    "product_clip": {
+      "label": "لقطة فيديو المنتج",
+      "sources": [
+        "real",
+        "ai"
+      ],
+      "perVideo": 3,
+      "capSetting": "bank.capProductClip"
+    },
+    "explain_scene": {
+      "label": "مشهد شرح",
+      "sources": [
+        "real",
+        "ai"
+      ],
+      "perVideo": 3,
+      "capSetting": "bank.capExplainScene"
+    },
+    "ending": {
+      "label": "نهاية",
+      "sources": [
+        "real",
+        "ai"
+      ],
+      "perVideo": 1,
+      "capSetting": "bank.capEnding"
+    },
+    "cta": {
+      "label": "CTA",
+      "sources": [
+        "real",
+        "ai"
+      ],
+      "perVideo": 1,
+      "capSetting": "bank.capCta"
+    },
+    "raw_related": {
+      "label": "فيديو كامل مرتبط (مادة خام)",
+      "sources": [
+        "real"
+      ],
+      "raw": true
+    }
   },
-  "sources": { "real": "حقيقي", "ai": "ذكاء اصطناعي" }
+  "sources": {
+    "real": "حقيقي",
+    "ai": "ذكاء اصطناعي"
+  }
 }

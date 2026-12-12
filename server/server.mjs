@@ -17,6 +17,8 @@ import { createAdSync } from './adsync.mjs';
 import { createJobs } from './jobs.mjs';
 import { createMcp } from './mcp.mjs';
 import { createPieces } from './pieces.mjs';
+import { createBank } from './bank.mjs';
+import { DEFS } from './settings.mjs';
 import { createNotify } from './notify.mjs';
 import { API_PREFIXES, principalOfSession, route } from './api.mjs';
 
@@ -117,7 +119,7 @@ const sameOriginJson = (req) => isJson(req) && sameOrigin(req);
  * options.auth: مخرجات createAuth أو null (بدون دخول: تطوير وفحص المتصفح). options.pool: للـ health.
  * بدون auth الموقع مفتوح؛ وبالإنتاج loadConfig بيمنع هالحالة إلا بـ ALLOW_OPEN=1.
  */
-export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null, adsync = null, google = null, jobs = null, mcp = null, pieces = null } = {}) {
+export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null, adsync = null, google = null, jobs = null, mcp = null, pieces = null, bank = null } = {}) {
   let dbCache = { at: 0, v: 'off' };
   const dbState = async () => {
     if (!pool) return 'off';
@@ -220,6 +222,7 @@ export function createApp({ auth = null, pool = null, trustProxy = false, settin
             jobs,
             mcp,
             pieces,
+            bank,
             body: async () => {
               try {
                 return JSON.parse(await readBody(req));
@@ -318,7 +321,14 @@ export async function startFromEnv(env = process.env) {
   for (const [name, t] of Object.entries(types.types)) {
     if (t.produces !== undefined && !Object.hasOwn(pieceTypes.sources, t.produces)) throw new Error(`jobtypes.json: produces مش معروف بالنوع ${name}`);
   }
+  for (const [name, t] of Object.entries(pieceTypes.types)) {
+    if (t.raw) continue;
+    if (!Number.isInteger(t.perVideo) || t.perVideo < 0) throw new Error(`piecetypes.json: perVideo لازم رقم صحيح للنوع ${name}`);
+    const okCap = (Number.isInteger(t.cap) && t.cap > 0) !== Boolean(t.capSetting);
+    if (t.perVideo > 0 && (!okCap || (t.capSetting && !DEFS.some((d) => d.key === t.capSetting)))) throw new Error(`piecetypes.json: سقف النوع ${name} لازم cap رقم أو capSetting إعداد معروف`);
+  }
   const pieces = createPieces({ pool, jobs, types: pieceTypes });
+  const bank = createBank({ pool, settings, jobs, types: pieceTypes });
   const mcp = createMcp({ jobs, pieces, version, roles: types.roles });
   for (const r of Object.values(types.roles)) {
     if (![r.scope, ...(r.key?.scopes ?? [])].every((s) => SCOPES.includes(s))) throw new Error(`jobtypes.json: صلاحية دور مش معروفة (${r.scope})`);
@@ -337,7 +347,7 @@ export async function startFromEnv(env = process.env) {
     });
   }, SWEEP_MS);
   sweeper.unref();
-  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync, google, jobs, mcp, pieces }), pool, auth, config, settings, tokens, links, vault, google, importer, adsync, jobs, mcp, pieces, sweeper };
+  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync, google, jobs, mcp, pieces, bank }), pool, auth, config, settings, tokens, links, vault, google, importer, adsync, jobs, mcp, pieces, sweeper };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

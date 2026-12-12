@@ -10,6 +10,15 @@ export const DEFS = [
   { key: 'auth.windowMinutes', def: 15, min: 1, max: 120, sessionOnly: true }, // نافذة العدّ بالدقايق
   { key: 'jobs.stuckMinutes', def: 20, min: 4, max: 600, sessionOnly: true }, // شغلة شغّالة بلا نبضة هالمدة بالدقايق = «بدّه إيد»
   { key: 'jobs.waitingMinutes', def: 60, min: 5, max: 1440, sessionOnly: true }, // شغلة منتظرة وما حدا أخدها هالمدة = «بدّه إيد» (غالباً المنفّذ واقف)
+  { key: 'bank.targetVideos', def: 200, min: 1, max: 5000, sessionOnly: true }, // هدف الفيديوهات لكل منتج (بيحدّد كم قطعة لازم من كل نوع)
+  { key: 'bank.aiSharePct', def: 25, min: 0, max: 100, sessionOnly: true }, // حصة الذكاء الاصطناعي من البنك بالمية (الباقي حقيقي)
+  { key: 'bank.flowCreditsPerClip', def: 24, min: 1, max: 1000, sessionOnly: true }, // رصيد فلو للقطة وحدة (8 ثواني)
+  { key: 'bank.flowBatch', def: 8, min: 1, max: 100, sessionOnly: true }, // كم لقطة بشغلة «لقطات» وحدة
+  { key: 'bank.capExplainScene', def: 10, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام لمشهد شرح بفيديوهات مختلفة
+  { key: 'bank.capProductClip', def: 8, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للقطة فيديو المنتج
+  { key: 'bank.capIntrusive', def: 10, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للقطة دخيلة
+  { key: 'bank.capEnding', def: 20, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للنهاية (افتراض مؤقت بانتظار رقم أحمد)
+  { key: 'bank.capCta', def: 20, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للـCTA
   { key: 'sync.lookbackDays', def: 14, min: 1, max: 180, sessionOnly: true }, // كم يوم لورا بتسحب نتائج الإعلانات بكل مرة (الأرقام بتنضج بعد أيام فبنعيد سحب الأخيرة)
 ];
 
