@@ -43,8 +43,12 @@ describe('أدوات السحب (بدون قاعدة)', () => {
     expect(r({ ad_name: 'bad\ud800name' })).toBe('bad_name'); // surrogate يتيم: jsonb بيرفضه
     expect(cleanRow({ ...ok, ad_name: 'a\u0000b\u202ec' }, '2026-05-01', '2026-05-31').name).toBe('a b c'); // تحكّم واتجاه نص بينشالوا
     expect(r({ creative_code: 'bad code!' })).toBe('bad_field');
-    expect(r({ country: 'jordan' })).toBe('bad_field');
+    expect(r({ country: 'jo rdan' })).toBe('bad_field');
     expect(r({ product_code: '!x' })).toBe('bad_field');
+    expect(r({ creative_code: '_CR-1.x' })).toBeUndefined(); // شكل الباب: البداية بحرف أو _ . -
+    expect(r({ product_code: 'P'.repeat(40) })).toBeUndefined();
+    expect(r({ product_code: 'P'.repeat(41) })).toBe('bad_field');
+    expect(r({ impressions: 50_000_000 })).toBeUndefined(); // ظهور كبير مقبول، عكس عدّ الطلبات
     expect(r({ date: '2026-02-30' })).toBe('bad_date');
     for (const d of ['2026-13-45', '2026-00-10', '2026-05-00', '2026-5-2', 'x']) expect(r({ date: d }), d).toBe('bad_date');
     expect(r({ date: '2026-06-01' })).toBe('out_of_window');
@@ -59,12 +63,13 @@ describe('أدوات السحب (بدون قاعدة)', () => {
     expect(r({ confirmed: 5 })).toBe('inconsistent'); // أكتر من الناضجة
     expect(r({ mature_orders: 6 })).toBe('inconsistent');
     expect(r({ rate_missing: 'EGP' })).toBeUndefined();
+    expect(r({ rate_missing: 'EGP,TRY' })).toBeUndefined(); // أكتر من عملة بلا سعر
     expect(r({ rate_missing: 5 })).toBe('bad_field');
   });
   it('المنتجات وإعدادات الحكم: الشكل الغلط مرفوض، والناقص null', () => {
     expect(cleanProduct({ product_code: 'TRF01', home_market: 'JO', break_even_usd: 4.5, economics_margin_usd: -1.2, target_order_cost_usd: null, economics_estimated: true })).toEqual({ code: 'TRF01', home: 'JO', breakEven: 4.5, margin: -1.2, target: null, estimated: true });
     expect(cleanProduct({ product_code: 'TRF01' })).toEqual({ code: 'TRF01', home: null, breakEven: null, margin: null, target: null, estimated: null });
-    for (const bad of [null, {}, { product_code: 'x y' }, { product_code: 'A1', break_even_usd: -1 }, { product_code: 'A1', economics_estimated: 'yes' }, { product_code: 'A1', home_market: 'jo' }]) expect(cleanProduct(bad), JSON.stringify(bad)).toBeNull();
+    for (const bad of [null, {}, { product_code: 'x y' }, { product_code: 'A1', break_even_usd: -1 }, { product_code: 'A1', economics_estimated: 'yes' }]) expect(cleanProduct(bad), JSON.stringify(bad)).toBeNull();
     expect(cleanJudge({ rules_saved: true, real_cost_factor: 1.5, judge_days: 3, target_cost_usd: null })).toEqual({ rules_saved: true, real_cost_factor: 1.5, judge_days: 3, target_cost_usd: null });
     const big = Object.fromEntries(Array.from({ length: 40 }, (_, i) => [`k${"a".repeat(30)}${i}`, 'x'.repeat(60)]));
     for (const bad of [null, [], { Bad: 1 }, { a: { b: 1 } }, { a: 'x'.repeat(61) }, { a: NaN }, big]) expect(cleanJudge(bad), JSON.stringify(bad)).toBeNull();
@@ -217,7 +222,7 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
     expect(a3.video_id).toBe(cr100);
   });
 
-  it('اقتصاديات المنتجات بتتبدّل كاملة (منتج اختفى بينشال) ولو الرد ناقص منتجات أو غلط: السحبة failed وما بتنكتب صفوفها', async () => {
+  it('اقتصاديات المنتجات بتتبدّل كاملة (منتج اختفى بينشال) ولو الرد ناقص منتجات أو غلط: السحبة failed بس صفوف الإعلانات بتنكتب قبلها', async () => {
     PRODUCTS.push({ product_code: 'TRF02', home_market: null, break_even_usd: null, economics_margin_usd: null, target_order_cost_usd: null, economics_estimated: null });
     answer = door([row('P1', '2026-05-19')]);
     await go();
@@ -225,15 +230,16 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
     PRODUCTS.pop();
     await go();
     expect((await pool.query('SELECT count(*)::int AS n FROM ad_product')).rows[0].n).toBe(1);
-    const before = (await pool.query('SELECT count(*)::int AS n FROM ad_perf')).rows[0].n;
+    const prods = (await pool.query('SELECT product_code FROM ad_product ORDER BY 1')).rows;
     for (const bad of [{ products: undefined }, { products: [{ product_code: 'bad code' }] }, { products: [PRODUCTS[0], PRODUCTS[0]] }, { judge: null }, { judge: { nested: { a: 1 } } }]) {
       answer = door([row('P2', '2026-05-19')], bad);
       const r = await go();
       expect(r.state, JSON.stringify(bad)).toBe('failed');
       expect(r.error).toBe('mediabuyer_bad_answer');
     }
-    expect((await pool.query('SELECT count(*)::int AS n FROM ad_perf WHERE ad_id = $1', ['P2'])).rows[0].n).toBe(0);
-    expect((await pool.query('SELECT count(*)::int AS n FROM ad_perf')).rows[0].n).toBe(before);
+    // الصفوف انكتبت (الأهم) والاقتصاديات القديمة ما انمسّت
+    expect((await pool.query('SELECT count(*)::int AS n FROM ad_perf WHERE ad_id = $1', ['P2'])).rows[0].n).toBe(1);
+    expect((await pool.query('SELECT product_code FROM ad_product ORDER BY 1')).rows).toEqual(prods);
   });
 
   it('رد بنطاق غير اللي انطلب = رد غلط', async () => {
@@ -297,7 +303,7 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
     await expect(ins('', { base: '1, 1, 2, 1, 0' })).rejects.toThrow(); // مؤكد أكتر من الناضج
     await expect(ins(', spend', { extra: ', -1' })).rejects.toThrow();
     await expect(ins(', creative_code', { extra: ", 'bad code'" })).rejects.toThrow();
-    await expect(ins(', country', { extra: ", 'jordan'" })).rejects.toThrow();
+    await expect(ins(', country', { extra: ", 'jo rdan'" })).rejects.toThrow();
   });
 
   it('أكتر من نافذة (60 يوم = نداءين)، وفشل النافذة الثانية: الحساب صادق والسحبة failed', async () => {

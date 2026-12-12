@@ -7,9 +7,9 @@ CREATE TABLE ad_perf (
   adset_id      text CHECK (adset_id IS NULL OR adset_id ~ '^[A-Za-z0-9_.-]{1,64}$'),
   campaign_id   text CHECK (campaign_id IS NULL OR campaign_id ~ '^[A-Za-z0-9_.-]{1,64}$'),
   ad_name       text CHECK (ad_name IS NULL OR length(ad_name) BETWEEN 1 AND 300),
-  creative_code text CHECK (creative_code IS NULL OR creative_code ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$'),
-  country       text CHECK (country IS NULL OR country ~ '^[A-Z]{2}$'),
-  product_code  text CHECK (product_code IS NULL OR product_code ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,29}$'),
+  creative_code text CHECK (creative_code IS NULL OR creative_code ~ '^[A-Za-z0-9_.-]{1,40}$'),
+  country       text CHECK (country IS NULL OR country ~ '^[A-Za-z0-9_.-]{1,40}$'),
+  product_code  text CHECK (product_code IS NULL OR product_code ~ '^[A-Za-z0-9_.-]{1,40}$'),
   spend         numeric(14, 2) CHECK (spend IS NULL OR spend >= 0),        -- صرف الصفحة (فيه رسوم البطاقة)
   meta_spend    numeric(14, 2) CHECK (meta_spend IS NULL OR meta_spend >= 0),
   impressions   integer CHECK (impressions IS NULL OR impressions >= 0),
@@ -22,7 +22,7 @@ CREATE TABLE ad_perf (
   confirmed     integer NOT NULL CHECK (confirmed >= 0),
   delivered     integer NOT NULL CHECK (delivered >= 0),
   collected     integer NOT NULL CHECK (collected >= 0),
-  rate_missing  text CHECK (rate_missing IS NULL OR length(rate_missing) <= 10),
+  rate_missing  text CHECK (rate_missing IS NULL OR rate_missing ~ '^[A-Za-z0-9_.,-]{1,40}$'),
   video_id      uuid REFERENCES video (id),
   row_hash      text NOT NULL,
   pulled_at     timestamptz NOT NULL DEFAULT now(),
@@ -34,8 +34,8 @@ CREATE INDEX ad_perf_unlinked_idx ON ad_perf (ad_id) WHERE video_id IS NULL;
 
 -- اقتصاديات المنتج (نقطة التعادل وغيرها) كما بترجع من الباب: للحكم بمرحلة لاحقة. الناقص null.
 CREATE TABLE ad_product (
-  product_code          text PRIMARY KEY CHECK (product_code ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,29}$'),
-  home_market           text CHECK (home_market IS NULL OR home_market ~ '^[A-Z]{2}$'),
+  product_code          text PRIMARY KEY CHECK (product_code ~ '^[A-Za-z0-9_.-]{1,40}$'),
+  home_market           text CHECK (home_market IS NULL OR home_market ~ '^[A-Za-z0-9_.-]{1,40}$'),
   break_even_usd        numeric(12, 2) CHECK (break_even_usd IS NULL OR break_even_usd >= 0),
   economics_margin_usd  numeric(12, 2),
   target_order_cost_usd numeric(12, 2) CHECK (target_order_cost_usd IS NULL OR target_order_cost_usd >= 0),

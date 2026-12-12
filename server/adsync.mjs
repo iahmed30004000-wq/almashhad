@@ -16,7 +16,7 @@ const DOOR_MAX_DAYS = 31; // تقني: أقصى نطاق بالطلب الواح
 const DAY_MS = 86_400_000; // وحدة: مللي ثانية باليوم
 const CALL_TIMEOUT_MS = 20_000; // تقني: مهلة خمول السوكيت
 const TOTAL_TIMEOUT_MS = 60_000; // تقني: مهلة كلية للنداء الواحد
-const MAX_BYTES = 8 * 1024 * 1024; // تقني: أقصى حجم رد مقبول
+const MAX_BYTES = 32 * 1024 * 1024; // تقني: أقصى حجم رد مقبول (الصف نحو 450 بايت × MAX_ROWS)
 const MAX_ROWS = 40_000; // تقني: أقصى صفوف بالنداء الواحد
 const MAX_CHUNKS = 6; // تقني: أقصى عدد نداءات بالسحبة (6 × 31 يوم)
 const KEEP_RUNS = 30; // تقني: كم سحبة بنحتفظ بسجلها
@@ -30,12 +30,15 @@ const JUDGE_KEYS_MAX = 40; // تقني: أقصى مفاتيح بإعدادات �
 const JUDGE_MAX_JSON = 3000; // تقني: أقصى حجم إعدادات الحكم (قيد القاعدة 4000)
 const SPEND_MAX = 1e9; // تقني: سقف منطقي للصرف اليومي لإعلان (فوقه الصف مرفوض)
 const COUNT_MAX = 1e7; // تقني: سقف منطقي للطلبات اليومية
+const IMPRESSIONS_MAX = 2_147_483_647; // تقني: أقصى ظهور باليوم (حد عمود integer)
 const REFUSAL_CAP = 2000; // تقني: أقصى مرفوضات منخزّنة للسحبة
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const ID = /^[A-Za-z0-9_.-]{1,64}$/;
-const CODE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$/;
-const PCODE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,29}$/;
-const COUNTRY = /^[A-Z]{2}$/;
+// نفس شكل الرموز عند الباب (safeCode): حروف وأرقام ونقطة وشرطتين، لحد 40
+const CODE = /^[A-Za-z0-9_.-]{1,40}$/;
+const PCODE = CODE;
+const COUNTRY = CODE;
+const RATE = /^[A-Za-z0-9_.,-]{1,40}$/; // عملات بلا سعر مفصولة بفاصلة (EGP,TRY)
 const JKEY = /^[a-z][a-z0-9_]{0,59}$/;
 
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
@@ -118,7 +121,7 @@ const int = (v) => (Number.isInteger(v) && v >= 0 && v <= COUNT_MAX ? v : undefi
 const idOrNull = (v, re) => (v === null || v === undefined ? null : typeof v === 'string' && re.test(v) ? v : undefined);
 // حقل اختياري: null (ما في) أو قيمة صالحة؛ undefined = تالف
 const optNum = (v, max) => (v === null || v === undefined ? null : typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : undefined);
-const optInt = (v) => (v === null || v === undefined ? null : int(v));
+const optInt = (v, max = COUNT_MAX) => (v === null || v === undefined ? null : Number.isInteger(v) && v >= 0 && v <= max ? v : undefined);
 const cents = (v) => Math.round(v * 100) / 100; // تقني: منزلتين عشريتين (سنت)
 const fourth = (v) => Math.round(v * 10000) / 10000; // تقني: 4 منازل للتكلفة
 
@@ -145,8 +148,8 @@ export function cleanRow(r, from, to) {
   const pixel = optNum(r.pixel_cost, SPEND_MAX);
   const real = optNum(r.real_cost, SPEND_MAX);
   if ([spend, metaSpend, pixel, real].includes(undefined)) return { reason: 'bad_spend' };
-  const impressions = optInt(r.impressions);
-  const video3s = optInt(r.video3s);
+  const impressions = optInt(r.impressions, IMPRESSIONS_MAX);
+  const video3s = optInt(r.video3s, IMPRESSIONS_MAX);
   const results = optInt(r.results);
   const orders = int(r.orders);
   const mature = int(r.mature_orders);
@@ -157,7 +160,7 @@ export function cleanRow(r, from, to) {
   if (mature > orders || confirmed > mature || delivered > orders || collected > delivered) return { reason: 'inconsistent' };
   let rate = null;
   if (r.rate_missing !== null && r.rate_missing !== undefined) {
-    if (typeof r.rate_missing !== 'string' || !/^[A-Za-z]{1,10}$/.test(r.rate_missing)) return { reason: 'bad_field' };
+    if (typeof r.rate_missing !== 'string' || !RATE.test(r.rate_missing)) return { reason: 'bad_field' };
     rate = r.rate_missing;
   }
   return {
@@ -230,11 +233,11 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
     if (!j || !Array.isArray(j.rows)) throw err('mediabuyer_bad_answer');
     if (j.since !== from || j.until !== to) throw err('mediabuyer_bad_answer'); // الباب بيرجّع النطاق اللي طلبناه؛ غيره = رد غلط
     if (j.rows.length > MAX_ROWS) throw err('too_many_rows');
-    if (!Array.isArray(j.products) || j.products.length > PRODUCTS_MAX) throw err('mediabuyer_bad_answer');
-    const products = j.products.map(cleanProduct);
+    // اقتصاديات المنتجات وإعدادات الحكم تالفة = السحبة failed، بس صفوف الإعلانات (الأهم) بتنكتب قبلها
+    const products = Array.isArray(j.products) && j.products.length <= PRODUCTS_MAX ? j.products.map(cleanProduct) : null;
     const judge = cleanJudge(j.judge);
-    if (products.includes(null) || !judge || new Set(products.map((x) => x.code)).size !== products.length) throw err('mediabuyer_bad_answer');
-    return { rows: j.rows, products, judge };
+    const metaOk = products && judge && !products.includes(null) && new Set(products.map((x) => x.code)).size === products.length;
+    return { rows: j.rows, meta: metaOk ? { products, judge } : null };
   }
 
   /** ربط الصفوف اللي بلا فيديو، بدفعات من معرّفات الإعلانات: (1) كود الإبداع = كود الفيديو، (2) معرّف الإعلان بجدول video_ad. غير هيك بلا ربط. */
@@ -328,13 +331,14 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
       let meta = null;
       for (const [a, b] of windows(from, to)) {
         const got = await pull(creds, a, b);
-        meta = got; // الأحدث بيفوز: آخر نطاق = أحدث اقتصاديات وإعدادات
+        meta = got.meta; // الأحدث بيفوز: آخر نطاق = أحدث اقتصاديات وإعدادات
         await store(got.rows, a, b, counters, (reason) => {
           counters.refused++;
           if (refusals.length < REFUSAL_CAP) refusals.push([counters.rows_in, reason]);
         });
       }
-      if (meta) await saveMeta(meta);
+      if (!meta) throw err('mediabuyer_bad_answer'); // بعد ما انكتبت الصفوف
+      await saveMeta(meta);
     } catch (e) {
       errorCode = typeof e?.code === 'string' && /^[a-z_]+$/.test(e.code) ? e.code : 'internal';
     }
@@ -399,13 +403,13 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
     /** إعلانات بلا فيديو: الاسم (أو المعرّف لو ما إلو اسم)، كود الإبداع، أيام، صرف، طلبات (الأكبر صرفاً أولاً). */
     async unlinked(limit) {
       const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, LIST_MAX) : LIST_MAX;
-      return (await pool.query(`SELECT ad_id AS "adId", coalesce(max(ad_name), ad_id) AS "adName", max(creative_code) AS "creativeCode", count(*)::int AS days, coalesce(sum(spend), 0)::float8 AS spend, sum(orders)::float8 AS orders FROM ad_perf WHERE video_id IS NULL GROUP BY ad_id ORDER BY coalesce(sum(spend), 0) DESC, ad_id LIMIT $1`, [n])).rows;
+      return (await pool.query(`SELECT ad_id AS "adId", coalesce(max(ad_name), ad_id) AS "adName", max(creative_code) AS "creativeCode", count(*)::int AS days, sum(spend)::float8 AS spend, sum(orders)::float8 AS orders, count(*) FILTER (WHERE spend IS NULL)::int AS "noSpendDays" FROM ad_perf WHERE video_id IS NULL GROUP BY ad_id ORDER BY coalesce(sum(spend), 0) DESC, ad_id LIMIT $1`, [n])).rows;
     },
     /** مجموع نتائج فيديو (بكوده)، أو null لو ما بنعرف الفيديو. الجمع للعدّ بس؛ التكلفة ما بتتجمّع من أيام (بالعقد: نسبة جمعين). */
     async videoTotals(code) {
       const v = (await pool.query('SELECT id, code FROM video WHERE lower(code) = lower($1)', [String(code)])).rows[0];
       if (!v) return null;
-      const t = (await pool.query(`SELECT count(*)::int AS days, min(day)::text AS "firstDay", max(day)::text AS "lastDay", coalesce(sum(spend), 0)::float8 AS spend, coalesce(sum(results), 0)::float8 AS results, coalesce(sum(orders), 0)::float8 AS orders, coalesce(sum(confirmed), 0)::float8 AS confirmed, coalesce(sum(delivered), 0)::float8 AS delivered, coalesce(sum(collected), 0)::float8 AS collected FROM ad_perf WHERE video_id = $1`, [v.id])).rows[0];
+      const t = (await pool.query(`SELECT count(*)::int AS days, min(day)::text AS "firstDay", max(day)::text AS "lastDay", sum(spend)::float8 AS spend, sum(results)::float8 AS results, count(*) FILTER (WHERE spend IS NULL)::int AS "noSpendDays", coalesce(sum(orders), 0)::float8 AS orders, coalesce(sum(confirmed), 0)::float8 AS confirmed, coalesce(sum(delivered), 0)::float8 AS delivered, coalesce(sum(collected), 0)::float8 AS collected FROM ad_perf WHERE video_id = $1`, [v.id])).rows[0];
       return { code: v.code, ...t };
     },
     /** rows: كل الأيام المخزّنة، unlinked: أيام بلا فيديو (فهرس جزئي). */
