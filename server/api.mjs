@@ -15,7 +15,7 @@ export const principalOfSession = (email) => ({ kind: 'session', name: email, sc
 const fail = (status, error) => ({ status, body: { error } });
 
 /** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
-export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp, pieces }) {
+export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp, pieces, bank }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
   // (sessionOnly = الطالب هو جلسة أحمد)
@@ -172,6 +172,12 @@ export async function route({ method, path, query, principal, body, settings, to
       if (!canRead) return fail(403, 'forbidden');
       const n = Number.parseInt(query.get('limit') ?? '', 10);
       return run(async () => ({ pieces: await pieces.list({ product: query.get('product') ?? undefined, type: query.get('type') ?? undefined, source: query.get('source') ?? undefined, state: query.get('state') ?? undefined, limit: Number.isFinite(n) ? n : undefined }), types: pieces.types(), sources: pieces.sources() }));
+    }
+    if (path === '/api/pieces/gap' && method === 'GET') return canRead && bank ? run(async () => bank.gap(query.get('product') ?? undefined, { names: principal.scopes.includes('catalog:read'), settings: principal.scopes.includes('settings:read') })) : fail(403, 'forbidden');
+    if (path === '/api/pieces/queue-flow' && method === 'POST') {
+      if (!sessionOnly || !bank) return fail(403, 'forbidden'); // رصيد فلو: أحمد بس
+      const b = await body();
+      return run(() => bank.queueFlow({ product: b?.product, expectClips: b?.expectClips }, principal.name));
     }
     if (path === '/api/pieces/summary' && method === 'GET') return canRead ? run(async () => ({ summary: await pieces.summary(), types: pieces.types(), sources: pieces.sources() })) : fail(403, 'forbidden');
     const pr = new RegExp(`^/api/pieces/(${UUID})/retire$`, 'i').exec(path);
