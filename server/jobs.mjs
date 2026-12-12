@@ -170,7 +170,7 @@ export function createJobs({ pool, settings, types, notify = null }) {
       });
     },
 
-    /** يأخذ أقدم شغلة لهالدور. بيرجّع null لو ما في. شغلة «بدّه إيد» اللي دورها البديل هالدور بتنأخذ كمان (لقطات ← Claude)، بس مش اللي فشلت عنده. */
+    /** يأخذ أقدم شغلة لهالدور. بيرجّع null لو ما في. شغلة «بدّه إيد» اللي دورها البديل هالدور بتنأخذ كمان (أي نوع بديله هالدور، مثلاً Claude)، بس مش اللي فشلت عنده. */
     async take({ role, types: only }, actor) {
       if (typeof role !== 'string' || !Object.hasOwn(ROLES, role)) throw err(FORBIDDEN, 'forbidden');
       let list = Object.keys(TYPES);

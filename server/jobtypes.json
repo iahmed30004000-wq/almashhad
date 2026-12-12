@@ -1,13 +1,13 @@
 {
   "_": "لوحة الشغل: بيانات مش كود. types: role = مين بيشتغلها، fallbackRole = مين بياخدها لو فشلت أو علقت، driveRequired = لازم رابط درايف عند الإنهاء، produces = الشغلة بتطلّع قطع بنك من هالمصدر (real/ai). roles: scope = صلاحية الدور، key = اسم وصلاحيات المفتاح اللي بينعمل من الإعدادات (صلاحية جديدة لازم تنضاف لقائمة tokens.mjs). driveHosts = أماكن رابط الملف المسموحة. reasons = نصوص إشعار أحمد.",
   "types": {
-    "download": { "label": "تنزيل", "role": "hermes", "driveRequired": true },
-    "cut": { "label": "قص قطع", "role": "hermes", "driveRequired": true, "produces": "real" },
-    "transcribe": { "label": "تفريغ", "role": "hermes", "driveRequired": true },
-    "scenario": { "label": "سيناريو", "role": "hermes", "driveRequired": true },
-    "voice": { "label": "صوت", "role": "hermes", "driveRequired": true },
+    "download": { "label": "تنزيل", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
+    "cut": { "label": "قص قطع", "role": "hermes", "fallbackRole": "claude", "driveRequired": true, "produces": "real" },
+    "transcribe": { "label": "تفريغ", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
+    "scenario": { "label": "سيناريو", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
+    "voice": { "label": "صوت", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
     "clips": { "label": "لقطات", "role": "hermes", "fallbackRole": "claude", "driveRequired": true, "produces": "ai" },
-    "montage": { "label": "مونتاج", "role": "hermes", "driveRequired": true }
+    "montage": { "label": "مونتاج", "role": "hermes", "fallbackRole": "claude", "driveRequired": true }
   },
   "roles": {
     "hermes": { "label": "هيرمز", "scope": "jobs:hermes", "key": { "name": "hermes", "scopes": ["jobs:hermes"] } },
