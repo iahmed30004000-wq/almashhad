@@ -15,6 +15,7 @@ const YT = (i) => `https://www.youtube.com/watch?v=aaaaaaaaa${String(i).padStart
 
 describe.skipIf(!DB)('الخزنة والاستيراد', () => {
   let pool, server, base, cookie, importer, vault, links;
+  let checkFails = null;
   const files = new Map();
   const google = { rows: async (id, tab) => {
     const f = files.get(`${id}|${tab ?? ''}`) ?? files.get(id);
@@ -52,7 +53,7 @@ describe.skipIf(!DB)('الخزنة والاستيراد', () => {
     links = createLinks({ pool });
     vault = createVault({ pool, secret: SECRET });
     importer = createImporter({ pool, google, links });
-    server = srvmod.createApp({ auth, pool, settings, tokens: createTokens({ pool }), links, vault, importer });
+    server = srvmod.createApp({ auth, pool, settings, tokens: createTokens({ pool }), links, vault, importer, google: { check: async () => { if (checkFails) throw Object.assign(new Error('x'), { code: checkFails }); return { files: [{ id: 'F1', name: 'f', mimeType: 'text/csv' }], firstSheet: null }; } } });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${server.address().port}`;
     const login = await fetch(base + '/api/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: EMAIL, password: PASSWORD }) });
@@ -61,6 +62,18 @@ describe.skipIf(!DB)('الخزنة والاستيراد', () => {
   afterAll(async () => {
     await new Promise((r) => server?.close(r));
     await pool?.end();
+  });
+
+  it('فحص القراءة: جلسة المالك بس، وأخطاء جوجل بأكوادها بدون تسريب', async () => {
+    expect((await j('POST', '/api/connect/check', { body: {} })).body.files[0].name).toBe('f');
+    const { createTokens } = await import('../server/tokens.mjs');
+    const t = await createTokens({ pool }).create({ name: 'chk-probe', scopes: ['catalog:read', 'catalog:write'] }, EMAIL);
+    expect((await j('POST', '/api/connect/check', { token: t.token, body: {} })).status).toBe(403);
+    checkFails = 'google_denied';
+    expect((await j('POST', '/api/connect/check', { body: {} })).body).toEqual({ error: 'google_denied' });
+    checkFails = 'google_key_missing';
+    expect((await j('POST', '/api/connect/check', { body: {} })).status).toBe(409);
+    checkFails = null;
   });
 
   it('الخزنة: مشفّرة بالقاعدة، القيمة ما بترجع، التوكن ممنوع، والمفتاح الغلط مرفوض', async () => {

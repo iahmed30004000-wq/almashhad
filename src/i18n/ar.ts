@@ -45,6 +45,7 @@ export const T = {
     title: 'الربط والاستيراد',
     keysTitle: 'المفاتيح',
     uploadJson: 'ارفع ملف JSON',
+    check: { run: 'اختبار القراءة', running: 'عم يقرا…', files: (n: number, names: string) => `شايف ${n} ملف: ${names}`, none: 'ما شايف أي ملف: شارك الفولدر أو الملفات مع إيميل حساب الخدمة', sheet: (name: string, tab: string) => `أول شيت: «${name}» · ورقة «${tab}»`, headers: 'الأعمدة', noHeaders: 'الورقة فاضية', noSheet: 'ما في شيت جوجل بين الملفات (xlsx لازم يتحوّل لشيت)' },
     serviceEmail: 'حساب الخدمة',
     uploadErrors: { value_too_big: 'مفتاح الحساب أطول من المسموح', too_big: 'الملف أكبر من ملف مفتاح عادي', not_json: 'الملف مش JSON', not_service_account: 'مش مفتاح حساب خدمة جوجل (لازم type=service_account وفيه client_email ومفتاح خاص)' } as Record<string, string>,
     keysHelp: 'بتنحط هون مرة وحدة وبتنحفظ مشفّرة. المفتاح ما بيرجع يظهر بعد الحفظ، وبتقدر تبدّله أو تشيله.',

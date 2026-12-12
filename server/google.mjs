@@ -6,6 +6,8 @@ import { parseCsv } from './csv.mjs';
 const TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const DRIVE = 'https://www.googleapis.com/drive/v3/files';
 const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
+const CHECK_FILES = 30; // تقني: كم ملف بنعرض بفحص القراءة
+const CHECK_CELL = 80; // تقني: أقصى طول عنوان عمود بالفحص
 const SCOPE = 'https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/spreadsheets.readonly';
 const SHEET_MIME = 'application/vnd.google-apps.spreadsheet';
 const FILE_ID = /^[A-Za-z0-9_-]{10,128}$/; // تقني: شكل معرّف ملف جوجل
@@ -93,6 +95,24 @@ export function createGoogle({ vault, fetchImpl = fetch, now = () => Date.now() 
       const id = checkId(fileId);
       const res = await authed(`${DRIVE}/${id}?fields=id,name,mimeType,size,modifiedTime&supportsAllDrives=true`);
       return res.json();
+    },
+    /** فحص القراءة: الملفات اللي الحساب بيشوفها (أسماء وأنواع) + أول شيت: أسماء أوراقه وسطر العناوين فقط. للمالك بس. */
+    async check() {
+      const list = await (await authed(`${DRIVE}?pageSize=${CHECK_FILES}&fields=files(id,name,mimeType)&supportsAllDrives=true&includeItemsFromAllDrives=true&q=${encodeURIComponent('trashed=false')}`)).json();
+      const files = (list.files ?? []).map((f) => ({ id: f.id, name: String(f.name ?? ''), mimeType: String(f.mimeType ?? '') }));
+      const sheet = files.find((f) => f.mimeType === SHEET_MIME);
+      let firstSheet = null;
+      if (sheet) {
+        const tabs = await this.tabs(sheet.id);
+        const tab = tabs?.[0];
+        let headers = [];
+        if (tab) {
+          const j = await (await authed(`${SHEETS}/${checkId(sheet.id)}/values/${encodeURIComponent(`'${tab.replace(/'/g, "''")}'!1:1`)}?majorDimension=ROWS&valueRenderOption=FORMATTED_VALUE`)).json();
+          headers = (j.values?.[0] ?? []).map((c) => String(c ?? '').slice(0, CHECK_CELL));
+        }
+        firstSheet = { name: sheet.name, tabs: tabs ?? [], tab: tab ?? null, headers };
+      }
+      return { files, firstSheet };
     },
     /** أسماء الأوراق (للشيت) أو null (ملف نصي). */
     async tabs(fileId) {

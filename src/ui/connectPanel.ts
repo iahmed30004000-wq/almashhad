@@ -87,6 +87,7 @@ interface SyncData {
   ads: { adName: string; days: number; spend: number; orders: number }[];
 }
 
+const CHECK_SHOWN = 12; // عدد أسماء الملفات اللي بنعرضها بفحص القراءة
 const UNLINKED_SHOWN = 20; // عدد الإعلانات بلا فيديو اللي بنعرضها بالشاشة
 
 export function buildConnectPanel(): ConnectPanel {
@@ -197,10 +198,27 @@ export function buildConnectPanel(): ConnectPanel {
           }
           await put(p.value, ` · ${p.email}`);
         });
+        const probe = el('button', { class: 'ghost', type: 'button', text: T.connect.check.run, disabled: !key.set || key.readable === false });
+        probe.addEventListener('click', async () => {
+          probe.disabled = true;
+          probe.textContent = T.connect.check.running;
+          const r = await call<{ error?: string; files?: { name: string }[]; firstSheet?: { name: string; tab: string | null; headers: string[] } | null }>('POST', '/api/connect/check', {});
+          const C = T.connect.check;
+          if (r.status !== 200 || !r.body?.files) notes.set('check', errText(r.body?.error));
+          else {
+            const n = r.body.files.length;
+            const lines = [n ? C.files(n, r.body.files.slice(0, CHECK_SHOWN).map((f) => f.name).join('، ')) : C.none];
+            const fs = r.body.firstSheet;
+            if (fs) lines.push(C.sheet(fs.name, fs.tab ?? ''), `${C.headers}: ${fs.headers.length ? fs.headers.join(' | ') : C.noHeaders}`);
+            else if (n) lines.push(C.noSheet);
+            notes.set('check', lines.join('\n'));
+          }
+          void loadAll();
+        });
         pick = el('button', { class: 'ghost', type: 'button', text: T.connect.uploadJson });
         const btn = pick;
         btn.addEventListener('click', () => file.click());
-        upload = el('span', {}, btn, file);
+        upload = el('span', {}, btn, file, probe);
       }
       const rm = el('button', { class: 'ghost', type: 'button', text: T.connect.remove });
       rm.addEventListener('click', async () => {
@@ -208,7 +226,7 @@ export function buildConnectPanel(): ConnectPanel {
         void loadAll();
       });
       const unreadable = key.set && key.readable === false;
-      box.append(el('div', { class: 'conn-key' }, el('label', {}, el('span', { text: T.connect.keyNames[key.name] ?? key.name }), el('b', { class: key.set && !unreadable ? 'ok' : 'warn', text: ` ${unreadable ? T.connect.keyUnreadable : key.set ? T.connect.set : T.connect.missing}` })), input, save, upload, key.set ? rm : null, key.hint && key.set && !unreadable ? el('p', { class: 'hint', dir: 'ltr', text: `${T.connect.serviceEmail}: ${key.hint}` }) : null, status));
+      box.append(el('div', { class: 'conn-key' }, el('label', {}, el('span', { text: T.connect.keyNames[key.name] ?? key.name }), el('b', { class: key.set && !unreadable ? 'ok' : 'warn', text: ` ${unreadable ? T.connect.keyUnreadable : key.set ? T.connect.set : T.connect.missing}` })), input, save, upload, key.set ? rm : null, key.name === 'google.serviceAccount' && notes.get('check') ? el('p', { class: 'hint check-out', text: notes.get('check') }) : null, key.hint && key.set && !unreadable ? el('p', { class: 'hint', dir: 'ltr', text: `${T.connect.serviceEmail}: ${key.hint}` }) : null, status));
     }
     return box;
   }

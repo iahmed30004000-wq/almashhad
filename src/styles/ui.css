@@ -322,3 +322,4 @@
 .conn-refusals { margin: 0; padding-inline-start: 1.2em; max-height: 12em; overflow: auto; font-size: 0.85em; }
 .connect .ok { color: #6fdc8c; }
 .connect .warn { color: #ffb86b; }
+.check-out { white-space: pre-wrap; word-break: break-word; }

@@ -7,13 +7,13 @@ import { ENTITIES } from './importer.mjs';
 const DEFAULT_LIMIT = 50; // تقني: عدد الأحداث الافتراضي بالرد
 const MAX_LIMIT = 200; // تقني: أقصى عدد بالرد
 
-export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync'];
+export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync', '/api/connect'];
 export const principalOfSession = (email) => ({ kind: 'session', name: email, scopes: SCOPES });
 
 const fail = (status, error) => ({ status, body: { error } });
 
 /** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
-export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync }) {
+export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
   // (sessionOnly = الطالب هو جلسة أحمد)
@@ -115,6 +115,14 @@ export async function route({ method, path, query, principal, body, settings, to
     if (rm && method === 'GET') {
       const r = await importer.refusals(rm[1], Number.parseInt(query.get('limit') ?? '', 10));
       return { status: 200, body: { refusals: r.rows, total: r.total } };
+    }
+  }
+  if (google && path === '/api/connect/check' && method === 'POST') {
+    if (!sessionOnly) return fail(403, 'forbidden');
+    try {
+      return { status: 200, body: await google.check() };
+    } catch (e) {
+      return fail(e?.code === 'google_key_missing' || e?.code === 'google_key_unreadable' ? 409 : 502, typeof e?.code === 'string' && /^[a-z_]+$/.test(e.code) ? e.code : 'google_error');
     }
   }
   if (adsync && path.startsWith('/api/sync/')) {
