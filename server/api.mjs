@@ -132,6 +132,7 @@ export async function route({ method, path, query, principal, body, settings, to
       return adsync.run(principal.name, { days: d ?? undefined }); // القيمة الغلط بترجع 400 من adsync
     }
     if (path === '/api/sync/runs' && method === 'GET') return { status: 200, body: { runs: await adsync.runs(Number.parseInt(query.get('limit') ?? '', 10)), ...(query.get('counts') === '0' ? {} : { counts: await adsync.counts() }) } };
+    if (path === '/api/sync/codes' && method === 'GET') return { status: 200, body: { codes: await adsync.codeStats() } };
     if (path === '/api/sync/unlinked' && method === 'GET') return { status: 200, body: { ads: await adsync.unlinked(Number.parseInt(query.get('limit') ?? '', 10)) } };
     const rr = /^\/api\/sync\/runs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/refusals$/.exec(path);
     if (rr && method === 'GET') return { status: 200, body: { refusals: await adsync.refusals(rr[1]) } };
