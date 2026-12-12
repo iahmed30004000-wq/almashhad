@@ -36,6 +36,7 @@ export const T = {
     dot: '·',
     comma: '،',
     loadFailed: 'ما قدرنا نحدّث اللوحة، بنجرّب كمان شوي',
+    pieces: { na: '—', title: 'بنك القطع (الجاهزة)', none: 'ما في قطع لسا. هيرمز بيسجّلها لما يخلّص شغلة «قص قطع» أو «لقطات».', type: 'النوع', products: (n: number) => `${n} عنقود (منتج أو «عام») فيه قطع` },
     handTitle: 'بدّها إيد',
     noHand: 'ما في شغلة بدّها إيد',
     reasons: { stuck: 'علقت (بلا نبضة)' } as Record<string, string>,

@@ -9,13 +9,13 @@ const DEFAULT_LIMIT = 50; // تقني: عدد الأحداث الافتراضي 
 const MAX_LIMIT = 200; // تقني: أقصى عدد بالرد
 
 const sameScopes = (a, b) => Array.isArray(a) && a.length === b.length && b.every((x) => a.includes(x));
-export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync', '/api/connect', '/api/jobs', '/api/mcp'];
+export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync', '/api/connect', '/api/jobs', '/api/mcp', '/api/pieces'];
 export const principalOfSession = (email) => ({ kind: 'session', name: email, scopes: SCOPES });
 
 const fail = (status, error) => ({ status, body: { error } });
 
 /** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
-export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp }) {
+export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp, pieces }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
   // (sessionOnly = الطالب هو جلسة أحمد)
@@ -156,6 +156,27 @@ export async function route({ method, path, query, principal, body, settings, to
       return mcp.parseError(e.status === 413); // JSON-RPC بكل الحالات
     }
     return mcp.handle(msg, principal);
+  }
+  if (pieces && (path === '/api/pieces' || path.startsWith('/api/pieces/'))) {
+    const sessionOnly = principal.kind === 'session';
+    const canRead = principal.scopes.includes('pieces:read') || principal.scopes.includes('jobs:put');
+    const run = async (fn) => {
+      try {
+        return { status: 200, body: await fn() };
+      } catch (e) {
+        if (e.status) return fail(e.status, e.message);
+        throw e;
+      }
+    };
+    if (path === '/api/pieces' && method === 'GET') {
+      if (!canRead) return fail(403, 'forbidden');
+      const n = Number.parseInt(query.get('limit') ?? '', 10);
+      return run(async () => ({ pieces: await pieces.list({ product: query.get('product') ?? undefined, type: query.get('type') ?? undefined, source: query.get('source') ?? undefined, state: query.get('state') ?? undefined, limit: Number.isFinite(n) ? n : undefined }), types: pieces.types(), sources: pieces.sources() }));
+    }
+    if (path === '/api/pieces/summary' && method === 'GET') return canRead ? run(async () => ({ summary: await pieces.summary(), types: pieces.types(), sources: pieces.sources() })) : fail(403, 'forbidden');
+    const pr = new RegExp(`^/api/pieces/(${UUID})/retire$`, 'i').exec(path);
+    if (pr && method === 'POST') return sessionOnly ? run(() => pieces.retire(pr[1], principal.name)) : fail(403, 'forbidden');
+    return fail(405, 'method_not_allowed');
   }
   if (jobs && path.startsWith('/api/jobs')) return jobRoute({ method, path, query, principal, body, jobs, tokens, mcp });
   return fail(405, 'method_not_allowed');
