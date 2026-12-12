@@ -18,7 +18,6 @@ import { createJobs } from './jobs.mjs';
 import { createMcp } from './mcp.mjs';
 import { createPieces } from './pieces.mjs';
 import { createBank } from './bank.mjs';
-import { DEFS } from './settings.mjs';
 import { createNotify } from './notify.mjs';
 import { API_PREFIXES, principalOfSession, route } from './api.mjs';
 
@@ -320,12 +319,6 @@ export async function startFromEnv(env = process.env) {
   }
   for (const [name, t] of Object.entries(types.types)) {
     if (t.produces !== undefined && !Object.hasOwn(pieceTypes.sources, t.produces)) throw new Error(`jobtypes.json: produces مش معروف بالنوع ${name}`);
-  }
-  for (const [name, t] of Object.entries(pieceTypes.types)) {
-    if (t.raw) continue;
-    if (!Number.isInteger(t.perVideo) || t.perVideo < 0) throw new Error(`piecetypes.json: perVideo لازم رقم صحيح للنوع ${name}`);
-    const okCap = (Number.isInteger(t.cap) && t.cap > 0) !== Boolean(t.capSetting);
-    if (t.perVideo > 0 && (!okCap || (t.capSetting && !DEFS.some((d) => d.key === t.capSetting)))) throw new Error(`piecetypes.json: سقف النوع ${name} لازم cap رقم أو capSetting إعداد معروف`);
   }
   const pieces = createPieces({ pool, jobs, types: pieceTypes });
   const bank = createBank({ pool, settings, jobs, types: pieceTypes });

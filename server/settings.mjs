@@ -12,7 +12,7 @@ export const DEFS = [
   { key: 'jobs.waitingMinutes', def: 60, min: 5, max: 1440, sessionOnly: true }, // شغلة منتظرة وما حدا أخدها هالمدة = «بدّه إيد» (غالباً المنفّذ واقف)
   { key: 'bank.targetVideos', def: 200, min: 1, max: 5000, sessionOnly: true }, // هدف الفيديوهات لكل منتج (بيحدّد كم قطعة لازم من كل نوع)
   { key: 'bank.aiSharePct', def: 25, min: 0, max: 100, sessionOnly: true }, // حصة الذكاء الاصطناعي من البنك بالمية (الباقي حقيقي)
-  { key: 'bank.flowCreditsPerClip', def: 24, min: 1, max: 1000, sessionOnly: true }, // رصيد فلو للقطة وحدة (8 ثواني)
+  { key: 'bank.flowCreditsPerClip', def: 24, min: 1, max: 1000, sessionOnly: true }, // رصيد فلو للقطة وحدة
   { key: 'bank.flowBatch', def: 8, min: 1, max: 100, sessionOnly: true }, // كم لقطة بشغلة «لقطات» وحدة
   { key: 'bank.capExplainScene', def: 10, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام لمشهد شرح بفيديوهات مختلفة
   { key: 'bank.capProductClip', def: 8, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للقطة فيديو المنتج

@@ -27,7 +27,7 @@ interface PieceSummary {
 }
 interface GapRow { type: string; label: string; need: number; needReal: number; needAi: number; haveReal: number; haveAi: number; missingReal: number; missingAi: number; pendingAi: number; credits: number }
 interface GapProduct { product: string; name: string; types: GapRow[]; totals: { toQueueAi: number; credits: number; pendingAi: number }; action: string }
-interface Gap { settings: { targetVideos: number; aiSharePct: number }; products: GapProduct[] }
+interface Gap { settings?: { targetVideos: number; aiSharePct: number }; products: GapProduct[] }
 interface RoleKey {
   role: string;
   label: string;
@@ -83,15 +83,23 @@ export function buildBoardPanel(): BoardPanel {
       call<{ jobs: Job[] }>('GET', `/api/jobs?limit=${RECENT}`),
       call<{ keys: RoleKey[] }>('GET', '/api/jobs/keys'),
       call<PieceSummary>('GET', '/api/pieces/summary'),
-      call<Gap>('GET', '/api/pieces/gap'),
+      call<Gap>('GET', gap && gapProduct ? `/api/pieces/gap?product=${encodeURIComponent(gapProduct)}` : '/api/pieces/gap'), // أول مرة كل المنتجات، وبعدها المنتج المعروض بس
     ]);
+    const single = gap !== null && gapProduct !== '';
     failedLoad = !(s.body && h.body && r.body && k.body && pc.body && gp.body);
     if (s.body) summary = s.body.summary;
     if (h.body) hand = h.body.jobs;
     if (r.body) recent = r.body.jobs;
     if (k.body) keys = k.body.keys;
     if (pc.body) pieces = pc.body;
-    if (gp.body) gap = gp.body;
+    if (gp.body) {
+      if (single && gap) {
+        const cur = gp.body.products[0];
+        gap.settings = gp.body.settings ?? gap.settings;
+        if (cur) gap.products = gap.products.map((p) => (p.product === cur.product ? cur : p));
+      } else gap = gp.body;
+    }
+    gapConfirm = false; // التأكيد بينتهي مع أول تحديث: ما بيضل جاهز لضغطة غلط
     render();
     schedule();
   }
@@ -163,12 +171,14 @@ export function buildBoardPanel(): BoardPanel {
     sel.addEventListener('change', () => {
       gapProduct = sel.value;
       gapConfirm = false;
+      sel.blur(); // وإلا render() بتتخطّى لأنه الاختيار لسا بالتركيز
       render();
+      void load();
     });
     const cur = gap.products.find((p) => p.product === gapProduct) as GapProduct;
     const tbl = el('table', { class: 'conn-table' }, el('tr', {}, ...[G.type, G.need, G.real, G.ai, G.credits].map((h) => el('th', { text: h }))));
     for (const r of cur.types) tbl.append(el('tr', {}, el('td', { text: r.label }), el('td', { text: String(r.need) }), el('td', { text: G.haveOf(r.haveReal, r.missingReal) }), el('td', { text: `${G.haveOf(r.haveAi, r.missingAi)}${r.pendingAi ? ` · ${G.pending(r.pendingAi)}` : ''}` }), el('td', { text: String(r.credits) })));
-    box.append(el('p', { class: 'hint', text: G.head(gap.settings.targetVideos, gap.settings.aiSharePct) }), sel, tbl, el('p', { class: 'hint', text: G.actions[cur.action] ?? '' }));
+    box.append(el('p', { class: 'hint', text: G.head(gap.settings?.targetVideos ?? 0, gap.settings?.aiSharePct ?? 0) }), sel, tbl, el('p', { class: 'hint', text: G.actions[cur.action] ?? '' }));
     if (cur.action === 'queue_flow' && cur.totals.toQueueAi > 0) {
       const clips = cur.totals.toQueueAi;
       const btn = el('button', { class: 'ghost', type: 'button', text: gapConfirm ? G.confirm(clips, cur.totals.credits) : G.queue(clips, cur.totals.credits) });
@@ -180,8 +190,8 @@ export function buildBoardPanel(): BoardPanel {
         }
         btn.disabled = true;
         gapConfirm = false;
-        const r = await call<{ queued: number; clips: number; credits: number }>('POST', '/api/pieces/queue-flow', { product: cur.product });
-        notes.set('gap', r.status === 200 && r.body ? (r.body.queued ? G.queued(r.body.queued, r.body.clips, r.body.credits) : G.queuedNone) : G.failed);
+        const r = await call<{ queued: number; clips: number; credits: number; partial?: string; error?: string }>('POST', '/api/pieces/queue-flow', { product: cur.product, expectClips: clips });
+        notes.set('gap', r.status === 200 && r.body ? `${r.body.queued ? G.queued(r.body.queued, r.body.clips, r.body.credits) : G.queuedNone}${r.body.partial ? ` · ${G.partial[r.body.partial] ?? ''}` : ''}` : (G.errors[r.body?.error ?? ''] ?? G.failed));
         void load();
       });
       box.append(btn);

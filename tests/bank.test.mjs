@@ -121,9 +121,9 @@ describe.skipIf(!DB)('الناقص ومزيج البنك', () => {
     await pool.query('DELETE FROM job');
     await set('bank.targetVideos', 24); // product_clip: 24×3÷8 = 9 قطعة، AI = round(2.25) = 2
     await set('bank.flowBatch', 1);
-    const first = (await j('POST', '/api/pieces/queue-flow', { body: { product: 'BNK01' } })).body;
+    const first = (await j('POST', '/api/pieces/queue-flow', { body: { product: 'BNK01', expectClips: 9999 } })).body;
     const g1 = (await j('GET', '/api/pieces/gap?product=BNK01')).body.products[0];
-    const clips = (await pool.query("SELECT payload FROM job WHERE type = 'clips' ORDER BY put_at")).rows.map((r) => r.payload);
+    const clips = (await pool.query("SELECT payload FROM job WHERE type = 'flow_clip' ORDER BY put_at")).rows.map((r) => r.payload);
     expect(first.queued).toBe(clips.length);
     expect(first.clips).toBe(clips.reduce((a, p) => a + p.count, 0));
     expect(first.credits).toBe(first.clips * 24);
@@ -132,20 +132,92 @@ describe.skipIf(!DB)('الناقص ومزيج البنك', () => {
     expect(g1.totals.pendingAi).toBe(first.clips); // اللي بالطريق ظاهر
     expect(g1.totals.toQueueAi).toBe(0);
     expect(g1.action).toBe('ok'); // اللي بالطريق ما بيقلب الحصة لـ«فوق المطلوب»
-    const again = (await j('POST', '/api/pieces/queue-flow', { body: { product: 'BNK01' } })).body;
+    const again = (await j('POST', '/api/pieces/queue-flow', { body: { product: 'BNK01', expectClips: 9999 } })).body;
     expect(again).toEqual({ queued: 0, clips: 0, credits: 0 }); // ما بيطلب مرتين
     const ev = (await pool.query("SELECT summary FROM events WHERE verb = 'bank.queue_flow'")).rows;
     expect(ev.length).toBe(1);
   });
 
-  it('الضغطتين بنفس اللحظة: بينحطوا مرة وحدة بس', async () => {
+  it('الضغطتين بنفس اللحظة: بينحطوا مرة وحدة بس (التانية busy أو صفر)', async () => {
     await pool.query('DELETE FROM job');
     await set('bank.flowBatch', 100);
-    const rs = await Promise.all([j('POST', '/api/pieces/queue-flow', { body: { product: 'BNK02' } }), j('POST', '/api/pieces/queue-flow', { body: { product: 'BNK02' } })]);
-    const total = rs.reduce((a, r) => a + r.body.clips, 0);
+    const post = () => j('POST', '/api/pieces/queue-flow', { body: { product: 'BNK02', expectClips: 9999 } });
+    const rs = await Promise.all([post(), post(), post()]);
+    for (const r of rs) expect([200, 409]).toContain(r.status);
+    for (const r of rs.filter((x) => x.status === 409)) expect(r.body.error).toBe('busy');
+    const done = rs.filter((r) => r.status === 200);
     const g = (await j('GET', '/api/pieces/gap?product=BNK02')).body.products[0];
-    expect(total).toBe(g.totals.pendingAi);
-    expect(rs.filter((r) => r.body.queued > 0).length).toBe(1);
+    expect(done.reduce((a, r) => a + r.body.clips, 0)).toBe(g.totals.pendingAi);
+    expect(done.filter((r) => r.body.queued > 0).length).toBe(1);
+  });
+
+  it('التأكيد من الخادم: expectClips لازم، وإذا الحساب كبر عن اللي شافه أحمد ما بينفّذ (changed)، والمنتج لازم', async () => {
+    await pool.query('DELETE FROM job');
+    await pool.query('DELETE FROM piece');
+    await set('bank.flowBatch', 8);
+    expect((await j('POST', '/api/pieces/queue-flow', { body: { product: 'BNK01' } })).body.error).toBe('expect_required');
+    expect((await j('POST', '/api/pieces/queue-flow', { body: { expectClips: 5 } })).body.error).toBe('bad_product');
+    const r = await j('POST', '/api/pieces/queue-flow', { body: { product: 'BNK01', expectClips: 1 } });
+    expect(r.status).toBe(409);
+    expect(r.body.error).toBe('changed');
+    expect((await pool.query('SELECT count(*)::int AS n FROM job')).rows[0].n).toBe(0);
+  });
+
+  it('حدّ الطلب الواحد واللوحة الممتلئة: النتيجة بتقول partial وبينسجّل الأثر', async () => {
+    await pool.query('DELETE FROM job');
+    await pool.query('DELETE FROM piece');
+    const lastEv = (await pool.query('SELECT COALESCE(max(id), 0) AS m FROM events')).rows[0].m;
+    await set('bank.targetVideos', 5000);
+    await set('bank.flowBatch', 1);
+    const lim = (await j('POST', '/api/pieces/queue-flow', { body: { product: 'BNK01', expectClips: 999999 } })).body;
+    expect(lim).toMatchObject({ queued: 20, partial: 'call_limit' });
+    expect((await pool.query("SELECT summary FROM events WHERE verb = 'bank.queue_flow' AND id > $1", [lastEv])).rows[0].summary).toContain('call_limit');
+    // لوحة ممتلئة
+    await pool.query('DELETE FROM job');
+    await pool.query("INSERT INTO job (type, role, put_by, status) SELECT 'download', 'hermes', 't', 'queued' FROM generate_series(1, 2000)");
+    const full = (await j('POST', '/api/pieces/queue-flow', { body: { product: 'BNK01', expectClips: 999999 } })).body;
+    expect(full).toMatchObject({ queued: 0, partial: 'board_full' });
+    await pool.query('DELETE FROM job');
+    await set('bank.targetVideos', 24);
+    await set('bank.flowBatch', 1);
+  });
+
+  it('الشغلة الشغّالة اللي سجّلت بعض قطعها ما بتنعدّ مرتين (بالطريق + موجودة)', async () => {
+    await pool.query('DELETE FROM job');
+    await pool.query('DELETE FROM piece');
+    await set('bank.targetVideos', 200);
+    await set('bank.flowBatch', 50);
+    const before = row((await j('GET', '/api/pieces/gap?product=BNK01')).body, 'BNK01', 'product_clip');
+    const jid = (await pool.query("INSERT INTO job (type, role, put_by, status, payload, taken_by, heartbeat_at) VALUES ('flow_clip', 'claude', 't', 'running', $1, 'x', now()) RETURNING id", [JSON.stringify({ product: 'BNK01', piece_type: 'product_clip', count: 10 })])).rows[0].id;
+    expect(row((await j('GET', '/api/pieces/gap?product=BNK01')).body, 'BNK01', 'product_clip').pendingAi).toBe(10);
+    const pr = (await pool.query("SELECT id FROM product WHERE code = 'BNK01'")).rows[0].id;
+    await pool.query("INSERT INTO piece (product_id, type, source, from_ms, to_ms, drive_url, job_id, made_by) SELECT $1, 'product_clip', 'ai', NULL, NULL, 'https://drive.google.com/file/d/dc' || g || '/view', $2, 'test' FROM generate_series(1, 4) g", [pr, jid]);
+    const after = row((await j('GET', '/api/pieces/gap?product=BNK01')).body, 'BNK01', 'product_clip');
+    expect(after.pendingAi).toBe(6); // 10 مطلوبة - 4 سجّلت
+    expect(after.haveAi).toBe(4);
+    expect(after.toQueueAi).toBe(Math.max(0, before.needAi - 4 - 6));
+  });
+
+  it('أسماء المنتجات والإعدادات ما بتظهر لمفتاح ما إله catalog:read وsettings:read؛ وحدّ العدّ حقيقي', async () => {
+    const g = (await j('GET', '/api/pieces/gap', { token: reader })).body;
+    expect(g.products[0].name).toBeUndefined();
+    expect(g.settings).toBeUndefined();
+    expect(g.truncated).toBe(false);
+    const s = (await j('GET', '/api/pieces/gap')).body;
+    expect(s.products[0].name).toBeTruthy();
+    expect(s.settings.targetVideos).toBeGreaterThan(0);
+  });
+
+  it('بيانات الأنواع الغلط بترفض عند البناء (سقف ناقص أو إعداد مجهول)', async () => {
+    const { createBank } = await import('../server/bank.mjs');
+    const mk = (t) => () => createBank({ pool, settings: {}, jobs: {}, types: { types: { x: { label: 'x', sources: ['real'], ...t } } } });
+    expect(mk({ perVideo: 1 })).toThrow(/سقف/);
+    expect(mk({ perVideo: 1, cap: 0 })).toThrow(/سقف/);
+    expect(mk({ perVideo: 1, cap: 3, capSetting: 'bank.capCta' })).toThrow(/سقف/);
+    expect(mk({ perVideo: 1, capSetting: 'bank.nope' })).toThrow(/سقف/);
+    expect(mk({ perVideo: -1, cap: 1 })).toThrow(/perVideo/);
+    expect(mk({ perVideo: 0 })).not.toThrow();
+    expect(mk({ perVideo: 2, cap: 4 })).not.toThrow();
   });
 
   it('حصة الذكاء الاصطناعي فوق المطلوب: بيوقّف فلو وما بيحط شغل', async () => {
@@ -156,7 +228,7 @@ describe.skipIf(!DB)('الناقص ومزيج البنك', () => {
     await seed('BNK01', 'cta', 'real', 1, 'ctr');
     const g = (await j('GET', '/api/pieces/gap?product=BNK01')).body.products[0];
     expect(g.action).toBe('pause_flow');
-    expect((await j('POST', '/api/pieces/queue-flow', { body: { product: 'BNK01' } })).body).toEqual({ queued: 0, clips: 0, credits: 0 });
+    expect((await j('POST', '/api/pieces/queue-flow', { body: { product: 'BNK01', expectClips: 9999 } })).body).toEqual({ queued: 0, clips: 0, credits: 0 });
     expect((await pool.query("SELECT count(*)::int AS n FROM job")).rows[0].n).toBe(0);
   });
 

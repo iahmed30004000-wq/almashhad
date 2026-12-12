@@ -173,11 +173,11 @@ export async function route({ method, path, query, principal, body, settings, to
       const n = Number.parseInt(query.get('limit') ?? '', 10);
       return run(async () => ({ pieces: await pieces.list({ product: query.get('product') ?? undefined, type: query.get('type') ?? undefined, source: query.get('source') ?? undefined, state: query.get('state') ?? undefined, limit: Number.isFinite(n) ? n : undefined }), types: pieces.types(), sources: pieces.sources() }));
     }
-    if (path === '/api/pieces/gap' && method === 'GET') return canRead && bank ? run(async () => bank.gap(query.get('product') ?? undefined)) : fail(403, 'forbidden');
+    if (path === '/api/pieces/gap' && method === 'GET') return canRead && bank ? run(async () => bank.gap(query.get('product') ?? undefined, { names: principal.scopes.includes('catalog:read'), settings: principal.scopes.includes('settings:read') })) : fail(403, 'forbidden');
     if (path === '/api/pieces/queue-flow' && method === 'POST') {
       if (!sessionOnly || !bank) return fail(403, 'forbidden'); // رصيد فلو: أحمد بس
       const b = await body();
-      return run(() => bank.queueFlow({ product: typeof b?.product === 'string' ? b.product : undefined }, principal.name));
+      return run(() => bank.queueFlow({ product: b?.product, expectClips: b?.expectClips }, principal.name));
     }
     if (path === '/api/pieces/summary' && method === 'GET') return canRead ? run(async () => ({ summary: await pieces.summary(), types: pieces.types(), sources: pieces.sources() })) : fail(403, 'forbidden');
     const pr = new RegExp(`^/api/pieces/(${UUID})/retire$`, 'i').exec(path);

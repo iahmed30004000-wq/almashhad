@@ -35,7 +35,7 @@ const TOOLS = {
     need: (_s, roles) => roles.length > 0,
   },
   add_piece: {
-    description: 'Register one finished bank piece while you work on a cut or clips job you took: its piece type (the exact type names are in your setup text), the Google Drive link of the piece file, and for cuts the from_ms/to_ms inside the source video (cut pieces other than the whole raw video need a range and the source of the job). The product comes from the job (pass product only if the job has none; a different one is refused). Upload to Drive first, then call this, one call per piece.',
+    description: 'Register one finished bank piece while you work on a cut or flow_clip job you took: its piece type (the exact type names are in your setup text), the Google Drive link of the piece file, and for cuts the from_ms/to_ms inside the source video (cut pieces other than the whole raw video need a range and the source of the job). The product comes from the job (pass product only if the job has none; a different one is refused). Upload to Drive first, then call this, one call per piece.',
     schema: obj({ job_id: str('the job you took'), type: str('piece type'), drive_url: str('https Google Drive/Docs link of the piece file'), from_ms: { type: 'integer', description: 'cut start in the source video (ms)' }, to_ms: { type: 'integer', description: 'cut end (ms)' }, duration_ms: { type: 'integer', description: 'clip length in ms (AI clips, which have no cut range)' }, product: str('product code, only if the job does not carry it'), source_ref: str('short code of the source link/video') }, ['job_id', 'type', 'drive_url']),
     need: (_s, roles) => roles.length > 0,
     pieces: true,
