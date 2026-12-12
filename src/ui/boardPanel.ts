@@ -22,7 +22,7 @@ interface Job {
 }
 interface PieceSummary {
   summary: { product: string | null; type: string; source: string; n: number }[];
-  types: Record<string, { label: string; raw: boolean }>;
+  types: Record<string, { label: string; raw: boolean; sources?: string[] }>;
   sources: Record<string, string>;
 }
 interface RoleKey {
@@ -78,7 +78,7 @@ export function buildBoardPanel(): BoardPanel {
       call<{ keys: RoleKey[] }>('GET', '/api/jobs/keys'),
       call<PieceSummary>('GET', '/api/pieces/summary'),
     ]);
-    failedLoad = !(s.body && h.body && r.body && k.body);
+    failedLoad = !(s.body && h.body && r.body && k.body && pc.body);
     if (s.body) summary = s.body.summary;
     if (h.body) hand = h.body.jobs;
     if (r.body) recent = r.body.jobs;
@@ -135,7 +135,7 @@ export function buildBoardPanel(): BoardPanel {
     else {
       const srcs = Object.keys(pieces.sources);
       const tbl = el('table', { class: 'conn-table' }, el('tr', {}, el('th', { text: T.board.pieces.type }), ...srcs.map((s) => el('th', { text: pieces?.sources[s] ?? s }))));
-      for (const [t, def] of Object.entries(pieces.types)) tbl.append(el('tr', {}, el('td', { text: def.label }), ...srcs.map((s) => el('td', { text: String(total.get(`${t}|${s}`) ?? 0) }))));
+      for (const [t, def] of Object.entries(pieces.types)) tbl.append(el('tr', {}, el('td', { text: def.label }), ...srcs.map((s) => el('td', { text: def.sources?.includes(s) ? String(total.get(`${t}|${s}`) ?? 0) : '—' }))));
       box.append(tbl, el('p', { class: 'hint', text: T.board.pieces.products(products.size) }));
     }
     return box;

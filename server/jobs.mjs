@@ -150,7 +150,7 @@ export function createJobs({ pool, settings, types, notify = null }) {
     /** رابط درايف مفحوص (https وأماكن مسموحة) أو '' ؛ بيرمي bad_drive_url */
     driveUrl: (u) => goodUrl(u),
     /** مصدر القطع اللي بتطلّعها شغلة من هالنوع (real/ai) أو null */
-    produces: (type) => (def(type)?.produces === 'real' || def(type)?.produces === 'ai' ? def(type).produces : null),
+    produces: (type) => (typeof def(type)?.produces === 'string' && /^[a-z][a-z_]{1,19}$/.test(def(type).produces) ? def(type).produces : null), // المصادر المسموحة بتتفحص عند الإقلاع من piecetypes.json
     types: () => Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, { label: v.label, role: v.role, fallbackRole: v.fallbackRole ?? null }])),
     roles: () => Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, { label: v.label, scope: v.scope }])),
     /** مفتاح لكل دور: الاسم والصلاحيات من البيانات */

@@ -35,14 +35,16 @@ const TOOLS = {
     need: (_s, roles) => roles.length > 0,
   },
   add_piece: {
-    description: 'Register one finished bank piece while you work on a cut or clips job you took: its type (hook_related, hook_unrelated, intrusive_related, product_clip, explain_scene, ending, cta, raw_related), the Google Drive link of the piece file, and for cuts the from_ms/to_ms inside the source video. The product comes from the job (or pass product). Upload to Drive first, then call this, one call per piece.',
-    schema: obj({ job_id: str('the job you took'), type: str('piece type'), drive_url: str('https Google Drive/Docs link of the piece file'), from_ms: { type: 'integer', description: 'cut start in the source video (ms)' }, to_ms: { type: 'integer', description: 'cut end (ms)' }, product: str('product code, only if the job does not carry it'), source_ref: str('short code of the source link/video') }, ['job_id', 'type', 'drive_url']),
+    description: 'Register one finished bank piece while you work on a cut or clips job you took: its piece type (call list_pieces or see the setup text for the type names), the Google Drive link of the piece file, and for cuts the from_ms/to_ms inside the source video (cut pieces other than the whole raw video need a range and the source of the job). The product comes from the job (pass product only if the job has none; a different one is refused). Upload to Drive first, then call this, one call per piece.',
+    schema: obj({ job_id: str('the job you took'), type: str('piece type'), drive_url: str('https Google Drive/Docs link of the piece file'), from_ms: { type: 'integer', description: 'cut start in the source video (ms)' }, to_ms: { type: 'integer', description: 'cut end (ms)' }, duration_ms: { type: 'integer', description: 'clip length in ms (AI clips, which have no cut range)' }, product: str('product code, only if the job does not carry it'), source_ref: str('short code of the source link/video') }, ['job_id', 'type', 'drive_url']),
     need: (_s, roles) => roles.length > 0,
+    pieces: true,
   },
   list_pieces: {
     description: 'List bank pieces (optionally by product code or _general, type, source real|ai, state ready|retired).',
     schema: obj({ product: str('product code or _general'), type: str('piece type'), source: str('real or ai'), state: str('ready or retired'), limit: { type: 'integer', description: 'how many' } }),
-    need: (scopes) => scopes.includes('jobs:put'),
+    need: (scopes) => scopes.includes('jobs:put') || scopes.includes('pieces:read'),
+    pieces: true,
   },
   put_work: {
     description: 'Put a job on the board. type is one of the board types, ref is a short product/video code, payload is a flat object of strings/numbers/booleans (no customer data).',
@@ -56,7 +58,7 @@ const TOOLS = {
   },
 };
 
-export const toolsFor = (scopes, roles, withPieces = true) => Object.entries(TOOLS).filter(([n, t]) => (withPieces || !/piece/.test(n)) && t.need(scopes, rolesOf(scopes, roles))).map(([name, t]) => ({ name, description: t.description, inputSchema: t.schema }));
+export const toolsFor = (scopes, roles, withPieces = true) => Object.entries(TOOLS).filter(([, t]) => (withPieces || !t.pieces) && t.need(scopes, rolesOf(scopes, roles))).map(([name, t]) => ({ name, description: t.description, inputSchema: t.schema }));
 
 const text = (v, isError = false) => ({ content: [{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v) }], ...(isError ? { isError: true } : {}) });
 const rpcErr = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
@@ -70,7 +72,7 @@ export function createMcp({ jobs, pieces = null, version = 'dev', roles }) {
     const scopes = principal.scopes;
     const mine = rolesOf(scopes, roles);
     const tool = TOOLS[name];
-    if (!tool || !tool.need(scopes, mine) || (!pieces && /piece/.test(name))) return null;
+    if (!tool || !tool.need(scopes, mine) || (!pieces && tool.pieces)) return null;
     const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
     const role = () => {
       if (mine.length === 1) return mine[0];
@@ -90,7 +92,7 @@ export function createMcp({ jobs, pieces = null, version = 'dev', roles }) {
         case 'fail_work':
           return text(await jobs.fail(String(a.id ?? ''), principal.name, a.reason));
         case 'add_piece':
-          return text(await pieces.add({ jobId: String(a.job_id ?? ''), type: a.type, fromMs: a.from_ms, toMs: a.to_ms, driveUrl: a.drive_url, product: a.product, sourceRef: a.source_ref }, principal.name));
+          return text(await pieces.add({ jobId: String(a.job_id ?? ''), type: a.type, fromMs: a.from_ms, toMs: a.to_ms, durationMs: a.duration_ms, driveUrl: a.drive_url, product: a.product, sourceRef: a.source_ref }, principal.name));
         case 'list_pieces':
           return text(await pieces.list({ product: a.product, type: a.type, source: a.source, state: a.state, limit: a.limit }));
         case 'put_work':

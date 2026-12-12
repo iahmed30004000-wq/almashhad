@@ -157,8 +157,9 @@ export async function route({ method, path, query, principal, body, settings, to
     }
     return mcp.handle(msg, principal);
   }
-  if (pieces && path.startsWith('/api/pieces')) {
+  if (pieces && (path === '/api/pieces' || path.startsWith('/api/pieces/'))) {
     const sessionOnly = principal.kind === 'session';
+    const canRead = principal.scopes.includes('pieces:read') || principal.scopes.includes('jobs:put');
     const run = async (fn) => {
       try {
         return { status: 200, body: await fn() };
@@ -168,11 +169,11 @@ export async function route({ method, path, query, principal, body, settings, to
       }
     };
     if (path === '/api/pieces' && method === 'GET') {
-      if (!principal.scopes.includes('jobs:put')) return fail(403, 'forbidden');
+      if (!canRead) return fail(403, 'forbidden');
       const n = Number.parseInt(query.get('limit') ?? '', 10);
       return run(async () => ({ pieces: await pieces.list({ product: query.get('product') ?? undefined, type: query.get('type') ?? undefined, source: query.get('source') ?? undefined, state: query.get('state') ?? undefined, limit: Number.isFinite(n) ? n : undefined }), types: pieces.types(), sources: pieces.sources() }));
     }
-    if (path === '/api/pieces/summary' && method === 'GET') return principal.scopes.includes('jobs:put') ? run(async () => ({ summary: await pieces.summary(), types: pieces.types(), sources: pieces.sources() })) : fail(403, 'forbidden');
+    if (path === '/api/pieces/summary' && method === 'GET') return canRead ? run(async () => ({ summary: await pieces.summary(), types: pieces.types(), sources: pieces.sources() })) : fail(403, 'forbidden');
     const pr = new RegExp(`^/api/pieces/(${UUID})/retire$`, 'i').exec(path);
     if (pr && method === 'POST') return sessionOnly ? run(() => pieces.retire(pr[1], principal.name)) : fail(403, 'forbidden');
     return fail(405, 'method_not_allowed');
