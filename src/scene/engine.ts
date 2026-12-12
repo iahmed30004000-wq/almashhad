@@ -461,11 +461,13 @@ export class Engine {
       this.renderer.setRenderTarget(null);
       this.renderer.setClearColor(0x000000, 1);
       this.renderer.clear(true, false, false); // الشاشة ترجع سودا قبل المقدمة
+    } catch (e) {
+      console.warn('warmUp', e); // التسخين تحسين: فشله ما بيوقّع التطبيق
     } finally {
       this.warming = false;
       this.intro = intro;
+      this.update(0); // بيرجّع الطبقات العميقة فاضية ويبدأ العرض من الكون
     }
-    this.update(0); // بيرجّع الطبقات العميقة فاضية ويبدأ العرض من الكون
   }
 
   /** إطار واحد بزمن dt. بالتصوير بيجي بخطوات ثابتة. */

@@ -85,7 +85,7 @@ export class NeuronLayer implements Layer {
   private libId: string = 'hooks';
   readonly inner = new THREE.Group();
   private content = new THREE.Group();
-  private somaMat: THREE.ShaderMaterial | null = null;
+  private readonly somaMat: THREE.ShaderMaterial;
   private axonMat: THREE.ShaderMaterial | null = null;
   private dendMat: THREE.ShaderMaterial | null = null;
   private dynamic: { mesh: THREE.Mesh; count: number; boutons: number; targets: number } | null = null;
@@ -389,7 +389,7 @@ export class NeuronLayer implements Layer {
     const sg = quadGeometry();
     sg.setAttribute('corner', new THREE.BufferAttribute(new Float32Array([-1, -1, 1, -1, 1, 1, -1, 1]), 2));
     sg.instanceCount = 1;
-    const sm = this.somaMat as THREE.ShaderMaterial;
+    const sm = this.somaMat;
     (sm.uniforms.uColor.value as THREE.Color).setRGB(tint[0], tint[1], tint[2]);
     (sm.uniforms.uSpikeCol.value as THREE.Color).setRGB(palette.spark[0], palette.spark[1], palette.spark[2]);
     sm.uniforms.uRadius.value = rho;
@@ -589,7 +589,6 @@ export class NeuronLayer implements Layer {
 
   private rotTmp = new THREE.Matrix4();
   private updateRot(camera: THREE.Camera): void {
-    if (!this.somaMat) return;
     this.rotTmp.copy(camera.matrixWorldInverse).multiply(this.inner.matrixWorld);
     const e = this.rotTmp.elements;
     const s = Math.hypot(e[0], e[1], e[2]) || 1;
@@ -609,7 +608,7 @@ export class NeuronLayer implements Layer {
   }
 
   dispose(): void {
-    disposeObject(this.group);
-    this.somaMat?.dispose();
+    disposeObject(this.group, this.somaMat); // مادة الجسم بتنتلف مرة وحدة هون
+    this.somaMat.dispose();
   }
 }
