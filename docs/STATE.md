@@ -54,6 +54,7 @@
 ## مستني أحمد أو Claude
 - أحمد: قرار ملاحظات الأداء المؤجلة وأدوار المكتبات (انظر NOTICED بالطلب 1).
 - أحمد: قياس الجوال الحقيقي (`?perf=1`) وإرسال النتيجة.
+- Claude: عنوان `mashhad.zakiai.io` وكولوفاي وDNS (جلسة منفصلة، مش هون).
 
 ## ملفات مهمة
 `AGENTS.md` (قواعد زكي) · `src/app.ts` (نقطة اللقاء) · `src/settings/schema.ts` · `src/data/catalog.json` · `src/i18n/ar.ts` ·

@@ -408,6 +408,51 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     await reset();
   });
 
+  it('حدود المحتوى: قرب 2000 حرف بالقاعدة = 422 مش 500؛ نص مكسور وأرقام بفواصل غريبة مرفوضة', async () => {
+    await reset();
+    const put = (body) => j('POST', '/api/jobs', { token: claude, body });
+    const near = {};
+    for (let i = 0; i < 19; i += 1) near[`k${String.fromCharCode(97 + i)}`] = 'x'.repeat(100); // نحو 2000 بنص jsonb
+    const r = await put({ type: 'montage', payload: near });
+    expect([201, 422]).toContain(r.status); // أبداً 500
+    for (let n = 15; n <= 19; n += 1) {
+      const p = Object.fromEntries(Object.entries(near).slice(0, n));
+      expect((await put({ type: 'montage', payload: p })).status, `${n} keys`).not.toBe(500);
+    }
+    for (const note of ['079_123_4567', '079,123,4567', '079*123*4567', '٠٧٩ ١٢٣ ٤٥٦٧', '０７９１２３４５６７', '079\u200b123\u200b4567', '\ud800 x']) {
+      expect((await put({ type: 'montage', payload: { note } })).status, JSON.stringify(note)).toBe(422);
+    }
+    expect((await put({ type: 'montage', payload: { n: 1e-7 } })).status).toBe(422);
+    await reset();
+  });
+
+  it('إلغاء شغلة شغّالة: نبضة وإنهاء المنفّذ بعدها مرفوضين؛ وإشعارات الفشل بسقف بالدقيقة', async () => {
+    await reset();
+    alerts.length = 0;
+    await jobs.put({ type: 'montage', ref: 'V-60' }, 'test');
+    const m = (await tool(hermes, 'take_work')).v;
+    expect((await j('POST', `/api/jobs/${m.id}/cancel`, { body: {} })).status).toBe(200);
+    expect((await tool(hermes, 'heartbeat_work', { id: m.id })).v).toBe('not_yours');
+    expect((await tool(hermes, 'finish_work', { id: m.id, drive_url: DRIVE })).v).toBe('not_yours');
+    for (let i = 0; i < 9; i += 1) {
+      await jobs.put({ type: 'montage', ref: `F-${i}` }, 'test');
+      const t = (await tool(hermes, 'take_work')).v;
+      await tool(hermes, 'fail_work', { id: t.id, reason: 'x' });
+    }
+    await new Promise((r) => setTimeout(r, 200)); // الإشعار بدون انتظار
+    expect(alerts.length).toBeLessThanOrEqual(5);
+    await reset();
+  });
+
+  it('إيميل أحمد (جلسة) ما بيطلع لتوكن Claude بقائمة الشغل', async () => {
+    await reset();
+    const j1 = await jobs.put({ type: 'montage', ref: 'V-61' }, 'owner@example.test');
+    const seen = (await j('GET', `/api/jobs?limit=5`, { token: claude })).body.jobs[0];
+    expect(seen.id).toBe(j1.id);
+    expect(seen.putBy).toBe('owner'); // الإيميل ما بيطلع
+    await reset();
+  });
+
   it('معرّف مو UUID عبر MCP: «مش موجود» مش خطأ داخلي', async () => {
     expect((await tool(hermes, 'heartbeat_work', { id: 'not-a-uuid' })).v).toBe('not_found');
     expect((await tool(hermes, 'finish_work', { id: "1'; DROP TABLE job;--", drive_url: DRIVE })).v).toBe('not_found');

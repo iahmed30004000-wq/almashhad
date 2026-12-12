@@ -8,6 +8,7 @@ import { rolesOf } from './jobs.mjs';
 const DEFAULT_LIMIT = 50; // تقني: عدد الأحداث الافتراضي بالرد
 const MAX_LIMIT = 200; // تقني: أقصى عدد بالرد
 
+const sameScopes = (a, b) => Array.isArray(a) && a.length === b.length && b.every((x) => a.includes(x));
 export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync', '/api/connect', '/api/jobs', '/api/mcp'];
 export const principalOfSession = (email) => ({ kind: 'session', name: email, scopes: SCOPES });
 
@@ -222,14 +223,14 @@ async function jobRoute({ method, path, query, principal, body, jobs, tokens, mc
       const all = await tokens.list();
       return {
         status: 200,
-        body: { keys: Object.entries(ROLE_KEYS).map(([role, k]) => ({ role, label: roles[role]?.label ?? role, key: all.filter((t) => t.active && t.name === k.name).map((t) => ({ id: t.id, name: t.name, createdAt: t.createdAt, lastUsedAt: t.lastUsedAt }))[0] ?? null })) },
+        body: { keys: Object.entries(ROLE_KEYS).map(([role, k]) => ({ role, label: roles[role]?.label ?? role, key: all.filter((t) => t.active && t.name === k.name && sameScopes(t.scopes, k.scopes)).map((t) => ({ id: t.id, name: t.name, createdAt: t.createdAt, lastUsedAt: t.lastUsedAt }))[0] ?? null })) },
       };
     }
     if (method === 'POST') {
       const d = (await body()) ?? {};
       const k = typeof d.role === 'string' && Object.hasOwn(ROLE_KEYS, d.role) ? ROLE_KEYS[d.role] : null;
       if (!k) return fail(422, 'bad_role');
-      if ((await tokens.list()).some((t) => t.active && t.name === k.name)) return fail(409, 'key_exists'); // واحد فعّال لكل دور: بيتلغى أول
+      if ((await tokens.list()).some((t) => t.active && t.name === k.name && sameScopes(t.scopes, k.scopes))) return fail(409, 'key_exists'); // واحد فعّال لكل دور: بيتلغى أول
       const made = await run(async () => ({ ...(await tokens.create({ name: k.name, scopes: k.scopes }, principal.name)), role: d.role }));
       return made.status === 200 ? { status: 201, body: made.body } : made;
     }
@@ -240,6 +241,7 @@ async function jobRoute({ method, path, query, principal, body, jobs, tokens, mc
     const k = typeof d.role === 'string' && Object.hasOwn(ROLE_KEYS, d.role) ? ROLE_KEYS[d.role] : null;
     if (!k) return fail(422, 'bad_role');
     // نداء حقيقي على البوابة بصلاحيات المفتاح نفسها (من غير المفتاح): بيثبت إن الباب شغّال وشو بيشوف المفتاح
+    if (!mcp) return fail(503, 'unavailable');
     const init = await mcp.handle({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } }, { name: 'test', scopes: k.scopes });
     const list = await mcp.handle({ jsonrpc: '2.0', id: 2, method: 'tools/list' }, { name: 'test', scopes: k.scopes });
     const seen = (await tokens.list()).find((t) => t.active && t.name === k.name);

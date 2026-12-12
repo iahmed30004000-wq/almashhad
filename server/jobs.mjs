@@ -7,7 +7,7 @@ const BAD_INPUT = 422; // تقني: رموز HTTP للأخطاء المعروف�
 const NOT_FOUND = 404; // تقني: رمز HTTP
 const CONFLICT = 409; // تقني: رمز HTTP
 const FORBIDDEN = 403; // تقني: رمز HTTP
-const REF_RE = /^[A-Za-z0-9._|-]{1,100}$/;
+const REF_RE = /^[A-Za-z0-9._-]{1,100}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const KEY_RE = /^[a-z][a-zA-Z0-9_]{0,39}$/;
 // مفاتيح ممنوعة بالمحتوى: ما في بيانات زبائن على اللوحة (قاعدة زكي 3). فحص إضافي فوق الاتفاق، مش بديل عنه.
@@ -25,14 +25,18 @@ const DEFAULT_LIST = 50; // تقني: العدد الافتراضي بالقائ
 const HEARTBEAT_DIV = 4; // تقني: النبضة المطلوبة = رُبع مدة العلوق
 const DONE_HOURS = 24; // وحدة: «خلصت» بالعدّادات = آخر 24 ساعة (الجدول بيكبر ومش بيتمسح)
 const ALERT_LINES = 5; // تقني: أقصى أسطر بتفصيل الإشعار الواحد
-const CTRL = /\p{Cc}/u;
+const ALERT_BURST = 5; // تقني: أقصى إشعارات تيليجرام بالدقيقة (بعدها بتنسجّل بالأحداث وبتظهر باللوحة بس)
+const ALERT_WINDOW_MS = 60000; // وحدة: نافذة سقف الإشعارات، ميلي ثانية
+const NUM_KEY_SPACE = 2; // تقني: jsonb بيزيد فراغ بعد كل نقطتين وفاصلة (قياس الحجم بالقاعدة أكبر)
+const CTRL = /[\p{Cc}\p{Cs}]/u; // رموز تحكم أو نص نصف مكسور (surrogate)
 const CTRL_ALL = /\p{Cc}/gu;
-// ما يشبه رقم تلفون: 8 خانات فأكتر (أرقام لاتينية أو عربية-هندية أو فارسية) بفواصل عادية
-const PHONE = '[\\d\\u0660-\\u0669\\u06f0-\\u06f9](?:[\\s().+\\-/]*[\\d\\u0660-\\u0669\\u06f0-\\u06f9]){7,}';
+// ما يشبه رقم تلفون: 8 خانات فأكتر (أي نظام أرقام) وبينها أي فواصل غير حرف أو رقم. النص بينطبّع (NFKC) وبتنشال الرموز الخفية قبل الفحص.
+// حد معروف: رمز فيه 8 أرقام ورا بعض (V-20240501 أو تاريخ 2026-05-01) بينرفض.
+const PHONE = '\\p{Nd}(?:[^\\p{L}\\p{N}]*\\p{Nd}){7,}';
 export const STATUSES = ['queued', 'running', 'done', 'needs_hand', 'canceled'];
 
 const err = (status, error) => Object.assign(new Error(error), { status });
-const clean = (s) => String(s ?? '').replace(CTRL_ALL, ' ');
+const clean = (s) => String(s ?? '').toWellFormed().normalize('NFKC').replace(/\p{Cf}/gu, '').replace(CTRL_ALL, ' ');
 const mask = (s) => clean(s).replace(new RegExp(PHONE, 'gu'), '••••');
 const looksPhone = (s) => new RegExp(PHONE, 'u').test(clean(s));
 // قص بالحروف الكاملة (مش بنص نصف الـsurrogate)
@@ -54,11 +58,11 @@ export function cleanPayload(p) {
       if (v.length > MAX_VALUE || CTRL.test(v)) throw err(BAD_INPUT, 'bad_payload');
       if (looksPhone(v)) throw err(BAD_INPUT, 'customer_data');
       out[k] = v;
-    } else if (typeof v === 'number' && Number.isFinite(v)) out[k] = v;
+    } else if (typeof v === 'number' && Number.isFinite(v) && !String(v).includes('e')) out[k] = v;
     else if (typeof v === 'boolean') out[k] = v;
     else throw err(BAD_INPUT, 'bad_payload');
   }
-  if (JSON.stringify(out).length > MAX_PAYLOAD) throw err(BAD_INPUT, 'bad_payload');
+  if (JSON.stringify(out).length + keys.length * NUM_KEY_SPACE > MAX_PAYLOAD) throw err(BAD_INPUT, 'bad_payload');
   return out;
 }
 
@@ -74,6 +78,8 @@ export function createJobs({ pool, settings, types, notify = null }) {
   const REASONS = types.reasons ?? {};
   const def = (t) => (typeof t === 'string' && Object.hasOwn(TYPES, t) ? TYPES[t] : null);
 
+  // إيميل أحمد (من الجلسة) ما بيطلع للتوكنات: بس اسم توكن أو «owner»
+  const who = (a) => (a && !String(a).startsWith('token:') ? 'owner' : a);
   const view = (r, { full = false } = {}) => ({
     id: r.id,
     type: r.type,
@@ -84,7 +90,7 @@ export function createJobs({ pool, settings, types, notify = null }) {
     payload: r.payload,
     attempts: r.attempts,
     ...(full
-      ? { fallbackRole: r.fallback_role, putBy: r.put_by, putAt: r.put_at, queuedAt: r.queued_at, takenBy: r.taken_by, takenAt: r.taken_at, heartbeatAt: r.heartbeat_at, progress: r.progress, finishedAt: r.finished_at, driveUrl: r.drive_url, result: r.result, handKind: r.hand_kind, handReason: r.hand_reason, handAt: r.hand_at }
+      ? { fallbackRole: r.fallback_role, putBy: who(r.put_by), putAt: r.put_at, queuedAt: r.queued_at, takenBy: who(r.taken_by), takenAt: r.taken_at, heartbeatAt: r.heartbeat_at, progress: r.progress, finishedAt: r.finished_at, driveUrl: r.drive_url, result: r.result, handKind: r.hand_kind, handReason: r.hand_reason, handAt: r.hand_at }
       : {}),
   });
 
@@ -123,12 +129,17 @@ export function createJobs({ pool, settings, types, notify = null }) {
   const lineOf = (r) => `${def(r.type)?.label ?? r.type}${r.ref ? ` · ${r.ref}` : ''} — ${r.hand_kind === 'stuck' ? (REASONS.stuck ?? 'stuck') : (r.hand_reason ?? '')}`;
 
   // إشعار أحمد: رسالة وحدة قصيرة لكل دفعة (مش رسالة لكل شغلة: انقطاع هيرمز ساعة ما بيعمل فيضان). فشل الإرسال ما بيعطّل شي.
+  const sentAt = [];
   async function alert(rows, head) {
     if (!rows.length) return;
+    const nowMs = Date.now();
+    while (sentAt.length && nowMs - sentAt[0] > ALERT_WINDOW_MS) sentAt.shift();
+    const muted = sentAt.length >= ALERT_BURST; // فيضان (منفّذ بيفشّل بحلقة): ما بنبعت، بس بنسجّل
+    if (!muted) sentAt.push(nowMs);
     const lines = rows.slice(0, ALERT_LINES).map(lineOf);
     const more = rows.length > ALERT_LINES ? [`… +${rows.length - ALERT_LINES}`] : [];
     const text = [head, ...lines, ...more].join('\n');
-    const how = await Promise.resolve(notify ? notify.send(text) : { sent: false }).then(
+    const how = muted ? 'muted' : await Promise.resolve(notify ? notify.send(text) : { sent: false }).then(
       (s) => (s.sent ? 'telegram' : 'board'),
       () => 'failed',
     );
@@ -177,7 +188,7 @@ export function createJobs({ pool, settings, types, notify = null }) {
           )
         ).rows[0];
         if (!r) return null;
-        await recordEvent(c, { actor, verb: 'job.take', entity: 'job', entityId: r.id, summary: `${r.type}${r.ref ? ` ${r.ref}` : ''}${r.was === 'needs_hand' ? ' (بديل)' : ''}` });
+        await recordEvent(c, { actor, verb: 'job.take', entity: 'job', entityId: r.id, summary: `${r.type}${r.ref ? ` ${r.ref}` : ''}${r.was === 'needs_hand' ? ' (fallback)' : ''}` });
         return { ...view(r), viaFallback: r.was === 'needs_hand', heartbeat_every_minutes: Math.max(1, Math.floor(stuckMin / HEARTBEAT_DIV)) };
       });
     },

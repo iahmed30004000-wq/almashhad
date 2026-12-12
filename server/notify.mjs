@@ -9,7 +9,7 @@ export function createNotify({ vault, fetchImpl = fetch, siteUrl = '' }) {
     async send(line) {
       const [token, chat] = await Promise.all([vault.get('telegram.botToken'), vault.get('telegram.chatId')]);
       if (!token || !chat) return { sent: false, reason: 'not_configured' };
-      const text = `${line}${siteUrl ? `\n${siteUrl}` : ''}`.slice(0, MAX_TEXT);
+      const text = Array.from(`${line}${siteUrl ? `\n${siteUrl}` : ''}`).slice(0, MAX_TEXT).join(''); // بالحروف الكاملة
       const r = await fetchImpl(`${HOST}/bot${token}/sendMessage`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },

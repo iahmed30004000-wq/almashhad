@@ -313,6 +313,11 @@ export async function startFromEnv(env = process.env) {
   for (const r of Object.values(types.roles)) {
     if (![r.scope, ...(r.key?.scopes ?? [])].every((s) => SCOPES.includes(s))) throw new Error(`jobtypes.json: صلاحية دور مش معروفة (${r.scope})`);
   }
+  for (const [name, t] of Object.entries(types.types)) {
+    for (const role of [t.role, t.fallbackRole].filter(Boolean)) {
+      if (!Object.hasOwn(types.roles, role)) throw new Error(`jobtypes.json: النوع ${name} دوره مش معرّف (${role})`);
+    }
+  }
   let sweeping = false; // ما بنبدأ كنسة وفي وحدة شغّالة
   const sweeper = setInterval(() => {
     if (sweeping) return;

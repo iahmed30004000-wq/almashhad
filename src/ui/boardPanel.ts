@@ -42,7 +42,7 @@ async function call<R>(method: string, path: string, body?: unknown): Promise<{ 
 const ago = (iso: string | null): string => {
   if (!iso) return T.board.neverCalled;
   const m = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)); // وحدة: ميلي ثانية ← دقيقة
-  return `${T.board.lastCall}: ${m < 1 ? '< 1' : m} ${T.board.minutes}`;
+  return `${T.board.lastCall}: ${m < 1 ? T.board.lessThanOne : m} ${T.board.minutes}`;
 };
 
 export function buildBoardPanel(): BoardPanel {
@@ -61,7 +61,6 @@ export function buildBoardPanel(): BoardPanel {
 
   const typing = (): boolean => {
     const a = document.activeElement;
-    if (body.querySelector('details[open]')) return true; // ما نسكّر النص اللي عم يقراه
     return !!a && body.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA');
   };
 
@@ -174,6 +173,7 @@ export function buildBoardPanel(): BoardPanel {
     return box;
   }
 
+  let setupOpen = false;
   function setupBox(): HTMLElement {
     const pre = el('pre', { class: 'check-out', dir: 'ltr', text: hermesSetup(location.origin) });
     const copy = el('button', { class: 'ghost', type: 'button', text: T.board.copy });
@@ -186,6 +186,8 @@ export function buildBoardPanel(): BoardPanel {
       }
     });
     const d = el('details', {}, el('summary', { text: T.board.setupTitle }), el('p', { class: 'hint', text: T.board.setupHelp }), copy, pre);
+    d.open = setupOpen;
+    d.addEventListener('toggle', () => (setupOpen = d.open));
     return d;
   }
 
