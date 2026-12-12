@@ -179,6 +179,27 @@ export async function route({ method, path, query, principal, body, settings, to
       const b = await body();
       return run(() => bank.queueFlow({ product: b?.product, expectClips: b?.expectClips }, principal.name));
     }
+    // المجمّع: التركيبات (قراءة بصلاحية القراءة، والباقي لجلسة أحمد)
+    if (path === '/api/pieces/combos' && method === 'GET') return canRead && bank ? run(() => bank.list({ product: query.get('product') ?? undefined, state: query.get('state') ?? undefined, limit: Number.parseInt(query.get('limit') ?? '', 10) }).then((combos) => ({ combos }))) : fail(403, 'forbidden');
+    if (path === '/api/pieces/combos/plan' && method === 'POST') {
+      if (!sessionOnly || !bank) return fail(403, 'forbidden');
+      const b = await body();
+      return run(() => bank.plan({ product: b?.product }, principal.name));
+    }
+    if (path === '/api/pieces/combos/queue' && method === 'POST') {
+      if (!sessionOnly || !bank) return fail(403, 'forbidden');
+      const b = await body();
+      return run(() => bank.queue({ product: b?.product, expectJobs: b?.expectJobs }, principal.name));
+    }
+    const cc = new RegExp(`^/api/pieces/combos/(${UUID})/cancel$`, 'i').exec(path);
+    if (cc && method === 'POST') return sessionOnly && bank ? run(() => bank.cancel(cc[1], principal.name)) : fail(403, 'forbidden');
+    const sc = new RegExp(`^/api/pieces/(${UUID})/score$`, 'i').exec(path);
+    if (sc && method === 'POST') {
+      if (!sessionOnly || !bank) return fail(403, 'forbidden');
+      const b = await body();
+      if (!b || typeof b !== 'object' || !Object.hasOwn(b, 'score')) return fail(422, 'bad_score'); // لازم الحقل ظاهر: null = تصفير
+      return run(() => bank.score(sc[1], b.score, principal.name));
+    }
     if (path === '/api/pieces/summary' && method === 'GET') return canRead ? run(async () => ({ summary: await pieces.summary(), types: pieces.types(), sources: pieces.sources() })) : fail(403, 'forbidden');
     const pr = new RegExp(`^/api/pieces/(${UUID})/retire$`, 'i').exec(path);
     if (pr && method === 'POST') return sessionOnly ? run(() => pieces.retire(pr[1], principal.name)) : fail(403, 'forbidden');

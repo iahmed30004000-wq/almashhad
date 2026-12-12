@@ -206,6 +206,7 @@ export function createPieces({ pool, jobs, types }) {
         await client.query('BEGIN');
         const r = (await client.query("UPDATE piece SET state = 'retired' WHERE id = $1 AND state = 'ready' RETURNING type, source", [id])).rows[0];
         if (!r) throw err(NOT_FOUND, 'not_found');
+        await client.query("UPDATE combo SET state = 'canceled' WHERE state = 'planned' AND id IN (SELECT combo_id FROM combo_piece WHERE piece_id = $1)", [id]); // خطط مخطّطة فيها القطعة بتنلغى
         await recordEvent(client, { actor, verb: 'piece.retire', entity: 'piece', entityId: id, summary: `${r.type} ${r.source}` });
         await client.query('COMMIT');
         return { id, state: 'retired' };

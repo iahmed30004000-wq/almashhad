@@ -108,9 +108,14 @@ describe.skipIf(!DB)('بنك القطع', () => {
   it('الترحيل 009 إضافة بس وتراجعه بيشيل جدول القطع بس وبيرجع ينبني', async () => {
     const { readFile } = await import('node:fs/promises');
     const { migrate } = await import('../server/db.mjs');
+    const guard = await pool.connect();
+    await expect(guard.query(await readFile(new URL('../server/migrations/down/009_piece.sql', import.meta.url), 'utf8'))).rejects.toThrow(/011/); // 009 بتحمي: لازم تراجع 011 أول
+    await guard.query('ROLLBACK');
+    guard.release();
+    await pool.query(await readFile(new URL('../server/migrations/down/011_combo.sql', import.meta.url), 'utf8'));
     await pool.query(await readFile(new URL('../server/migrations/down/009_piece.sql', import.meta.url), 'utf8'));
     expect((await pool.query("SELECT to_regclass('public.piece') AS p, to_regclass('public.job') AS j")).rows[0]).toEqual({ p: null, j: 'job' });
-    expect(await migrate(pool)).toEqual(['009_piece.sql', '010_piece_name.sql']);
+    expect(await migrate(pool)).toEqual(['009_piece.sql', '010_piece_name.sql', '011_combo.sql']);
     expect((await pool.query("SELECT to_regclass('public.piece') AS p")).rows[0].p).toBe('piece');
   });
 

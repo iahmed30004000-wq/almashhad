@@ -14,6 +14,9 @@ export const DEFS = [
   { key: 'bank.aiSharePct', def: 25, min: 0, max: 100, sessionOnly: true }, // حصة الذكاء الاصطناعي من البنك بالمية (الباقي حقيقي)
   { key: 'bank.flowCreditsPerClip', def: 24, min: 1, max: 1000, sessionOnly: true }, // رصيد فلو للقطة وحدة
   { key: 'bank.flowBatch', def: 8, min: 1, max: 100, sessionOnly: true }, // كم لقطة بشغلة «لقطات» وحدة
+  { key: 'bank.seriesSize', def: 10, min: 1, max: 100, sessionOnly: true }, // كم فيديو بالسلسلة (الدفعة) الوحدة للمونتاج
+  { key: 'bank.diversityWeight', def: 10, min: 0, max: 100, sessionOnly: true }, // وزن التنويع: كل استخدام سابق للقطعة بينقص من أولويتها بهالقدر
+  { key: 'bank.neutralScore', def: 50, min: 0, max: 100, sessionOnly: true }, // درجة القطعة اللي ما انحكم عليها (0-100)
   { key: 'bank.capExplainScene', def: 10, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام لمشهد شرح بفيديوهات مختلفة
   { key: 'bank.capProductClip', def: 8, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للقطة فيديو المنتج
   { key: 'bank.capIntrusive', def: 10, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للقطة دخيلة

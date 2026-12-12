@@ -322,7 +322,7 @@ export async function startFromEnv(env = process.env) {
   }
   const pieces = createPieces({ pool, jobs, types: pieceTypes });
   const bank = createBank({ pool, settings, jobs, types: pieceTypes });
-  const mcp = createMcp({ jobs, pieces, version, roles: types.roles });
+  const mcp = createMcp({ jobs, pieces, bank, version, roles: types.roles });
   for (const r of Object.values(types.roles)) {
     if (![r.scope, ...(r.key?.scopes ?? [])].every((s) => SCOPES.includes(s))) throw new Error(`jobtypes.json: صلاحية دور مش معروفة (${r.scope})`);
   }

@@ -151,6 +151,8 @@ export function createJobs({ pool, settings, types, notify = null }) {
     driveUrl: (u) => goodUrl(u),
     /** هل شغلات هالنوع بتصنّف وتسمّي قطع البنك (classify_piece)؟ */
     classifies: (type) => def(type)?.classifies === true,
+    /** هل شغلة هالنوع مونتاج تركيبة من المجمّع (مربوطة بالتركيبة بـcombo.job_id)؟ */
+    assembles: (type) => def(type)?.assembles === true,
     /** مصدر القطع اللي بتطلّعها شغلة من هالنوع (real/ai) أو null */
     produces: (type) => (typeof def(type)?.produces === 'string' && /^[a-z][a-z_]{1,19}$/.test(def(type).produces) ? def(type).produces : null), // المصادر المسموحة بتتفحص عند الإقلاع من piecetypes.json
     types: () => Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, { label: v.label, role: v.role, fallbackRole: v.fallbackRole ?? null }])),
@@ -158,15 +160,17 @@ export function createJobs({ pool, settings, types, notify = null }) {
     /** مفتاح لكل دور: الاسم والصلاحيات من البيانات */
     roleKeys: () => Object.fromEntries(Object.entries(ROLES).filter(([, v]) => v.key).map(([k, v]) => [k, { name: v.key.name, scopes: v.key.scopes }])),
 
-    async put({ type, ref, payload }, actor) {
+    /** client اختياري: بيشتغل داخل معاملة المنادي (الشغلة والتغيير اللي معها بيثبتوا أو بيرجعوا مع بعض) */
+    async put({ type, ref, payload }, actor, client = null) {
       const d = def(type);
       if (!d) throw err(BAD_INPUT, 'bad_type');
       if (ref !== undefined && ref !== null && (typeof ref !== 'string' || !REF_RE.test(ref) || looksPhone(ref))) throw err(BAD_INPUT, 'bad_ref');
       const data = cleanPayload(payload);
-      return inTx(async (c) => {
+      return (client ? (fn) => fn(client) : inTx)(async (c) => {
         const open = Number((await c.query("SELECT count(*) FROM job WHERE status IN ('queued','running','needs_hand')")).rows[0].count);
         if (open >= MAX_OPEN) throw err(CONFLICT, 'too_many');
-        const r = (await c.query('INSERT INTO job (type, role, fallback_role, ref, payload, put_by) VALUES ($1, $2, $3, $4, $5, $6) RETURNING *', [type, d.role, d.fallbackRole ?? null, ref ?? null, data, actor])).rows[0];
+        // clock_timestamp مش now(): شغلات بمعاملة وحدة (سلسلة المونتاج) لازم تنأخذ بترتيب وضعها
+        const r = (await c.query('INSERT INTO job (type, role, fallback_role, ref, payload, put_by, put_at, queued_at) VALUES ($1, $2, $3, $4, $5, $6, clock_timestamp(), clock_timestamp()) RETURNING *', [type, d.role, d.fallbackRole ?? null, ref ?? null, data, actor])).rows[0];
         await recordEvent(c, { actor, verb: 'job.put', entity: 'job', entityId: r.id, summary: `${type}${r.ref ? ` ${r.ref}` : ''}` });
         return view(r, { full: true });
       });
