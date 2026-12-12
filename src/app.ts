@@ -206,6 +206,7 @@ export class App {
           const a: { accounts?: (OwnAccount & { isOwn?: boolean })[] } | null = await get('/api/accounts?own=1').catch(() => null);
           return a?.accounts ? a.accounts.filter((x) => x.isOwn).map(({ platform, handle }) => ({ platform, handle })) : null;
         };
+        this.drawer.enableConnect(true);
         const own = await loadOwn();
         if (own) {
           this.drawer.setOwnPages(own, {

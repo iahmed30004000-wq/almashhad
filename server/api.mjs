@@ -2,17 +2,18 @@
 // الجلسة (أحمد) عندها كل الصلاحيات؛ إدارة التوكنات للجلسة بس (توكن ما بيقدر يصنع توكن).
 import { SCOPES } from './tokens.mjs';
 import { listEvents } from './events.mjs';
+import { ENTITIES } from './importer.mjs';
 
 const DEFAULT_LIMIT = 50; // تقني: عدد الأحداث الافتراضي بالرد
 const MAX_LIMIT = 200; // تقني: أقصى عدد بالرد
 
-export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links'];
+export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import'];
 export const principalOfSession = (email) => ({ kind: 'session', name: email, scopes: SCOPES });
 
 const fail = (status, error) => ({ status, body: { error } });
 
 /** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
-export async function route({ method, path, query, principal, body, settings, tokens, pool, links }) {
+export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
   // (sessionOnly = الطالب هو جلسة أحمد)
@@ -87,6 +88,29 @@ export async function route({ method, path, query, principal, body, settings, to
       if (typeof data.url !== 'string') return fail(422, 'bad_url');
       return links.addLink({ url: data.url, productCode: typeof data.productCode === 'string' ? data.productCode : undefined, account: typeof data.account === 'string' ? data.account : undefined }, principal.name, { session: sessionOnly, detail: sessionOnly || need('catalog:read') });
     }
+  }
+  // الخزنة والاستيراد: جلسة أحمد بس (المفاتيح وفتح ملفاته ما بتنعطى لتوكن). القراءة الخفيفة (العدّادات) بصلاحية catalog:read.
+  if (vault && path === '/api/vault') {
+    if (!sessionOnly) return fail(403, 'forbidden');
+    if (method === 'GET') return { status: 200, body: { keys: await vault.list() } };
+  }
+  const vm = /^\/api\/vault\/([a-zA-Z0-9.]+)$/.exec(path);
+  if (vault && vm) {
+    if (!sessionOnly) return fail(403, 'forbidden');
+    if (method === 'PUT') return vault.set(vm[1], ((await body()) ?? {}).value, principal.name);
+    if (method === 'DELETE') return vault.remove(vm[1], principal.name);
+  }
+  if (importer && path === '/api/import/counts' && method === 'GET') return need('catalog:read') ? { status: 200, body: await importer.counts() } : fail(403, 'forbidden');
+  if (importer && path.startsWith('/api/import/')) {
+    if (!sessionOnly) return fail(403, 'forbidden');
+    if (path === '/api/import/sources' && method === 'GET') return { status: 200, body: { sources: await importer.listSources(), entities: Object.fromEntries(Object.entries(ENTITIES).map(([k, v]) => [k, Object.keys(v.fields)])) } };
+    if (path === '/api/import/runs' && method === 'GET') return { status: 200, body: { runs: await importer.runs(query.get('source') || null, Number.parseInt(query.get('limit') ?? '', 10)) } };
+    const sm2 = /^\/api\/import\/sources\/([a-z0-9-]+)(?:\/(preview|run))?$/.exec(path);
+    if (sm2 && !sm2[2] && method === 'PUT') return importer.saveSource({ ...((await body()) ?? {}), id: sm2[1] }, principal.name);
+    if (sm2?.[2] === 'preview' && method === 'POST') return importer.preview(sm2[1]);
+    if (sm2?.[2] === 'run' && method === 'POST') return importer.run(sm2[1], principal.name, { wait: false });
+    const rm = /^\/api\/import\/runs\/([0-9a-f-]{36})\/refusals$/.exec(path);
+    if (rm && method === 'GET') return { status: 200, body: { refusals: await importer.refusals(rm[1], Number.parseInt(query.get('limit') ?? '', 10)) } };
   }
   return fail(405, 'method_not_allowed');
 }

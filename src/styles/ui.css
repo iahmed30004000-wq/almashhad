@@ -309,3 +309,14 @@
 .own-add { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
 .own-add select, .own-add input { min-height: 44px; padding: 0 10px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; font-size: 16px; min-width: 0; }
 .own-add button { min-height: 44px; min-width: 64px; }
+
+/* الربط والاستيراد */
+.connect h4 { margin: 0.9em 0 0.3em; font-size: 0.95em; }
+.conn-key, .conn-source { display: grid; gap: 0.4em; padding: 0.6em 0; border-block-end: 1px solid rgb(255 255 255 / 0.08); }
+.conn-key input, .conn-add input, .conn-add select, .conn-map select { width: 100%; box-sizing: border-box; }
+.conn-line { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5em; }
+.conn-add { display: grid; gap: 0.4em; padding-block-start: 0.8em; }
+.conn-map { display: grid; grid-template-columns: 8em 1fr; align-items: center; gap: 0.5em; }
+.conn-refusals { margin: 0; padding-inline-start: 1.2em; max-height: 12em; overflow: auto; font-size: 0.85em; }
+.connect .ok { color: #6fdc8c; }
+.connect .warn { color: #ffb86b; }

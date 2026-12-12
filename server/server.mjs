@@ -10,6 +10,9 @@ import { createAuth } from './auth.mjs';
 import { createSettings } from './settings.mjs';
 import { createTokens } from './tokens.mjs';
 import { createLinks } from './links.mjs';
+import { createVault } from './vault.mjs';
+import { createGoogle } from './google.mjs';
+import { createImporter } from './importer.mjs';
 import { API_PREFIXES, principalOfSession, route } from './api.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -107,7 +110,7 @@ const sameOriginJson = (req) => isJson(req) && sameOrigin(req);
  * options.auth: مخرجات createAuth أو null (بدون دخول: تطوير وفحص المتصفح). options.pool: للـ health.
  * بدون auth الموقع مفتوح؛ وبالإنتاج loadConfig بيمنع هالحالة إلا بـ ALLOW_OPEN=1.
  */
-export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null } = {}) {
+export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null } = {}) {
   let dbCache = { at: 0, v: 'off' };
   const dbState = async () => {
     if (!pool) return 'off';
@@ -203,6 +206,8 @@ export function createApp({ auth = null, pool = null, trustProxy = false, settin
             tokens,
             pool,
             links,
+            vault,
+            importer,
             body: async () => {
               try {
                 return JSON.parse(await readBody(req));
@@ -283,7 +288,10 @@ export async function startFromEnv(env = process.env) {
   const auth = createAuth({ pool, config, settings });
   const tokens = createTokens({ pool });
   const links = createLinks({ pool });
-  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links }), pool, auth, config, settings, tokens, links };
+  const vault = createVault({ pool, secret: config.authSecret });
+  const google = createGoogle({ vault });
+  const importer = createImporter({ pool, google, links });
+  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer }), pool, auth, config, settings, tokens, links, vault, google, importer };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
