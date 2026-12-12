@@ -1,0 +1,123 @@
+// بوابة MCP (Streamable HTTP، ردود JSON بس) لوكلاء بيحكوا MCP، مثل هيرمز: url + ترويسة Authorization.
+// الأدوات هي لوحة الشغل نفسها؛ كل أداة بتطلب صلاحية، والقائمة بتعرض للمفتاح أدواته بس. المفتاح الضيّق ما بيشوف غيرها.
+import { rolesOf } from './jobs.mjs';
+
+const PROTOCOLS = ['2025-06-18', '2025-03-26', '2024-11-05']; // تقني: نسخ البروتوكول المدعومة (الأحدث أولاً)
+const RPC_PARSE = -32700; // تقني: رموز JSON-RPC المعيارية
+const RPC_REQUEST = -32600; // تقني: رمز JSON-RPC
+const RPC_METHOD = -32601; // تقني: رمز JSON-RPC
+const RPC_PARAMS = -32602; // تقني: رمز JSON-RPC
+const RPC_INTERNAL = -32603; // تقني: رمز JSON-RPC
+
+const obj = (properties, required = []) => ({ type: 'object', properties, required, additionalProperties: false });
+const str = (description) => ({ type: 'string', description });
+
+/** كل أداة: وصف + مخطط + الصلاحية المطلوبة (need: دالة على الصلاحيات) */
+const TOOLS = {
+  take_work: {
+    description: 'Take the oldest waiting job for your role (nobody else can take the same job). Returns the job (id, type, ref, payload) or says there is none. Optional "types" limits which job types you accept.',
+    schema: obj({ types: { type: 'array', items: str('job type'), description: 'only these job types' }, role: str('only when the key has more than one role') }),
+    need: (_s, roles) => roles.length > 0,
+  },
+  heartbeat_work: {
+    description: 'Tell the board a job you took is still running. Send it at least as often as heartbeat_every_minutes said when you took the job (long jobs such as montage). Optional short progress text.',
+    schema: obj({ id: str('job id'), progress: str('short progress line') }, ['id']),
+    need: (_s, roles) => roles.length > 0,
+  },
+  finish_work: {
+    description: 'Finish a job you took. drive_url is the Google Drive link of the result file (required), result is one short line. Delete local copies after the file is on Drive.',
+    schema: obj({ id: str('job id'), drive_url: str('https Google Drive/Docs link'), result: str('one short line') }, ['id', 'drive_url']),
+    need: (_s, roles) => roles.length > 0,
+  },
+  fail_work: {
+    description: 'Report that a job you took failed. reason is one short line. The job then waits for a human (or the fallback executor).',
+    schema: obj({ id: str('job id'), reason: str('why it failed, one short line') }, ['id', 'reason']),
+    need: (_s, roles) => roles.length > 0,
+  },
+  put_work: {
+    description: 'Put a job on the board. type is one of the board types, ref is a short product/video code, payload is a flat object of strings/numbers/booleans (no customer data).',
+    schema: obj({ type: str('job type'), ref: str('short product or video code'), payload: { type: 'object', description: 'flat details' } }, ['type']),
+    need: (scopes) => scopes.includes('jobs:put'),
+  },
+  list_work: {
+    description: 'List recent jobs on the board (optionally by status: queued, running, done, needs_hand, canceled).',
+    schema: obj({ status: str('status filter'), type: str('type filter'), limit: { type: 'integer', description: 'how many' } }),
+    need: (scopes) => scopes.includes('jobs:put'),
+  },
+};
+
+export const toolsFor = (scopes, roles) => Object.entries(TOOLS).filter(([, t]) => t.need(scopes, rolesOf(scopes, roles))).map(([name, t]) => ({ name, description: t.description, inputSchema: t.schema }));
+
+const text = (v, isError = false) => ({ content: [{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v) }], ...(isError ? { isError: true } : {}) });
+const rpcErr = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
+
+/**
+ * طلب JSON-RPC واحد. بيرجّع { status, body }: 202 بلا جسم للإشعارات.
+ * principal.scopes هي اللي بتحدّد كل شي؛ ما في مسار تاني.
+ */
+export function createMcp({ jobs, version = 'dev', roles }) {
+  async function call(name, args, principal) {
+    const scopes = principal.scopes;
+    const mine = rolesOf(scopes, roles);
+    const tool = TOOLS[name];
+    if (!tool || !tool.need(scopes, mine)) return null;
+    const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
+    const role = () => {
+      if (mine.length === 1) return mine[0];
+      if (typeof a.role === 'string' && mine.includes(a.role)) return a.role;
+      throw Object.assign(new Error('bad_role'), { status: 422 }); // تقني: رمز HTTP
+    };
+    try {
+      switch (name) {
+        case 'take_work': {
+          const j = await jobs.take({ role: role(), types: a.types }, principal.name);
+          return j ? text(j) : text('no_work');
+        }
+        case 'heartbeat_work':
+          return text(await jobs.heartbeat(String(a.id ?? ''), principal.name, a.progress));
+        case 'finish_work':
+          return text(await jobs.finish(String(a.id ?? ''), principal.name, { driveUrl: a.drive_url, result: a.result }));
+        case 'fail_work':
+          return text(await jobs.fail(String(a.id ?? ''), principal.name, a.reason));
+        case 'put_work':
+          return text(await jobs.put({ type: a.type, ref: a.ref, payload: a.payload }, principal.name));
+        case 'list_work':
+          return text(await jobs.list({ status: a.status, type: a.type, limit: a.limit }));
+        default:
+          return null;
+      }
+    } catch (e) {
+      if (e.status) return text(e.message, true); // خطأ معروف بكود قصير (not_yours، not_found…): الوكيل بيقراه ويقرّر
+      throw e;
+    }
+  }
+
+  return {
+    async handle(msg, principal) {
+      if (!msg || typeof msg !== 'object' || Array.isArray(msg) || msg.jsonrpc !== '2.0' || typeof msg.method !== 'string') return { status: 400, body: rpcErr(null, RPC_REQUEST, 'invalid request') };
+      const { id, method, params } = msg;
+      const isNote = id === undefined;
+      if (isNote) return { status: 202, body: undefined }; // إشعار (initialized، cancelled…): ما بنرد
+      if (typeof id !== 'string' && typeof id !== 'number') return { status: 400, body: rpcErr(null, RPC_REQUEST, 'invalid id') };
+      const ok = (result) => ({ status: 200, body: { jsonrpc: '2.0', id, result } });
+      try {
+        if (method === 'initialize') {
+          const want = params?.protocolVersion;
+          return ok({ protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'almashhad', version } });
+        }
+        if (method === 'ping') return ok({});
+        if (method === 'tools/list') return ok({ tools: toolsFor(principal.scopes, roles) });
+        if (method === 'tools/call') {
+          if (typeof params?.name !== 'string') return { status: 200, body: rpcErr(id, RPC_PARAMS, 'tool name required') };
+          const r = await call(params.name, params.arguments, principal);
+          return r ? ok(r) : { status: 200, body: rpcErr(id, RPC_PARAMS, 'unknown tool') }; // أداة مش مسموحة للمفتاح = كأنها مش موجودة
+        }
+        return { status: 200, body: rpcErr(id, RPC_METHOD, 'method not found') };
+      } catch (e) {
+        console.error('mcp error', e?.code ?? e?.message);
+        return { status: 200, body: rpcErr(id, RPC_INTERNAL, 'internal error') };
+      }
+    },
+    parseError: (tooBig = false) => ({ status: tooBig ? 413 : 400, body: rpcErr(null, RPC_PARSE, tooBig ? 'request too large' : 'parse error') }), // تقني: رموز HTTP للحجم والتحليل
+  };
+}

@@ -1,0 +1,55 @@
+# لوحة الشغل وربط هيرمز
+
+لوحة شغل وحدة لكل المنفّذين: «المشهد» بيوزّع الشغلات وهيرمز (وClaude) بياخد شغلته وبيسجّل نتيجتها ورابط الدرايف. ما حدا بيكتب بنافذة حدا، ولا بيستنى موافقات.
+مصدر التصميم: ورقة v7 (`docs/design/site-v7-other-systems.md` بمستودع الميديا باير، القسمين 2-أ و3).
+
+## كيف بتشتغل
+- أنواع الشغل **بيانات** (`server/jobtypes.json`): تنزيل · تفريغ · سيناريو · صوت · لقطات · مونتاج. نوع جديد = سطر بالملف، بدون ترحيل.
+- شغلة = صف بجدول `job` (ترحيل 007، إضافة بس، تراجعه `server/migrations/down/007_work_board.sql`).
+- **الأخذ:** `take_work` بياخد أقدم شغلة منتظرة لدور المفتاح (هيرمز/Claude) بقفل صف (`FOR UPDATE SKIP LOCKED`): اتنين بنفس اللحظة ما بيطلعوا بنفس الشغلة.
+- **النبضة:** `heartbeat_work` لكل شغلة وهي شغّالة (مهما بدت قصيرة). الرد على الأخذ بيقول كل كم دقيقة (`heartbeat_every_minutes`، ربع مدة العلوق).
+- **الإنهاء:** `finish_work` برابط درايف (`drive.google.com`/`docs.google.com` بس، https) وسطر نتيجة قصير. أو `fail_work` بسبب.
+- **«بدّه إيد»:** فشلت، أو شغّالة بلا نبضة 20 دقيقة (إعداد `jobs.stuckMinutes`)، تتحوّل لـ«بدّه إيد». أما **المنتظرة** وما حدا أخدها 60 دقيقة (`jobs.waitingMinutes`، غالباً هيرمز واقف): تنبيه مرة وحدة بس وبتضل منتظرة (حالتها ما بتتغيّر). «بدّه إيد» بتظهر بلوحة الشغل بالإعدادات وبينبعت سطر لأحمد على تيليجرام (لو مفاتيحه محطوطة بالخزنة: `telegram.botToken` و`telegram.chatId`؛ وإلا بتضل ظاهرة باللوحة بس). اللقطات (`fallbackRole: claude`): Claude بياخدها بدل هيرمز وأحمد بينعلم.
+- أحمد بيقدر: يرجّعها للطابور، يلغيها، أو يسكّرها «بإيده».
+- Claude بيحط شغل بمفتاحه (`put_work` أو `POST /api/jobs`) ويشوف اللوحة (`list_work`).
+
+## المفاتيح (من الإعدادات ← لوحة الشغل)
+- «اعمل مفتاح لهيرمز»: صلاحية `jobs:hermes` بس. بينعرض **مرة وحدة**، بينلغى بزر، و«جرّب الاتصال» بيفحص الباب وآخر نداء.
+- «اعمل مفتاح لClaude»: `jobs:put` و`jobs:claude` (يحط شغل ويشوف اللوحة وياخد اللقطات البديلة).
+- مفتاح ميوز (الروابط) ما تغيّر ولا بيلمس اللوحة. مفتاح اللوحة ما بيقرا غيرها: كل باب ثاني 403.
+- واحد فعّال لكل دور؛ لتبديله: ألغي القديم واعمل جديد.
+
+## ما بيتسجّل
+كل نداء بيغيّر شي (`job.put`، أخذ، تقدّم جديد، إنهاء، `job.fail`، علوق، `job.revive` لما شغلة علقت وعاد نبضها، `job.done_by_hand` لما أحمد بيسكّرها بإيده، `job.alert` للتنبيه، `job.waiting`، إرجاع، إلغاء) حدث باسم المفتاح بسجل الأحداث. الأخذ الفاضي (ما في شغل) والنبضة المكرّرة بنفس التقدّم ما بينسجّلوا (كل دقيقتين لكل جهاز بتكبّر السجل بلا فايدة)؛ بتتحدّث «آخر نداء» للمفتاح بالدقيقة. ما في بيانات زبائن: محتوى الشغلة مسطّح، ومفاتيح مثل تلفون/عنوان/اسم زبون مرفوضة، وأرقام تشبه التلفون بالنتيجة بتتغطّى.
+
+**حدود:** تغطية الأرقام الشبيهة بالتلفون (أي نظام أرقام، أي فواصل) فحص إضافي مش بديل عن الاتفاق: **ما بنكتب أسماء ولا عناوين زبائن بأي حقل** (السبب والنتيجة والتقدّم نص حر، والنص بيوصل لسجل الأحداث ولسطر تيليجرام). أثر جانبي: رمز فيه 8 أرقام ورا بعض (مثل `V-20240501`) أو تاريخ `2026-05-01` بينرفض كمحتوى أو مرجع. إشعارات تيليجرام بحد 5 بالدقيقة؛ الزايد بينسجّل بالأحداث وبيبان باللوحة بس. رابط الموقع بالإشعار بيجي من `PUBLIC_URL` (اختياري).
+
+## ربط هيرمز (مرة وحدة)
+هالنص نفسه بيطلع بشاشة الإعدادات بعنوان الموقع الحقيقي. بدّل مكان المفتاح.
+
+```
+# 1) ~/.hermes/.env  (one line; the key is shown once in Mashhad: Settings > Work board)
+MASHHAD_KEY=PASTE_THE_KEY_HERE
+
+# 2) ~/.hermes/config.yaml  (add under mcp_servers; leave your other servers as they are)
+mcp_servers:
+  mashhad:
+    url: "https://<MASHHAD-ADDRESS>/api/mcp"
+    headers:
+      Authorization: "Bearer ${MASHHAD_KEY}"   # or paste the key here instead of the variable
+    timeout: 120
+    connect_timeout: 30
+
+# 3) In a Hermes session, load it:
+/reload-mcp
+
+# 4) One cron, every 2 minutes (if your Hermes version words the schedule differently, see: hermes cron create --help)
+hermes cron create "every 2m" "You are the production worker of Mashhad. Use ONLY the mashhad MCP tools for the board. 1) Call take_work. If it answers no_work, stop and say nothing. 2) Otherwise do the job on this server by its type and payload: download = download the source video; transcribe = transcribe the audio; scenario = write the scenario; voice = generate the voice; clips = generate the clips with Google Flow in your own browser (when the credits of an account run out, switch to the next Flow account and continue); montage = assemble the final video. 3) While a job runs, call heartbeat_work with the job id at least every heartbeat_every_minutes minutes (for every job, however short it looks). 4) Upload every output file to Google Drive, then DELETE the local copies (downloads, temp files, renders). Nothing stays on this server. 5) Call finish_work with the job id, the Drive link and one short result line. 6) If you cannot finish, call fail_work with one short reason. Never write customer names, phones or addresses anywhere. After a job is finished, take the next one until take_work says no_work." --name mashhad-work
+
+```
+
+## البوابة
+`POST /api/mcp`: MCP (Streamable HTTP، ردود JSON بس، بدون SSE؛ GET بيرجع 405). الأدوات: `take_work` · `heartbeat_work` · `finish_work` · `fail_work` (دور منفّذ)، و`put_work` · `list_work` (`jobs:put`). المفتاح بيشوف أدواته بس بـ`tools/list`؛ غيرها «أداة مجهولة». نفس العمليات REST: `/api/jobs` (`GET`/`POST`)، `/api/jobs/take`، `/api/jobs/:id/(heartbeat|finish|fail)`، والأحمد بس `/api/jobs/:id/(requeue|cancel|done)` و`/api/jobs/keys`.
+
+## التراجع
+`psql -f server/migrations/down/007_work_board.sql` (بيمسح جدول الشغل وسجل ترحيله؛ سجل الأحداث بيضل). بعدها الخادم القديم بيشتغل عادي.

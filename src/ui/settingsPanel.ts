@@ -5,6 +5,7 @@ import type { SettingsStore } from '../settings/store';
 import { T } from '../i18n/ar';
 import { clear, el } from './dom';
 import { buildConnectPanel, type ConnectPanel } from './connectPanel';
+import { buildBoardPanel, type BoardPanel } from './boardPanel';
 
 export interface ServerSetting {
   key: string;
@@ -38,6 +39,7 @@ export class SettingsPanel {
   private ownPages: OwnAccount[] | null = null;
   private ownApi: OwnPagesApi | null = null;
   private connect: ConnectPanel | null = null;
+  private board: BoardPanel | null = null;
   private server: ServerSetting[] | null = null;
   private saveServer: ((key: string, value: number) => Promise<boolean>) | null = null;
   onClose: () => void = () => {};
@@ -61,12 +63,14 @@ export class SettingsPanel {
     this.root.setAttribute('aria-hidden', 'false');
     this.sync();
     this.connect?.start();
+    this.board?.start();
   }
   hide(): void {
     this.root.classList.remove('open');
     this.root.setAttribute('inert', '');
     this.root.setAttribute('aria-hidden', 'true');
     this.connect?.stop();
+    this.board?.stop();
   }
   get open(): boolean {
     return this.root.classList.contains('open');
@@ -110,6 +114,7 @@ export class SettingsPanel {
     }
     if (this.ownPages && this.ownApi) this.body.append(this.ownBox(this.ownPages, this.ownApi));
     if (this.connect) this.body.append(this.connect.root);
+    if (this.board) this.body.append(this.board.root);
     if (this.server && this.saveServer) this.body.append(this.serverBox(this.server, this.saveServer));
     if (this.account) this.body.append(this.accountBox(this.account));
   }
@@ -123,9 +128,16 @@ export class SettingsPanel {
 
   /** «الربط والاستيراد»: بيظهر لأحمد بعد الدخول (بيبنيه مرة وحدة، وبيتحدّث لحاله). */
   enableConnect(on: boolean): void {
-    if (!on) this.connect?.stop();
+    if (!on) {
+      this.connect?.stop();
+      this.board?.stop();
+    }
     this.connect = on ? (this.connect ?? buildConnectPanel()) : null;
-    if (on && this.open) this.connect?.start();
+    this.board = on ? (this.board ?? buildBoardPanel()) : null;
+    if (on && this.open) {
+      this.connect?.start();
+      this.board?.start();
+    }
     if (!this.root.contains(document.activeElement)) this.sync();
   }
 
