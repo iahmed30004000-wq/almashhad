@@ -1,6 +1,7 @@
-// سحب نتائج الإعلانات اليومية من الميديا باير (باب القراءة الموجود: GET /api/vidpattern/ad-performance، توكن vp:read).
-// قراءة بس، وكل رقم بيجي جاهز من الميديا باير (ما بنحسب شي هون). كل صف داخل = انخزن + تعدّل + ما تغيّر + انرفض.
-// إعلان ما انربط بفيديو بيبقى بلا ربط وبينعرض بقائمته؛ ما بنخمّن.
+// سحب نتائج الإعلانات اليومية من الميديا باير: باب «أداء الإبداعات» GET /api/v1/vp/creative-performance (D240، توكن vp:read).
+// صف لكل إعلان لكل يوم، لكل إعلان مش بس المربوط بسكربت استوديو. قراءة بس، وكل رقم بيجي جاهز (ما بنحسب شي هون): الناقص null مش صفر.
+// كل صف داخل = انخزن + تعدّل + ما تغيّر + انرفض. الربط بالفيديو: كود الإبداع = كود الفيديو، أو معرّف الإعلان بجدول video_ad. غير هيك بلا ربط وبينعرض بقائمته؛ ما بنخمّن.
+// حدود الباب والتواريخ بتوقيت عمّان: هيك بيحسب الميديا باير يوم الطلب (عقد الباب، مش تفضيل للمالك).
 import { createHash } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns';
 import https from 'node:https';
@@ -9,7 +10,8 @@ import { recordEvent } from './events.mjs';
 
 const fail = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
 const err = (code, extra) => Object.assign(new Error(code), { code, ...extra });
-const DOOR_PATH = '/api/vidpattern/ad-performance';
+const DOOR_PATH = '/api/v1/vp/creative-performance';
+const DOOR_ZONE = 'Asia/Amman'; // تقني: يوم الطلب عند الميديا باير بتوقيت عمّان (عقد الباب): since وuntil لازم يكونوا بنفس اليوم
 const DOOR_MAX_DAYS = 31; // تقني: أقصى نطاق بالطلب الواحد عند الباب (عقد الميديا باير)
 const DAY_MS = 86_400_000; // وحدة: مللي ثانية باليوم
 const CALL_TIMEOUT_MS = 20_000; // تقني: مهلة خمول السوكيت
@@ -23,12 +25,22 @@ const LIST_MAX = 200; // تقني: أقصى صفوف بقوائم الشاشة
 const LINK_BATCH = 100; // تقني: أسماء إعلانات بكل دفعة ربط (كل استعلام لازم يخلص بثواني قليلة)
 const WRITE_CHUNK = 500; // تقني: حجم دفعة الكتابة
 const NAME_MAX = 300; // تقني: أقصى طول اسم إعلان
+const PRODUCTS_MAX = 500; // تقني: أقصى منتجات بالرد
+const JUDGE_KEYS_MAX = 40; // تقني: أقصى مفاتيح بإعدادات الحكم
 const SPEND_MAX = 1e9; // تقني: سقف منطقي للصرف اليومي لإعلان (فوقه الصف مرفوض)
 const COUNT_MAX = 1e7; // تقني: سقف منطقي للطلبات اليومية
 const REFUSAL_CAP = 2000; // تقني: أقصى مرفوضات منخزّنة للسحبة
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const ID = /^[A-Za-z0-9_.-]{1,64}$/;
+const CODE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,59}$/;
+const PCODE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,29}$/;
+const COUNTRY = /^[A-Z]{2}$/;
+const JKEY = /^[a-z][a-z0-9_]{0,59}$/;
 
 const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+const ammanFmt = new Intl.DateTimeFormat('en-CA', { timeZone: DOOR_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+/** تاريخ اليوم بتوقيت عمّان (YYYY-MM-DD): بين 00:00 و03:00 عمّان UTC لسا أمس، فما بنستعمل UTC. */
+export const ammanDay = (ms) => ammanFmt.format(new Date(ms));
 const dayMs = (d) => Date.parse(`${d}T00:00:00Z`);
 
 // نطاقات ما بنتصل فيها: صفر، خاص، loopback، CGNAT، link-local، معزول، توثيق، multicast وما بعده، وأشكال IPv6 المقابلة.
@@ -100,33 +112,87 @@ export function windows(from, to) {
   return out;
 }
 
-const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
-const int = (v) => (Number.isInteger(v) && v >= 0 && v <= COUNT_MAX ? v : null);
+const num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+const int = (v) => (Number.isInteger(v) && v >= 0 && v <= COUNT_MAX ? v : undefined);
+const idOrNull = (v, re) => (v === null || v === undefined ? null : typeof v === 'string' && re.test(v) ? v : undefined);
+// حقل اختياري: null (ما في) أو قيمة صالحة؛ undefined = تالف
+const optNum = (v, max) => (v === null || v === undefined ? null : typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= max ? v : undefined);
+const optInt = (v) => (v === null || v === undefined ? null : int(v));
+const cents = (v) => Math.round(v * 100) / 100; // تقني: منزلتين عشريتين (سنت)
+const fourth = (v) => Math.round(v * 10000) / 10000; // تقني: 4 منازل للتكلفة
 
-/** صف الباب → صف نظيف، أو { reason }. */
+/** صف الباب → صف نظيف، أو { reason }. الناقص (null) بيضل null؛ ما بنحوّله لصفر. */
 export function cleanRow(r, from, to) {
   if (!r || typeof r !== 'object') return { reason: 'bad_row' };
-  const name = typeof r.ad_name === 'string' ? r.ad_name.replace(/\s+/g, ' ').trim() : '';
-  if (!name || name.length > NAME_MAX) return { reason: 'bad_name' };
+  if (typeof r.ad_id !== 'string' || !ID.test(r.ad_id)) return { reason: 'bad_ad_id' };
   if (typeof r.date !== 'string' || !DAY.test(r.date) || Number.isNaN(dayMs(r.date)) || dayOf(dayMs(r.date)) !== r.date) return { reason: 'bad_date' };
   if (r.date < from || r.date > to) return { reason: 'out_of_window' };
-  const spend = num(r.spend);
-  if (spend === null || spend < 0 || spend > SPEND_MAX) return { reason: 'bad_spend' };
+  const adset = idOrNull(r.adset_id, ID);
+  const campaign = idOrNull(r.campaign_id, ID);
+  const code = idOrNull(r.creative_code, CODE);
+  const country = idOrNull(r.country, COUNTRY);
+  const product = idOrNull(r.product_code, PCODE);
+  if ([adset, campaign, code, country, product].includes(undefined)) return { reason: 'bad_field' };
+  let name = null;
+  if (r.ad_name !== null && r.ad_name !== undefined) {
+    name = typeof r.ad_name === 'string' ? r.ad_name.replace(/\s+/g, ' ').trim() : '';
+    if (!name || name.length > NAME_MAX) return { reason: 'bad_name' };
+  }
+  const spend = optNum(r.spend_usd, SPEND_MAX);
+  const metaSpend = optNum(r.meta_spend_usd, SPEND_MAX);
+  const pixel = optNum(r.pixel_cost, SPEND_MAX);
+  const real = optNum(r.real_cost, SPEND_MAX);
+  if ([spend, metaSpend, pixel, real].includes(undefined)) return { reason: 'bad_spend' };
+  const impressions = optInt(r.impressions);
+  const video3s = optInt(r.video3s);
+  const results = optInt(r.results);
   const orders = int(r.orders);
+  const mature = int(r.mature_orders);
+  const confirmed = int(r.confirmed);
   const delivered = int(r.delivered);
   const collected = int(r.collected);
-  if (orders === null || delivered === null || collected === null) return { reason: 'bad_count' };
-  if (delivered > orders || collected > delivered) return { reason: 'inconsistent' };
-  let engagement = null;
-  if (r.engagement !== null && r.engagement !== undefined) {
-    engagement = num(r.engagement);
-    if (engagement === null || engagement < 0 || engagement > 1) return { reason: 'bad_engagement' };
+  if ([impressions, video3s, results, orders, mature, confirmed, delivered, collected].includes(undefined)) return { reason: 'bad_count' };
+  if (mature > orders || confirmed > mature || delivered > orders || collected > delivered) return { reason: 'inconsistent' };
+  let rate = null;
+  if (r.rate_missing !== null && r.rate_missing !== undefined) {
+    if (typeof r.rate_missing !== 'string' || !/^[A-Za-z]{1,10}$/.test(r.rate_missing)) return { reason: 'bad_field' };
+    rate = r.rate_missing;
   }
-  const cents = Math.round(spend * 100) / 100; // تقني: منزلتين عشريتين (سنت)
-  return { name, day: r.date, spend: cents, orders, delivered, collected, engagement };
+  return {
+    adId: r.ad_id, day: r.date, adsetId: adset, campaignId: campaign, name, code, country, product,
+    spend: spend === null ? null : cents(spend), metaSpend: metaSpend === null ? null : cents(metaSpend), impressions, video3s, results,
+    pixel: pixel === null ? null : fourth(pixel), real: real === null ? null : fourth(real),
+    orders, mature, confirmed, delivered, collected, rate,
+  };
 }
 
-const hashOf = (c) => createHash('sha256').update(JSON.stringify([c.spend, c.orders, c.delivered, c.collected, c.engagement])).digest('hex');
+const hashOf = (c) => createHash('sha256').update(JSON.stringify([c.adsetId, c.campaignId, c.name, c.code, c.country, c.product, c.spend, c.metaSpend, c.impressions, c.video3s, c.results, c.pixel, c.real, c.orders, c.mature, c.confirmed, c.delivered, c.collected, c.rate])).digest('hex');
+
+/** منتجات الباب: كل صف بحقوله المعروفة؛ تالف = null (الرد كله بيتعامل معه كرد تالف). */
+export function cleanProduct(p) {
+  if (!p || typeof p !== 'object' || typeof p.product_code !== 'string' || !PCODE.test(p.product_code)) return null;
+  const hm = idOrNull(p.home_market, COUNTRY);
+  const be = optNum(p.break_even_usd, SPEND_MAX);
+  const tc = optNum(p.target_order_cost_usd, SPEND_MAX);
+  const margin = p.economics_margin_usd === null || p.economics_margin_usd === undefined ? null : num(p.economics_margin_usd);
+  const est = p.economics_estimated === null || p.economics_estimated === undefined ? null : typeof p.economics_estimated === 'boolean' ? p.economics_estimated : undefined;
+  if ([hm, be, tc, margin, est].includes(undefined) || (margin !== null && Math.abs(margin) > SPEND_MAX)) return null;
+  return { code: p.product_code, home: hm, breakEven: be, margin, target: tc, estimated: est };
+}
+
+/** إعدادات الحكم: كائن مسطّح (أرقام/صح-غلط/null/نص قصير) بمفاتيح معروفة الشكل. غير هيك null. */
+export function cleanJudge(j) {
+  if (!j || typeof j !== 'object' || Array.isArray(j)) return null;
+  const keys = Object.keys(j);
+  if (keys.length > JUDGE_KEYS_MAX) return null;
+  const out = {};
+  for (const k of keys) {
+    const v = j[k];
+    if (!JKEY.test(k) || !(v === null || typeof v === 'boolean' || (typeof v === 'number' && Number.isFinite(v)) || (typeof v === 'string' && v.length <= 60))) return null; // تقني: أقصى طول نص بالإعداد
+    out[k] = v;
+  }
+  return out;
+}
 
 export function createAdSync({ pool, vault, settings, get = httpsGet, now = () => Date.now() }) {
   const inflight = new Set();
@@ -159,30 +225,25 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
       throw err('mediabuyer_bad_answer');
     }
     if (!j || !Array.isArray(j.rows)) throw err('mediabuyer_bad_answer');
+    if (j.since !== from || j.until !== to) throw err('mediabuyer_bad_answer'); // الباب بيرجّع النطاق اللي طلبناه؛ غيره = رد غلط
     if (j.rows.length > MAX_ROWS) throw err('too_many_rows');
-    return j.rows;
+    if (!Array.isArray(j.products) || j.products.length > PRODUCTS_MAX) throw err('mediabuyer_bad_answer');
+    const products = j.products.map(cleanProduct);
+    const judge = cleanJudge(j.judge);
+    if (products.includes(null) || !judge || new Set(products.map((x) => x.code)).size !== products.length) throw err('mediabuyer_bad_answer');
+    return { rows: j.rows, products, judge };
   }
 
-  /** ربط الصفوف اللي بلا فيديو، بدفعات من أسماء الإعلانات (مش صفوف): (1) اسم الإعلان بجدول video_ad بفيديو واحد بس، (2) الخانة الخامسة من الاسم = كود فيديو. */
+  /** ربط الصفوف اللي بلا فيديو، بدفعات من معرّفات الإعلانات: (1) كود الإبداع = كود الفيديو، (2) معرّف الإعلان بجدول video_ad. غير هيك بلا ربط. */
   async function link(db) {
     let total = 0;
     let after = '';
     for (;;) {
-      const names = (await db.query('SELECT DISTINCT ad_name FROM ad_day WHERE video_id IS NULL AND ad_name > $1 ORDER BY ad_name LIMIT $2', [after, LINK_BATCH])).rows.map((r) => r.ad_name);
-      if (!names.length) return total;
-      after = names.at(-1);
-      const a = await db.query(
-        `UPDATE ad_day d SET video_id = m.video_id
-           FROM (SELECT ad_name, min(video_id::text)::uuid AS video_id FROM video_ad WHERE ad_name = ANY($1) GROUP BY ad_name HAVING count(DISTINCT video_id) = 1) m
-          WHERE d.video_id IS NULL AND d.ad_name = m.ad_name`,
-        [names],
-      );
-      const b = await db.query(
-        `UPDATE ad_day d SET video_id = v.id
-           FROM video v
-          WHERE d.video_id IS NULL AND d.ad_name = ANY($1) AND lower(btrim(split_part(d.ad_name, '|', 5))) = lower(v.code)`, // تقني: الخانة الخامسة (ترقيم SQL من 1)
-        [names],
-      );
+      const ids = (await db.query('SELECT DISTINCT ad_id FROM ad_perf WHERE video_id IS NULL AND ad_id > $1 ORDER BY ad_id LIMIT $2', [after, LINK_BATCH])).rows.map((r) => r.ad_id);
+      if (!ids.length) return total;
+      after = ids.at(-1);
+      const a = await db.query('UPDATE ad_perf d SET video_id = v.id FROM video v WHERE d.video_id IS NULL AND d.ad_id = ANY($1) AND d.creative_code IS NOT NULL AND lower(d.creative_code) = lower(v.code)', [ids]);
+      const b = await db.query('UPDATE ad_perf d SET video_id = va.video_id FROM video_ad va WHERE d.video_id IS NULL AND d.ad_id = ANY($1) AND d.ad_id = va.ad_id', [ids]);
       total += (a.rowCount ?? 0) + (b.rowCount ?? 0);
     }
   }
@@ -194,7 +255,7 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
       counters.rows_in++;
       const c = cleanRow(r, from, to);
       if (c.reason) return refuse(c.reason);
-      const k = `${c.name}\u0000${c.day}`;
+      const k = `${c.adId}\u0000${c.day}`;
       if (seen.has(k)) return refuse('duplicate');
       seen.add(k);
       c.hash = hashOf(c);
@@ -202,13 +263,11 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
     });
     for (let i = 0; i < clean.length; i += WRITE_CHUNK) {
       const part = clean.slice(i, i + WRITE_CHUNK);
-      const names = part.map((c) => c.name);
-      const days = part.map((c) => c.day);
-      const old = new Map((await pool.query('SELECT ad_name, day::text AS day, row_hash FROM ad_day WHERE (ad_name, day) IN (SELECT * FROM unnest($1::text[], $2::date[]))', [names, days])).rows.map((r) => [`${r.ad_name}\u0000${r.day}`, r.row_hash]));
+      const old = new Map((await pool.query('SELECT ad_id, day::text AS day, row_hash FROM ad_perf WHERE (ad_id, day) IN (SELECT * FROM unnest($1::text[], $2::date[]))', [part.map((c) => c.adId), part.map((c) => c.day)])).rows.map((r) => [`${r.ad_id}\u0000${r.day}`, r.row_hash]));
       const todo = [];
       const add = { stored: 0, updated: 0, unchanged: 0 };
       for (const c of part) {
-        const prev = old.get(`${c.name}\u0000${c.day}`);
+        const prev = old.get(`${c.adId}\u0000${c.day}`);
         if (prev === c.hash) add.unchanged++;
         else {
           todo.push(c);
@@ -217,17 +276,43 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
         }
       }
       if (todo.length) {
+        // الربط بالفيديو بيتصفّر لو كود الإبداع تغيّر (بيرجع ينربط بآخر الحلقة)؛ غير هيك ثابت
         await pool.query(
-          `INSERT INTO ad_day (ad_name, day, spend, orders, delivered, collected, engagement, row_hash)
-           SELECT * FROM unnest($1::text[], $2::date[], $3::numeric[], $4::int[], $5::int[], $6::int[], $7::numeric[], $8::text[])
-           ON CONFLICT (ad_name, day) DO UPDATE SET spend = EXCLUDED.spend, orders = EXCLUDED.orders, delivered = EXCLUDED.delivered,
-             collected = EXCLUDED.collected, engagement = EXCLUDED.engagement, row_hash = EXCLUDED.row_hash, pulled_at = now()`,
-          [todo.map((c) => c.name), todo.map((c) => c.day), todo.map((c) => c.spend), todo.map((c) => c.orders), todo.map((c) => c.delivered), todo.map((c) => c.collected), todo.map((c) => c.engagement), todo.map((c) => c.hash)],
+          `INSERT INTO ad_perf (ad_id, day, adset_id, campaign_id, ad_name, creative_code, country, product_code, spend, meta_spend, impressions, video3s, results, pixel_cost, real_cost, orders, mature_orders, confirmed, delivered, collected, rate_missing, row_hash)
+           SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(ad_id text, day date, adset_id text, campaign_id text, ad_name text, creative_code text, country text, product_code text, spend numeric, meta_spend numeric, impressions int, video3s int, results int, pixel_cost numeric, real_cost numeric, orders int, mature_orders int, confirmed int, delivered int, collected int, rate_missing text, row_hash text)
+           ON CONFLICT (ad_id, day) DO UPDATE SET adset_id = EXCLUDED.adset_id, campaign_id = EXCLUDED.campaign_id, ad_name = EXCLUDED.ad_name, country = EXCLUDED.country, product_code = EXCLUDED.product_code,
+             spend = EXCLUDED.spend, meta_spend = EXCLUDED.meta_spend, impressions = EXCLUDED.impressions, video3s = EXCLUDED.video3s, results = EXCLUDED.results, pixel_cost = EXCLUDED.pixel_cost, real_cost = EXCLUDED.real_cost,
+             orders = EXCLUDED.orders, mature_orders = EXCLUDED.mature_orders, confirmed = EXCLUDED.confirmed, delivered = EXCLUDED.delivered, collected = EXCLUDED.collected, rate_missing = EXCLUDED.rate_missing,
+             video_id = CASE WHEN ad_perf.creative_code IS DISTINCT FROM EXCLUDED.creative_code THEN NULL ELSE ad_perf.video_id END, creative_code = EXCLUDED.creative_code, row_hash = EXCLUDED.row_hash, pulled_at = now()`,
+          [JSON.stringify(todo.map((c) => ({ ad_id: c.adId, day: c.day, adset_id: c.adsetId, campaign_id: c.campaignId, ad_name: c.name, creative_code: c.code, country: c.country, product_code: c.product, spend: c.spend, meta_spend: c.metaSpend, impressions: c.impressions, video3s: c.video3s, results: c.results, pixel_cost: c.pixel, real_cost: c.real, orders: c.orders, mature_orders: c.mature, confirmed: c.confirmed, delivered: c.delivered, collected: c.collected, rate_missing: c.rate, row_hash: c.hash })))],
         );
       }
       counters.stored += add.stored; // بعد نجاح الكتابة بس: السحبة الفاشلة ما بتدّعي شي ما انخزن
       counters.updated += add.updated;
       counters.unchanged += add.unchanged;
+    }
+  }
+
+  /** اقتصاديات المنتجات وإعدادات الحكم من آخر نطاق ناجح: بتتبدّل كاملة (المنتج اللي اختفى بينشال). */
+  async function saveMeta({ products, judge }) {
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('DELETE FROM ad_product');
+      if (products.length) {
+        await client.query(
+          `INSERT INTO ad_product (product_code, home_market, break_even_usd, economics_margin_usd, target_order_cost_usd, economics_estimated)
+           SELECT * FROM jsonb_to_recordset($1::jsonb) AS x(product_code text, home_market text, break_even_usd numeric, economics_margin_usd numeric, target_order_cost_usd numeric, economics_estimated boolean)`,
+          [JSON.stringify(products.map((x) => ({ product_code: x.code, home_market: x.home, break_even_usd: x.breakEven, economics_margin_usd: x.margin, target_order_cost_usd: x.target, economics_estimated: x.estimated })))],
+        );
+      }
+      await client.query('INSERT INTO ad_judge (data) VALUES ($1) ON CONFLICT (only_row) DO UPDATE SET data = EXCLUDED.data, pulled_at = now()', [JSON.stringify(judge)]);
+      await client.query('COMMIT');
+    } catch (e) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw e;
+    } finally {
+      client.release();
     }
   }
 
@@ -237,13 +322,16 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
     let errorCode = null;
     try {
       const creds = await door();
+      let meta = null;
       for (const [a, b] of windows(from, to)) {
-        const rows = await pull(creds, a, b);
-        await store(rows, a, b, counters, (reason) => {
+        const got = await pull(creds, a, b);
+        meta = got; // الأحدث بيفوز: آخر نطاق = أحدث اقتصاديات وإعدادات
+        await store(got.rows, a, b, counters, (reason) => {
           counters.refused++;
           if (refusals.length < REFUSAL_CAP) refusals.push([counters.rows_in, reason]);
         });
       }
+      if (meta) await saveMeta(meta);
     } catch (e) {
       errorCode = typeof e?.code === 'string' && /^[a-z_]+$/.test(e.code) ? e.code : 'internal';
     }
@@ -262,7 +350,7 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
       `UPDATE sync_run SET state = $2, finished_at = now(), rows_in = $3, stored = $4, updated = $5, unchanged = $6, refused = $7, linked = $8, error = $9 WHERE id = $1 AND state = 'running'`,
       [runId, errorCode ? 'failed' : 'done', counters.rows_in, counters.stored, counters.updated, counters.unchanged, counters.refused, linked, errorCode],
     );
-    await recordEvent(pool, { actor: 'system', verb: errorCode ? 'sync.fail' : 'sync.done', entity: 'ad_day', entityId: runId, summary: `${counters.stored}+${counters.updated}+${counters.unchanged}+${counters.refused}${errorCode ? ` ${errorCode}` : ''}` }).catch(() => {});
+    await recordEvent(pool, { actor: 'system', verb: errorCode ? 'sync.fail' : 'sync.done', entity: 'ad_perf', entityId: runId, summary: `${counters.stored}+${counters.updated}+${counters.unchanged}+${counters.refused}${errorCode ? ` ${errorCode}` : ''}` }).catch(() => {});
     await pool.query('DELETE FROM sync_run WHERE id IN (SELECT id FROM sync_run ORDER BY started_at DESC OFFSET $1)', [KEEP_RUNS]);
   }
 
@@ -279,8 +367,8 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
       if (days !== undefined && !(Number.isInteger(days) && days >= 1)) return fail(400, 'bad_days');
       const back = days ?? (await settings.get('sync.lookbackDays'));
       if (back > settings.def('sync.lookbackDays').max || Math.ceil(back / DOOR_MAX_DAYS) > MAX_CHUNKS) return fail(400, 'bad_days');
-      const to = dayOf(now());
-      const from = dayOf(now() - (back - 1) * DAY_MS);
+      const to = ammanDay(now()); // since وuntil صريحين بيوم عمّان
+      const from = dayOf(dayMs(to) - (back - 1) * DAY_MS);
       await pool.query("UPDATE sync_run SET state = 'failed', finished_at = now(), error = 'interrupted' WHERE state = 'running' AND started_at < now() - ($1 || ' milliseconds')::interval", [String(STALE_RUN_MS)]);
       let id;
       try {
@@ -289,7 +377,7 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
         if (e?.code === '23505') return fail(409, 'already_running');
         throw e;
       }
-      await recordEvent(pool, { actor: by, verb: 'sync.start', entity: 'ad_day', entityId: id, summary: `${from} → ${to}` }).catch(() => {}); // الحدث ما لازم يعلّق السحبة
+      await recordEvent(pool, { actor: by, verb: 'sync.start', entity: 'ad_perf', entityId: id, summary: `${from} → ${to}` }).catch(() => {}); // الحدث ما لازم يعلّق السحبة
       const job = execute(id, from, to).catch(async () => {
         await pool.query("UPDATE sync_run SET state = 'failed', finished_at = now(), error = 'internal' WHERE id = $1 AND state = 'running'", [id]).catch(() => {});
       });
@@ -305,21 +393,21 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
     async refusals(runId) {
       return (await pool.query('SELECT row_no AS "row", reason FROM sync_refusal WHERE run_id = $1 ORDER BY row_no LIMIT $2', [runId, LIST_MAX])).rows;
     },
-    /** إعلانات بلا فيديو: اسم، أيام، صرف، طلبات (الأكبر صرفاً أولاً). */
+    /** إعلانات بلا فيديو: الاسم (أو المعرّف لو ما إلو اسم)، كود الإبداع، أيام، صرف، طلبات (الأكبر صرفاً أولاً). */
     async unlinked(limit) {
       const n = Number.isInteger(limit) && limit > 0 ? Math.min(limit, LIST_MAX) : LIST_MAX;
-      return (await pool.query(`SELECT ad_name AS "adName", count(*)::int AS days, sum(spend)::float8 AS spend, sum(orders)::int AS orders FROM ad_day WHERE video_id IS NULL GROUP BY ad_name ORDER BY sum(spend) DESC, ad_name LIMIT $1`, [n])).rows;
+      return (await pool.query(`SELECT ad_id AS "adId", coalesce(max(ad_name), ad_id) AS "adName", max(creative_code) AS "creativeCode", count(*)::int AS days, coalesce(sum(spend), 0)::float8 AS spend, sum(orders)::int AS orders FROM ad_perf WHERE video_id IS NULL GROUP BY ad_id ORDER BY coalesce(sum(spend), 0) DESC, ad_id LIMIT $1`, [n])).rows;
     },
-    /** مجموع نتائج فيديو (بكوده)، أو null لو ما بنعرف الفيديو. */
+    /** مجموع نتائج فيديو (بكوده)، أو null لو ما بنعرف الفيديو. الجمع للعدّ بس؛ التكلفة ما بتتجمّع من أيام (بالعقد: نسبة جمعين). */
     async videoTotals(code) {
       const v = (await pool.query('SELECT id, code FROM video WHERE lower(code) = lower($1)', [String(code)])).rows[0];
       if (!v) return null;
-      const t = (await pool.query(`SELECT count(*)::int AS days, min(day)::text AS "firstDay", max(day)::text AS "lastDay", coalesce(sum(spend), 0)::float8 AS spend, coalesce(sum(orders), 0)::int AS orders, coalesce(sum(delivered), 0)::int AS delivered, coalesce(sum(collected), 0)::int AS collected FROM ad_day WHERE video_id = $1`, [v.id])).rows[0];
+      const t = (await pool.query(`SELECT count(*)::int AS days, min(day)::text AS "firstDay", max(day)::text AS "lastDay", coalesce(sum(spend), 0)::float8 AS spend, coalesce(sum(results), 0)::int AS results, coalesce(sum(orders), 0)::int AS orders, coalesce(sum(confirmed), 0)::int AS confirmed, coalesce(sum(delivered), 0)::int AS delivered, coalesce(sum(collected), 0)::int AS collected FROM ad_perf WHERE video_id = $1`, [v.id])).rows[0];
       return { code: v.code, ...t };
     },
     /** rows: كل الأيام المخزّنة، unlinked: أيام بلا فيديو (فهرس جزئي). */
     async counts() {
-      return (await pool.query('SELECT (SELECT count(*) FROM ad_day)::int AS rows, (SELECT count(*) FROM ad_day WHERE video_id IS NULL)::int AS unlinked')).rows[0];
+      return (await pool.query('SELECT (SELECT count(*) FROM ad_perf)::int AS rows, (SELECT count(*) FROM ad_perf WHERE video_id IS NULL)::int AS unlinked')).rows[0];
     },
   };
 }

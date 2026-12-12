@@ -1,10 +1,10 @@
-// المرحلة 7: سحب نتائج الإعلانات من باب الميديا باير. نداء حقيقي ما في: كله ببديل (get) محقون.
+// سحب نتائج الإعلانات من باب «أداء الإبداعات» (creative-performance). نداء حقيقي ما في: كله ببديل (get) محقون، والصفوف بشكل عقد الباب (D240).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../server/config.mjs';
-import { cleanRow, isPublicIp, safeLookup, windows } from '../server/adsync.mjs';
+import { ammanDay, cleanJudge, cleanProduct, cleanRow, isPublicIp, safeLookup, windows } from '../server/adsync.mjs';
 
 describe('أدوات السحب (بدون قاعدة)', () => {
   it('عناوين عامة بس: الداخلية والخاصة والمعزولة مرفوضة', () => {
@@ -23,23 +23,48 @@ describe('أدوات السحب (بدون قاعدة)', () => {
     expect(w.at(-1)[1]).toBe('2026-04-10');
     for (let i = 1; i < w.length; i++) expect(Date.parse(w[i][0]) - Date.parse(w[i - 1][1])).toBe(86_400_000);
   });
-  it('تنظيف الصف: أرقام غلط أو متناقضة أو برا النطاق ما بتدخل', () => {
-    const ok = { ad_name: ' JO|P1|page|video|VP1 ', date: '2026-05-02', spend: 10.456, orders: 5, delivered: 3, collected: 2, engagement: 0.1234 };
-    expect(cleanRow(ok, '2026-05-01', '2026-05-31')).toMatchObject({ name: 'JO|P1|page|video|VP1', day: '2026-05-02', spend: 10.46, orders: 5, delivered: 3, collected: 2, engagement: 0.1234 });
+  it('يوم عمّان: بين 00:00 و03:00 عمّان UTC لسا أمس، وغير هيك نفس اليوم', () => {
+    expect(ammanDay(Date.parse('2026-12-11T20:59:00Z'))).toBe('2026-12-11'); // 23:59 عمّان
+    expect(ammanDay(Date.parse('2026-12-11T21:00:00Z'))).toBe('2026-12-12'); // 00:00 عمّان
+    expect(ammanDay(Date.parse('2026-05-20T10:00:00Z'))).toBe('2026-05-20');
+  });
+  it('تنظيف الصف: الناقص null بيضل null (مش صفر)، والغلط أو المتناقض أو برا النطاق ما بيدخل', () => {
+    const ok = { ad_id: '1203', adset_id: '55', campaign_id: '9', ad_name: ' JO|P1 ', creative_code: 'CR001', country: 'JO', product_code: 'TRF01', date: '2026-05-02', spend_usd: 10.456, meta_spend_usd: 9.9, impressions: 1000, video3s: 300, results: 2, pixel_cost: 5.228, real_cost: 7.84, orders: 5, mature_orders: 4, confirmed: 3, delivered: 3, collected: 2, rate_missing: null };
+    expect(cleanRow(ok, '2026-05-01', '2026-05-31')).toMatchObject({ adId: '1203', day: '2026-05-02', name: 'JO|P1', code: 'CR001', spend: 10.46, results: 2, pixel: 5.228, real: 7.84, orders: 5, mature: 4, confirmed: 3, delivered: 3, collected: 2, rate: null });
+    const none = cleanRow({ ...ok, spend_usd: null, meta_spend_usd: null, impressions: null, video3s: null, results: null, pixel_cost: null, real_cost: null, creative_code: null, ad_name: null, country: null }, '2026-05-01', '2026-05-31');
+    expect(none).toMatchObject({ spend: null, metaSpend: null, impressions: null, video3s: null, results: null, pixel: null, real: null, code: null, name: null, country: null });
+    expect(cleanRow({ ...ok, results: 0, pixel_cost: null, real_cost: null }, '2026-05-01', '2026-05-31')).toMatchObject({ results: 0, pixel: null }); // صفر نتائج = صفر، والتكلفة null
     const r = (over) => cleanRow({ ...ok, ...over }, '2026-05-01', '2026-05-31').reason;
+    expect(r({ ad_id: '' })).toBe('bad_ad_id');
+    expect(r({ ad_id: 'a b' })).toBe('bad_ad_id');
+    expect(r({ ad_id: 123 })).toBe('bad_ad_id');
     expect(r({ ad_name: '' })).toBe('bad_name');
     expect(r({ ad_name: 'x'.repeat(301) })).toBe('bad_name');
+    expect(r({ creative_code: 'bad code!' })).toBe('bad_field');
+    expect(r({ country: 'jordan' })).toBe('bad_field');
+    expect(r({ product_code: '!x' })).toBe('bad_field');
     expect(r({ date: '2026-02-30' })).toBe('bad_date');
-    for (const d of ['2026-13-45', '2026-00-10', '2026-05-00', '2026-5-2', 'x']) expect(r({ date: d }), d).toBe('bad_date'); // ما لازم ترمي: الصف بيترفض لحاله
+    for (const d of ['2026-13-45', '2026-00-10', '2026-05-00', '2026-5-2', 'x']) expect(r({ date: d }), d).toBe('bad_date');
     expect(r({ date: '2026-06-01' })).toBe('out_of_window');
-    expect(r({ spend: -1 })).toBe('bad_spend');
-    expect(r({ spend: '10' })).toBe('bad_spend');
-    expect(r({ spend: null })).toBe('bad_spend');
+    expect(r({ spend_usd: -1 })).toBe('bad_spend');
+    expect(r({ spend_usd: '10' })).toBe('bad_spend');
+    expect(r({ real_cost: 'x' })).toBe('bad_spend');
     expect(r({ orders: 2.5 })).toBe('bad_count');
+    expect(r({ orders: null })).toBe('bad_count'); // الطلبات مش اختيارية
+    expect(r({ results: -1 })).toBe('bad_count');
     expect(r({ delivered: 9 })).toBe('inconsistent');
     expect(r({ collected: 4 })).toBe('inconsistent');
-    expect(r({ engagement: 2 })).toBe('bad_engagement');
-    expect(cleanRow({ ...ok, engagement: null }, '2026-05-01', '2026-05-31').engagement).toBeNull();
+    expect(r({ confirmed: 5 })).toBe('inconsistent'); // أكتر من الناضجة
+    expect(r({ mature_orders: 6 })).toBe('inconsistent');
+    expect(r({ rate_missing: 'EGP' })).toBeUndefined();
+    expect(r({ rate_missing: 5 })).toBe('bad_field');
+  });
+  it('المنتجات وإعدادات الحكم: الشكل الغلط مرفوض، والناقص null', () => {
+    expect(cleanProduct({ product_code: 'TRF01', home_market: 'JO', break_even_usd: 4.5, economics_margin_usd: -1.2, target_order_cost_usd: null, economics_estimated: true })).toEqual({ code: 'TRF01', home: 'JO', breakEven: 4.5, margin: -1.2, target: null, estimated: true });
+    expect(cleanProduct({ product_code: 'TRF01' })).toEqual({ code: 'TRF01', home: null, breakEven: null, margin: null, target: null, estimated: null });
+    for (const bad of [null, {}, { product_code: 'x y' }, { product_code: 'A1', break_even_usd: -1 }, { product_code: 'A1', economics_estimated: 'yes' }, { product_code: 'A1', home_market: 'jo' }]) expect(cleanProduct(bad), JSON.stringify(bad)).toBeNull();
+    expect(cleanJudge({ rules_saved: true, real_cost_factor: 1.5, judge_days: 3, target_cost_usd: null })).toEqual({ rules_saved: true, real_cost_factor: 1.5, judge_days: 3, target_cost_usd: null });
+    for (const bad of [null, [], { Bad: 1 }, { a: { b: 1 } }, { a: 'x'.repeat(61) }, { a: NaN }]) expect(cleanJudge(bad), JSON.stringify(bad)).toBeNull();
   });
 });
 
@@ -52,7 +77,14 @@ const SECRET = 'z'.repeat(40);
 describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => {
   let pool, server, base, cookie, adsync, vault, nowMs;
   const calls = [];
-  let answer = () => ({ status: 200, text: JSON.stringify({ rows: [] }) });
+  const PRODUCTS = [{ product_code: 'TRF01', home_market: 'JO', break_even_usd: 4.5, economics_margin_usd: 3.1, target_order_cost_usd: 2.2, economics_estimated: false }];
+  const JUDGE = { rules_saved: true, real_cost_factor: 1.5, judge_days: 3, ignore_first_day: true, target_cost_usd: null };
+  // رد الباب: بيرجّع since/until اللي انطلبوا (متل الباب الحقيقي)
+  const door = (rows, extra = {}) => (url) => {
+    const q = new URL(url).searchParams;
+    return { status: 200, text: JSON.stringify({ system: 'mediabuyer', version: 'v1', since: q.get('since'), until: q.get('until'), rows, products: PRODUCTS, judge: JUDGE, ...extra }) };
+  };
+  let answer = door([]);
   const get = async (url, headers) => {
     calls.push({ url: String(url), headers });
     return answer(url);
@@ -69,13 +101,14 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
     }
     throw new Error('timeout');
   };
-  const row = (name, date, o = {}) => ({ ad_name: name, date, spend: 12.5, orders: 4, delivered: 3, collected: 2, delivery_rate: 0.75, cost_per_delivered: 4.1667, engagement: 0.12, ...o });
+  const row = (adId, date, o = {}) => ({ ad_id: adId, adset_id: 'as1', campaign_id: 'c1', ad_name: `JO|TRF01|${adId}`, creative_code: null, country: 'JO', product_code: 'TRF01', date, spend_usd: 12.5, meta_spend_usd: 12, impressions: 1000, video3s: 300, results: 2, pixel_cost: 6.25, real_cost: 9.375, orders: 4, mature_orders: 3, confirmed: 2, delivered: 2, collected: 1, rate_missing: null, ...o });
   const sum = (r) => r.stored + r.updated + r.unchanged + r.refused;
   const go = async (days = 14) => {
     const r = await j('POST', '/api/sync/run', { body: { days } });
     expect(r.status).toBe(202);
     return wait(r.body.id);
   };
+  const perf = async (adId, day) => (await pool.query('SELECT *, day::text AS d FROM ad_perf WHERE ad_id = $1 AND day = $2', [adId, day])).rows[0];
 
   beforeAll(async () => {
     if (!/_test(\?|$)/.test(DB)) throw new Error('TEST_DATABASE_URL لازم تنتهي بـ _test');
@@ -117,24 +150,21 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
     expect(calls.length).toBe(0);
   });
 
-  it('سحبة كاملة: الحساب بيسكّر، التوكن بالترويسة بس، والنطاق ≤31 يوم', async () => {
+  it('سحبة كاملة: since وuntil صريحين، التوكن بالترويسة بس، الحساب بيسكّر، والربط بكود الإبداع ثم بمعرّف الإعلان', async () => {
     await vault.set('mediabuyer.baseUrl', 'https://mb.example.com/', 'test');
     await vault.set('mediabuyer.token', 'tok_abcdefghijklmnop', 'test');
-    await pool.query("INSERT INTO video (code, row_hash) VALUES ('VP100', 'h1')");
-    const vid = (await pool.query("SELECT id FROM video WHERE code = 'VP100'")).rows[0].id;
-    await pool.query("INSERT INTO video_ad (ad_id, video_id, ad_name, row_hash) VALUES ('ad_77', $1, 'JO|P2|pageX|video|OLDNAME', 'h')", [vid]);
-    answer = () => ({
-      status: 200,
-      text: JSON.stringify({ rows: [
-        row('JO|P1|pg|video|VP100', '2026-05-18'), // بالكود (الخانة الخامسة)
-        row('JO|P1|pg|video|VP100', '2026-05-19', { spend: 20 }),
-        row('JO|P2|pageX|video|OLDNAME', '2026-05-19'), // بجدول video_ad
-        row('JO|P3|pg|video|VP999', '2026-05-19'), // بلا فيديو
-        row('JO|P3|pg|video|VP999', '2026-05-19'), // مكرر
-        row('JO|P3|pg|video|VP998', '2026-05-19', { delivered: 9 }), // متناقض
-        row('JO|P3|pg|video|VP997', '2026-01-01'), // برا النطاق
-      ] }),
-    });
+    await pool.query("INSERT INTO video (code, row_hash) VALUES ('CR100', 'h1'), ('VPX', 'h2')");
+    const vx = (await pool.query("SELECT id FROM video WHERE code = 'VPX'")).rows[0].id;
+    await pool.query("INSERT INTO video_ad (ad_id, video_id, ad_name, row_hash) VALUES ('ad_77', $1, 'old', 'h')", [vx]);
+    answer = door([
+      row('A1', '2026-05-18', { creative_code: 'cr100' }), // كود الإبداع (حروف صغيرة/كبيرة ما بتفرق)
+      row('A1', '2026-05-19', { creative_code: 'CR100', spend_usd: 20 }),
+      row('ad_77', '2026-05-19'), // بمعرّف الإعلان (video_ad)
+      row('A3', '2026-05-19', { creative_code: 'CR999' }), // كود ما لإلو فيديو
+      row('A3', '2026-05-19'), // مكرر
+      row('A4', '2026-05-19', { delivered: 9 }), // متناقض
+      row('A5', '2026-01-01'), // برا النطاق
+    ]);
     const r = await go();
     expect(r.state).toBe('done');
     expect(r.error).toBeNull();
@@ -142,38 +172,83 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
     expect(sum(r)).toBe(r.rows_in);
     expect(r.linked).toBe(3);
     expect(calls).toHaveLength(1);
-    expect(calls[0].url).toBe('https://mb.example.com/api/vidpattern/ad-performance?since=2026-05-07&until=2026-05-20');
+    expect(calls[0].url).toBe('https://mb.example.com/api/v1/vp/creative-performance?since=2026-05-07&until=2026-05-20');
     expect(calls[0].headers.authorization).toBe('Bearer tok_abcdefghijklmnop');
     expect(calls[0].url).not.toMatch(/tok_/);
     const reasons = (await pool.query('SELECT reason FROM sync_refusal WHERE run_id = $1 ORDER BY row_no', [r.id])).rows.map((x) => x.reason);
     expect(reasons).toEqual(['duplicate', 'inconsistent', 'out_of_window']);
-    const t = await j('GET', '/api/sync/video/VP100');
-    expect(t.body).toMatchObject({ code: 'VP100', days: 3, orders: 12, delivered: 9, collected: 6, spend: 45 });
+    const t = await j('GET', '/api/sync/video/CR100');
+    expect(t.body).toMatchObject({ code: 'CR100', days: 2, orders: 8, results: 4, confirmed: 4, delivered: 4, collected: 2, spend: 32.5 });
+    expect((await j('GET', '/api/sync/video/VPX')).body.days).toBe(1);
     const un = await j('GET', '/api/sync/unlinked');
-    expect(un.body.ads.map((a) => a.adName)).toEqual(['JO|P3|pg|video|VP999']);
+    expect(un.body.ads).toMatchObject([{ adId: 'A3', creativeCode: 'CR999', days: 1 }]);
+    // اقتصاديات المنتج وإعدادات الحكم انخزنت كما رجعت
+    expect((await pool.query('SELECT product_code, home_market, break_even_usd::float8 AS be, economics_estimated FROM ad_product')).rows).toEqual([{ product_code: 'TRF01', home_market: 'JO', be: 4.5, economics_estimated: false }]);
+    expect((await pool.query('SELECT data FROM ad_judge')).rows[0].data).toEqual(JUDGE);
   });
 
-  it('سحبة ثانية بنفس الأرقام: ما تغيّر، وتغيّر رقم = تعدّل، وفيديو بينضاف بعدين بينربط الإعلان القديم', async () => {
-    answer = () => ({ status: 200, text: JSON.stringify({ rows: [row('JO|P1|pg|video|VP100', '2026-05-18'), row('JO|P1|pg|video|VP100', '2026-05-19', { spend: 25, delivered: 4 }), row('JO|P3|pg|video|VP999', '2026-05-19')] }) });
-    await pool.query("INSERT INTO video (code, row_hash) VALUES ('VP999', 'h9')");
+  it('الناقص بيضل null بالقاعدة (مش صفر)، والصفر صفر', async () => {
+    answer = door([row('N1', '2026-05-19', { spend_usd: null, meta_spend_usd: null, impressions: null, video3s: null, results: null, pixel_cost: null, real_cost: null }), row('N2', '2026-05-19', { results: 0, pixel_cost: null, real_cost: null })]);
+    await go();
+    expect(await perf('N1', '2026-05-19')).toMatchObject({ spend: null, meta_spend: null, impressions: null, video3s: null, results: null, pixel_cost: null, real_cost: null });
+    expect(await perf('N2', '2026-05-19')).toMatchObject({ results: 0, pixel_cost: null });
+  });
+
+  it('سحبة ثانية: ما تغيّر ما بينكتب، وتغيّر رقم = تعدّل، وفيديو بينضاف بعدين بينربط، وتغيّر كود الإبداع بيفكّ الربط ويعيده', async () => {
+    answer = door([row('A1', '2026-05-18', { creative_code: 'CR100' }), row('A1', '2026-05-19', { creative_code: 'CR100', spend_usd: 25, delivered: 3 }), row('A3', '2026-05-19', { creative_code: 'CR999' })]);
+    await pool.query("INSERT INTO video (code, row_hash) VALUES ('CR999', 'h9')");
     const r = await go();
     expect(r.state).toBe('done');
-    expect({ stored: r.stored, updated: r.updated, unchanged: r.unchanged, refused: r.refused }).toEqual({ stored: 0, updated: 1, unchanged: 2, refused: 0 });
-    expect(r.linked).toBe(1);
-    expect((await j('GET', '/api/sync/unlinked')).body.ads).toEqual([]);
-    expect((await j('GET', '/api/sync/video/VP100')).body).toMatchObject({ spend: 45 + 5, delivered: 10 });
-    expect((await j('GET', '/api/sync/video/VP999')).body.days).toBe(1);
+    expect({ stored: r.stored, updated: r.updated, unchanged: r.unchanged, refused: r.refused }).toEqual({ stored: 0, updated: 2, unchanged: 1, refused: 0 }); // A1 يوم 18 كان 'cr100' والآن 'CR100' (تعدّل) + A1 يوم 19 تغيّر الصرف
+    expect((await perf('A1', '2026-05-18')).video_id).toBeTruthy(); // الربط ثابت رغم تغيّر حالة الأحرف
+    expect((await j('GET', '/api/sync/unlinked')).body.ads.map((x) => x.adId).sort()).toEqual(['N1', 'N2']); // بس اللي بلا كود ولا ربط (من اختبار الناقص)
+    expect((await j('GET', '/api/sync/video/CR100')).body).toMatchObject({ spend: 12.5 + 25, delivered: 5 });
+    expect((await j('GET', '/api/sync/video/CR999')).body.days).toBe(1);
     expect((await j('GET', '/api/sync/video/NOPE')).status).toBe(404);
+    // الكود تغيّر لفيديو تاني: بيتفكّ ويتربط بالجديد
+    answer = door([row('A3', '2026-05-19', { creative_code: 'CR100' })]);
+    const r2 = await go();
+    expect(r2.updated).toBe(1);
+    const a3 = await perf('A3', '2026-05-19');
+    const cr100 = (await pool.query("SELECT id FROM video WHERE code = 'CR100'")).rows[0].id;
+    expect(a3.video_id).toBe(cr100);
   });
 
-  it('اسم إعلان لفيديوهين مختلفين بجدول video_ad: ما بنخمّن، بيبقى بلا ربط', async () => {
-    await pool.query("INSERT INTO video (code, row_hash) VALUES ('VPA', 'a'), ('VPB', 'b')");
-    const [a, b] = (await pool.query("SELECT id FROM video WHERE code IN ('VPA','VPB') ORDER BY code")).rows;
-    await pool.query("INSERT INTO video_ad (ad_id, video_id, ad_name, row_hash) VALUES ('ad_a1', $1, 'AMBIG|name', 'x'), ('ad_b1', $2, 'AMBIG|name', 'y')", [a.id, b.id]);
-    answer = () => ({ status: 200, text: JSON.stringify({ rows: [row('AMBIG|name', '2026-05-19')] }) });
-    const r = await go();
-    expect(r.stored).toBe(1);
-    expect((await j('GET', '/api/sync/unlinked')).body.ads.map((x) => x.adName)).toEqual(['AMBIG|name']);
+  it('اقتصاديات المنتجات بتتبدّل كاملة (منتج اختفى بينشال) ولو الرد ناقص منتجات أو غلط: السحبة failed وما بتنكتب صفوفها', async () => {
+    PRODUCTS.push({ product_code: 'TRF02', home_market: null, break_even_usd: null, economics_margin_usd: null, target_order_cost_usd: null, economics_estimated: null });
+    answer = door([row('P1', '2026-05-19')]);
+    await go();
+    expect((await pool.query('SELECT count(*)::int AS n FROM ad_product')).rows[0].n).toBe(2);
+    PRODUCTS.pop();
+    await go();
+    expect((await pool.query('SELECT count(*)::int AS n FROM ad_product')).rows[0].n).toBe(1);
+    const before = (await pool.query('SELECT count(*)::int AS n FROM ad_perf')).rows[0].n;
+    for (const bad of [{ products: undefined }, { products: [{ product_code: 'bad code' }] }, { products: [PRODUCTS[0], PRODUCTS[0]] }, { judge: null }, { judge: { nested: { a: 1 } } }]) {
+      answer = door([row('P2', '2026-05-19')], bad);
+      const r = await go();
+      expect(r.state, JSON.stringify(bad)).toBe('failed');
+      expect(r.error).toBe('mediabuyer_bad_answer');
+    }
+    expect((await pool.query('SELECT count(*)::int AS n FROM ad_perf WHERE ad_id = $1', ['P2'])).rows[0].n).toBe(0);
+    expect((await pool.query('SELECT count(*)::int AS n FROM ad_perf')).rows[0].n).toBe(before);
+  });
+
+  it('رد بنطاق غير اللي انطلب = رد غلط', async () => {
+    answer = door([row('S1', '2026-05-19')], { since: '2026-01-01' });
+    expect((await go()).error).toBe('mediabuyer_bad_answer');
+    answer = door([row('S1', '2026-05-19')], { until: '2026-05-21' });
+    expect((await go()).error).toBe('mediabuyer_bad_answer');
+  });
+
+  it('اليوم بتوقيت عمّان: 22:30 UTC هو اليوم التالي بعمّان، وuntil صريح', async () => {
+    calls.length = 0;
+    nowMs = Date.parse('2026-05-20T22:30:00Z');
+    answer = door([]);
+    const r = await go(3);
+    expect(r.state).toBe('done');
+    expect(calls[0].url).toBe('https://mb.example.com/api/v1/vp/creative-performance?since=2026-05-19&until=2026-05-21');
+    expect((await pool.query('SELECT from_day::text AS f, to_day::text AS t FROM sync_run WHERE id = $1', [r.id])).rows[0]).toEqual({ f: '2026-05-19', t: '2026-05-21' });
+    nowMs = Date.parse('2026-05-20T10:00:00Z');
   });
 
   it('أعطال الباب: رفض التوكن، خطأ خادم، رد تالف، حجم زائد، صف تالف، انقطاع. كلها failed بسبب بدون تسريب', async () => {
@@ -206,56 +281,59 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
     const t = await createTokens({ pool }).create({ name: 'sync-probe', scopes: ['catalog:read', 'catalog:write', 'settings:read', 'settings:write'] }, EMAIL);
     const tok = t.token ?? t.body?.token;
     expect(tok).toBeTruthy();
-    for (const [m, p] of [['GET', '/api/sync/runs'], ['GET', '/api/sync/unlinked'], ['POST', '/api/sync/run'], ['GET', '/api/sync/video/VP100']]) expect((await j(m, p, { token: tok, body: m === 'POST' ? {} : undefined })).status, `${m} ${p}`).toBe(403);
+    for (const [m, p] of [['GET', '/api/sync/runs'], ['GET', '/api/sync/unlinked'], ['POST', '/api/sync/run'], ['GET', '/api/sync/video/CR100']]) expect((await j(m, p, { token: tok, body: m === 'POST' ? {} : undefined })).status, `${m} ${p}`).toBe(403);
     expect((await j('PUT', '/api/settings/sync.lookbackDays', { token: tok, body: { value: 180 } })).status).toBe(403); // إعداد جلسة أحمد بس
     const anon = await fetch(base + '/api/sync/runs');
     expect(anon.status).toBe(401);
   });
 
-  it('قيد القاعدة: سحبة منتهية لازم حسابها يسكّر، وسطر ad_day تالف مرفوض', async () => {
+  it('قيود القاعدة: سحبة منتهية لازم حسابها يسكّر، وصف ad_perf تالف مرفوض', async () => {
     await expect(pool.query("INSERT INTO sync_run (started_by, state, from_day, to_day, rows_in, stored) VALUES ('t', 'done', '2026-05-01', '2026-05-02', 3, 1)")).rejects.toThrow();
-    await expect(pool.query("INSERT INTO ad_day (ad_name, day, spend, orders, delivered, collected, row_hash) VALUES ('z', '2026-05-01', 1, 1, 2, 0, 'h')")).rejects.toThrow();
-    await expect(pool.query("INSERT INTO ad_day (ad_name, day, spend, orders, delivered, collected, row_hash) VALUES ('z', '2026-05-01', -1, 1, 1, 0, 'h')")).rejects.toThrow();
+    const ins = (cols, vals) => pool.query(`INSERT INTO ad_perf (ad_id, day, orders, mature_orders, confirmed, delivered, collected, row_hash${cols}) VALUES ('z', '2026-05-01', ${vals.base ?? '1, 1, 1, 1, 0'}, 'h'${vals.extra ?? ''})`);
+    await expect(ins('', { base: '1, 1, 1, 2, 0' })).rejects.toThrow(); // مسلّم أكتر من الطلبات
+    await expect(ins('', { base: '1, 1, 2, 1, 0' })).rejects.toThrow(); // مؤكد أكتر من الناضج
+    await expect(ins(', spend', { extra: ', -1' })).rejects.toThrow();
+    await expect(ins(', creative_code', { extra: ", 'bad code'" })).rejects.toThrow();
+    await expect(ins(', country', { extra: ", 'jordan'" })).rejects.toThrow();
   });
 
   it('أكتر من نافذة (60 يوم = نداءين)، وفشل النافذة الثانية: الحساب صادق والسحبة failed', async () => {
-    await pool.query("DELETE FROM ad_day; UPDATE sync_run SET state = 'failed' WHERE state = 'running'");
+    await pool.query("DELETE FROM ad_perf; UPDATE sync_run SET state = 'failed' WHERE state = 'running'");
     calls.length = 0;
     let n = 0;
     answer = (url) => {
       n++;
       if (n === 2) return { status: 500, text: 'x' };
-      const since = new URL(url).searchParams.get('since');
-      return { status: 200, text: JSON.stringify({ rows: [row('W|P|pg|video|VPW', since), row('W|P|pg|video|VPW', '2099-01-01')] }) };
+      return door([row('W1', new URL(url).searchParams.get('since')), row('W1', '2099-01-01')])(url);
     };
     const r = await go(60);
     expect(calls.map((c) => new URL(c.url).searchParams.get('since') + '→' + new URL(c.url).searchParams.get('until'))).toEqual(['2026-03-22→2026-04-21', '2026-04-22→2026-05-20']);
     expect(r.state).toBe('failed');
     expect(r.error).toBe('mediabuyer_error');
     expect({ stored: r.stored, refused: r.refused, rows_in: r.rows_in }).toEqual({ stored: 1, refused: 1, rows_in: 2 }); // اللي انحسم بس
-    expect((await pool.query('SELECT count(*)::int AS n FROM ad_day')).rows[0].n).toBe(1);
+    expect((await pool.query('SELECT count(*)::int AS n FROM ad_perf')).rows[0].n).toBe(1);
   });
 
   it('التقليم: 35 سحبة بمرفوضات: ما بيفشل بالمفتاح الأجنبي وبيبقى 30', async () => {
     await pool.query("UPDATE sync_run SET state = 'failed' WHERE state = 'running'");
-    answer = () => ({ status: 200, text: JSON.stringify({ rows: [row('PR|P|pg|video|VPR', '2026-05-19', { delivered: 99 })] }) }); // كل سحبة فيها مرفوض
+    answer = door([row('PR1', '2026-05-19', { delivered: 99 })]); // كل سحبة فيها مرفوض
     for (let i = 0; i < 35; i++) await go(1);
     expect((await pool.query('SELECT count(*)::int AS n FROM sync_run')).rows[0].n).toBe(30);
     expect((await pool.query('SELECT count(*)::int AS n FROM sync_refusal r LEFT JOIN sync_run s ON s.id = r.run_id WHERE s.id IS NULL')).rows[0].n).toBe(0);
   });
 
-  it('الربط ثابت بعد أول مرة (موثّق): إعلان انربط ما بينتقل لو تغيّر video_ad', async () => {
+  it('الربط ثابت بعد أول مرة: صف انربط ما بينتقل لو تغيّر video_ad', async () => {
     await pool.query("UPDATE sync_run SET state = 'failed' WHERE state = 'running'");
-    await pool.query("INSERT INTO video (code, row_hash) VALUES ('STB', 's')");
-    answer = () => ({ status: 200, text: JSON.stringify({ rows: [row('S|P|pg|video|STB', '2026-05-19')] }) });
+    await pool.query("INSERT INTO video (code, row_hash) VALUES ('STB', 's'), ('OTHER', 'o')");
+    const [stb, other] = ['STB', 'OTHER'].map((c) => pool.query('SELECT id FROM video WHERE code = $1', [c]));
+    const stbId = (await stb).rows[0].id;
+    await pool.query("INSERT INTO video_ad (ad_id, video_id, ad_name, row_hash) VALUES ('ad_stb', $1, 'n', 'z')", [stbId]);
+    answer = door([row('ad_stb', '2026-05-19')]);
     await go(2);
-    const before = (await pool.query("SELECT video_id FROM ad_day WHERE ad_name = 'S|P|pg|video|STB'")).rows[0].video_id;
-    expect(before).toBeTruthy();
-    await pool.query("INSERT INTO video (code, row_hash) VALUES ('OTHER', 'o')");
-    const other = (await pool.query("SELECT id FROM video WHERE code = 'OTHER'")).rows[0].id;
-    await pool.query("INSERT INTO video_ad (ad_id, video_id, ad_name, row_hash) VALUES ('ad_stb', $1, 'S|P|pg|video|STB', 'z')", [other]);
+    expect((await perf('ad_stb', '2026-05-19')).video_id).toBe(stbId);
+    await pool.query('UPDATE video_ad SET video_id = $1 WHERE ad_id = $2', [(await other).rows[0].id, 'ad_stb']);
     await go(2);
-    expect((await pool.query("SELECT video_id FROM ad_day WHERE ad_name = 'S|P|pg|video|STB'")).rows[0].video_id).toBe(before);
+    expect((await perf('ad_stb', '2026-05-19')).video_id).toBe(stbId);
   });
 
   it('recover(): سحبة كانت شغّالة وقت الإيقاف بتنعلّم فاشلة', async () => {
@@ -263,5 +341,17 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
     await pool.query("INSERT INTO sync_run (started_by, from_day, to_day) VALUES ('t', '2026-05-01', '2026-05-02')");
     await adsync.recover();
     expect((await pool.query("SELECT count(*)::int AS n FROM sync_run WHERE state = 'running'")).rows[0].n).toBe(0);
+  });
+
+  it('الترحيل 006 إضافة بس: ad_day القديم ما انلمس، وتراجعه بيشيل الجداول الجديدة بس وبيرجع ينبني', async () => {
+    expect((await pool.query("SELECT to_regclass('public.ad_day') AS t")).rows[0].t).toBe('ad_day');
+    const { readFile } = await import('node:fs/promises');
+    const { migrate } = await import('../server/db.mjs');
+    const down = await readFile(new URL('../server/migrations/down/006_ad_perf.sql', import.meta.url), 'utf8');
+    await pool.query(down);
+    for (const t of ['ad_perf', 'ad_product', 'ad_judge']) expect((await pool.query('SELECT to_regclass($1) AS t', [`public.${t}`])).rows[0].t, t).toBeNull();
+    expect((await pool.query("SELECT to_regclass('public.ad_day') AS t, to_regclass('public.sync_run') AS s")).rows[0]).toEqual({ t: 'ad_day', s: 'sync_run' });
+    expect(await migrate(pool)).toEqual(['006_ad_perf.sql']);
+    expect((await pool.query("SELECT to_regclass('public.ad_perf') AS t")).rows[0].t).toBe('ad_perf');
   });
 });
