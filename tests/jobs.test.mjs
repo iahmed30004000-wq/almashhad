@@ -312,27 +312,6 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     await reset();
   });
 
-  it('كل نوع شغل بديله Claude (قاعدة أحمد): الفاشلة بتروح لطابور Claude، وأحمد بينعلم', async () => {
-    await reset();
-    const def = await jobs.types();
-    for (const [name, d] of Object.entries(def)) expect(d.fallbackRole, name).toBe('claude');
-    for (const type of Object.keys(def)) await jobs.put({ type, ref: `FB-${type}` }, 'test');
-    for (const type of Object.keys(def)) {
-      const t = (await tool(hermes, 'take_work', { types: [type] })).v;
-      expect(t.type).toBe(type);
-    }
-    await pool.query("UPDATE job SET heartbeat_at = now() - interval '21 minutes'"); // علقوا كلهم: رسالة وحدة للدفعة
-    alerts.length = 0;
-    expect(await jobs.sweep()).toBe(Object.keys(def).length);
-    expect(alerts.length).toBe(1);
-    const taken = [];
-    for (let i = 0; i < Object.keys(def).length; i++) taken.push((await tool(claude, 'take_work')).v);
-    expect(taken.map((x) => x.type).sort()).toEqual(Object.keys(def).sort());
-    expect(taken.every((x) => x.viaFallback)).toBe(true);
-    expect((await tool(claude, 'take_work')).v).toBe('no_work');
-    await reset();
-  });
-
   it('منتظرة وما حدا أخدها 60 دقيقة (هيرمز واقف) ← «بدّه إيد»', async () => {
     await reset();
     alerts.length = 0;
@@ -544,5 +523,34 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     await expect(pool.query("INSERT INTO job (type, role, put_by, status) VALUES ('voice', 'hermes', 't', 'running')")).rejects.toThrow();
     await expect(pool.query("INSERT INTO job (type, role, put_by, status) VALUES ('voice', 'hermes', 't', 'done')")).rejects.toThrow();
     await expect(pool.query("INSERT INTO job (type, role, put_by, drive_url) VALUES ('voice', 'hermes', 't', 'javascript:alert(1)')")).rejects.toThrow();
+  });
+
+  // آخر اختبار: بيرسل إشعارات، وما بيعتمد على حدّها (5 بالدقيقة) ولا بيشغل غيره
+  it('كل نوع شغل بديله Claude (قاعدة أحمد): الفاشلة بتروح لطابور Claude، وأحمد بينعلم', async () => {
+    await reset();
+    const def = await jobs.types();
+    for (const [name, d] of Object.entries(def)) expect(d.fallbackRole, name).toBe('claude');
+    for (const type of Object.keys(def)) await jobs.put({ type, ref: `FB-${type}` }, 'test');
+    for (const type of Object.keys(def)) {
+      const t = (await tool(hermes, 'take_work', { types: [type] })).v;
+      expect(t.type).toBe(type);
+    }
+    await pool.query("UPDATE job SET heartbeat_at = now() - interval '21 minutes'"); // علقوا كلهم: رسالة وحدة للدفعة
+    expect(await jobs.sweep()).toBe(Object.keys(def).length);
+    const taken = [];
+    for (let i = 0; i < Object.keys(def).length; i++) taken.push((await tool(claude, 'take_work')).v);
+    expect(taken.map((x) => x.type).sort()).toEqual(Object.keys(def).sort());
+    expect(taken.every((x) => x.viaFallback)).toBe(true);
+    expect((await tool(claude, 'take_work')).v).toBe('no_work');
+    // مسار الفشل (مش العلوق بس) لنوع غير اللقطات: ما في حلقة، ولا حدا بياخدها بعد فشل Claude
+    await jobs.put({ type: 'voice', ref: 'FB-voice-2' }, 'test');
+    const v = (await tool(hermes, 'take_work', { types: ['voice'] })).v;
+    expect((await tool(hermes, 'fail_work', { id: v.id, reason: 'تعطّل' })).v).toMatchObject({ status: 'needs_hand' });
+    const cv = (await tool(claude, 'take_work')).v;
+    expect(cv).toMatchObject({ id: v.id, viaFallback: true });
+    expect((await tool(claude, 'fail_work', { id: v.id, reason: 'تعطّل كمان' })).v).toMatchObject({ status: 'needs_hand' });
+    expect((await tool(claude, 'take_work')).v).toBe('no_work');
+    expect((await tool(hermes, 'take_work')).v).toBe('no_work');
+    await reset();
   });
 });
