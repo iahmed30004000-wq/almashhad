@@ -118,6 +118,12 @@ try {
     await page.click('.gear');
     await page.waitForSelector('.drawer.open');
     check((await page.locator('.drawer .lc').count()) >= 8, `${name}: settings show library chips`);
+    // أقسام الدرج ما بتنضغط ولا بتنقص (كانت بتنكمش لـ31px لما الأقسام أكتر من ارتفاع الدرج فبيختفي «الربط والاستيراد»)
+    await page.setViewportSize({ width: w, height: 520 });
+    await page.waitForTimeout(300);
+    const clipped = await page.evaluate(() => [...document.querySelectorAll('.drawer .g')].filter((g) => g.scrollHeight > g.clientHeight + 1).map((g) => (g.querySelector('.g-head')?.textContent ?? '?').trim()));
+    check(clipped.length === 0, `${name}: drawer sections are not clipped${clipped.length ? ` -> ${clipped.join(', ')}` : ''}`);
+    await page.setViewportSize({ width: w, height: h });
     await page.click('.drawer .lc >> nth=0');
     await page.click('.drawer .x');
 
