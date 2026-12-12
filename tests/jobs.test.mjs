@@ -142,9 +142,9 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
   });
 
   it('مفتاح Claude بيحط شغل وبيشوف اللوحة بس؛ وما بيعدّل إعدادات ولا بيقرا مفاتيح', async () => {
-    const put = await tool(claude, 'put_work', { type: 'clips', ref: 'P-001', payload: { product: 'serum', shots: 3 } });
+    const put = await tool(claude, 'put_work', { type: 'scenario', ref: 'P-001', payload: { product: 'serum', shots: 3 } });
     expect(put.isError).toBe(false);
-    expect(put.v).toMatchObject({ type: 'clips', status: 'queued', role: 'hermes', fallbackRole: 'claude' });
+    expect(put.v).toMatchObject({ type: 'scenario', status: 'queued', role: 'hermes', fallbackRole: 'claude' });
     expect((await j('GET', '/api/settings', { token: claude })).status).toBe(403);
     expect((await j('GET', '/api/vault', { token: claude })).status).toBe(403);
     const rest = await j('POST', '/api/jobs', { token: claude, body: { type: 'download', ref: 'V-1' } });
@@ -155,12 +155,12 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
   it('أنواع غلط وبيانات زبون مرفوضة، والمحتوى مسطّح', async () => {
     const put = (body) => j('POST', '/api/jobs', { token: claude, body });
     expect((await put({ type: 'delete_everything' })).status).toBe(422);
-    expect((await put({ type: 'voice', ref: 'bad ref!' })).status).toBe(422);
-    expect((await put({ type: 'voice', payload: { phone: '0790000000' } })).body.error).toBe('customer_data');
-    expect((await put({ type: 'voice', payload: { customerName: 'x' } })).body.error).toBe('customer_data');
-    expect((await put({ type: 'voice', payload: { nested: { a: 1 } } })).body.error).toBe('bad_payload');
-    expect((await put({ type: 'voice', payload: ['x'] })).body.error).toBe('bad_payload');
-    expect((await put({ type: 'voice', payload: { text: 'x'.repeat(301) } })).body.error).toBe('bad_payload');
+    expect((await put({ type: 'music', ref: 'bad ref!' })).status).toBe(422);
+    expect((await put({ type: 'music', payload: { phone: '0790000000' } })).body.error).toBe('customer_data');
+    expect((await put({ type: 'music', payload: { customerName: 'x' } })).body.error).toBe('customer_data');
+    expect((await put({ type: 'music', payload: { nested: { a: 1 } } })).body.error).toBe('bad_payload');
+    expect((await put({ type: 'music', payload: ['x'] })).body.error).toBe('bad_payload');
+    expect((await put({ type: 'music', payload: { text: 'x'.repeat(301) } })).body.error).toBe('bad_payload');
     expect(Number((await pool.query('SELECT count(*) FROM job')).rows[0].count)).toBe(0);
   });
 
@@ -186,9 +186,9 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
 
   it('الدورة الكاملة: أخذ ← نبضة ← إنهاء برابط درايف؛ ورابط مو درايف مرفوض؛ مو صاحبها ما بيقدر', async () => {
     await reset();
-    const put = await jobs.put({ type: 'montage', ref: 'V-77', payload: { script: 'S-1' } }, 'test');
-    const took = (await tool(hermes, 'take_work', { types: ['montage'] })).v;
-    expect(took).toMatchObject({ id: put.id, type: 'montage', status: 'running', ref: 'V-77', attempts: 1, viaFallback: false });
+    const put = await jobs.put({ type: 'download', ref: 'V-77', payload: { script: 'S-1' } }, 'test');
+    const took = (await tool(hermes, 'take_work', { types: ['download'] })).v;
+    expect(took).toMatchObject({ id: put.id, type: 'download', status: 'running', ref: 'V-77', attempts: 1, viaFallback: false });
     expect(took.heartbeat_every_minutes).toBe(5); // 20 دقيقة علوق ÷ 4
     expect((await tool(hermes, 'heartbeat_work', { id: took.id, progress: 'render 40%' })).v).toMatchObject({ status: 'running', progress: 'render 40%' });
     expect((await tool(hermes, 'finish_work', { id: took.id, drive_url: 'https://evil.example.com/x' })).v).toBe('bad_drive_url');
@@ -203,7 +203,7 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     expect(fin.v).toBe('no_work');
     // صاحبها القديم مفتاحه انلغى: نرجّع الاختبار بمفتاح جديد ونأخذ شغلة جديدة
     await reset();
-    await jobs.put({ type: 'voice', ref: 'V-78' }, 'test');
+    await jobs.put({ type: 'music', ref: 'V-78' }, 'test');
     const t2 = (await tool(other, 'take_work')).v;
     const done = await tool(other, 'finish_work', { id: t2.id, drive_url: DRIVE, result: 'صوت جاهز 0790000000' });
     expect(done.v).toMatchObject({ status: 'done', driveUrl: DRIVE });
@@ -219,7 +219,7 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     expect((await rpc(claude, 'tools/list')).status).toBe(200);
     expect((await j('DELETE', `/api/tokens/${id}`)).status).toBe(200);
     expect((await rpc(claude, 'tools/list')).status).toBe(401);
-    expect((await j('POST', '/api/jobs', { token: claude, body: { type: 'voice' } })).status).toBe(401);
+    expect((await j('POST', '/api/jobs', { token: claude, body: { type: 'music' } })).status).toBe(401);
     claude = await mintKey('claude'); // بنعمل غيره: الاسم بيتحرّر بعد الإلغاء
     expect(claude).toMatch(/^msh_/);
     expect((await j('POST', '/api/jobs/keys/test', { body: { role: 'claude' } })).body.keyActive).toBe(true);
@@ -272,7 +272,7 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
   it('فشل الإشعار ما بيمنع تسجيل الفشل ولا بيطلع بالرد', async () => {
     await reset();
     notifyFails = true;
-    await jobs.put({ type: 'voice', ref: 'V-6' }, 'test');
+    await jobs.put({ type: 'music', ref: 'V-6' }, 'test');
     const t = (await tool(hermes, 'take_work')).v;
     const f = await tool(hermes, 'fail_work', { id: t.id, reason: 'حصة الصوت خلصت' });
     expect(f.v.status).toBe('needs_hand');
@@ -281,27 +281,27 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     await reset();
   });
 
-  it('علقت 20 دقيقة بلا نبضة ← «بدّه إيد» + إشعار؛ ولقطات علقت: Claude بياخدها؛ والنبضة بتأجّل العلوق', async () => {
+  it('علقت 20 دقيقة بلا نبضة ← «بدّه إيد» + إشعار؛ وسيناريو علق: Claude بياخده؛ والنبضة بتأجّل العلوق', async () => {
     await reset();
     alerts.length = 0;
-    await jobs.put({ type: 'montage', ref: 'V-10' }, 'test');
-    await jobs.put({ type: 'clips', ref: 'P-2' }, 'test');
-    await jobs.put({ type: 'voice', ref: 'V-11' }, 'test');
-    const m = (await tool(hermes, 'take_work', { types: ['montage'] })).v;
-    const c = (await tool(hermes, 'take_work', { types: ['clips'] })).v;
-    const v = (await tool(hermes, 'take_work', { types: ['voice'] })).v;
+    await jobs.put({ type: 'download', ref: 'V-10' }, 'test');
+    await jobs.put({ type: 'scenario', ref: 'P-2' }, 'test');
+    await jobs.put({ type: 'music', ref: 'V-11' }, 'test');
+    const m = (await tool(hermes, 'take_work', { types: ['download'] })).v;
+    const c = (await tool(hermes, 'take_work', { types: ['scenario'] })).v;
+    const v = (await tool(hermes, 'take_work', { types: ['music'] })).v;
     await pool.query("UPDATE job SET heartbeat_at = now() - interval '19 minutes' WHERE id = ANY($1)", [[m.id, c.id, v.id]]);
     expect(await jobs.sweep()).toBe(0); // 19 دقيقة: لسا
     await tool(hermes, 'heartbeat_work', { id: v.id });
     await pool.query("UPDATE job SET heartbeat_at = now() - interval '21 minutes' WHERE id IN ($1, $2)", [m.id, c.id]);
     expect(await jobs.sweep()).toBe(2);
     expect(alerts.length).toBe(1); // رسالة وحدة للدفعة كلها
-    expect(alerts[0]).toContain('مونتاج');
-    expect(alerts[0]).toContain('لقطات');
+    expect(alerts[0]).toContain('تنزيل');
+    expect(alerts[0]).toContain('سيناريو');
     const rows = Object.fromEntries((await pool.query('SELECT id, status, hand_kind FROM job')).rows.map((r) => [r.id, r]));
     expect(rows[m.id]).toMatchObject({ status: 'needs_hand', hand_kind: 'stuck' });
     expect(rows[v.id].status).toBe('running'); // النبضة أنقذتها
-    // كل أنواع الشغل بديلها Claude: العالق (المونتاج) واللقطات الاتنين بيأخدهم
+    // كل أنواع الشغل بديلها Claude: العالق (التنزيل) واللقطات الاتنين بيأخدهم
     const got = [(await tool(claude, 'take_work')).v, (await tool(claude, 'take_work')).v];
     expect(got.map((x) => x.id).sort()).toEqual([c.id, m.id].sort());
     expect(got.every((x) => x.viaFallback === true)).toBe(true);
@@ -334,7 +334,7 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     expect((await j('PUT', '/api/settings/jobs.stuckMinutes', { token: claude, body: { value: 1 } })).status).toBe(403);
     expect((await j('PUT', '/api/settings/jobs.stuckMinutes', { body: { value: 5 } })).status).toBe(200);
     await reset();
-    await jobs.put({ type: 'montage', ref: 'V-13' }, 'test');
+    await jobs.put({ type: 'download', ref: 'V-13' }, 'test');
     const m = (await tool(hermes, 'take_work')).v;
     expect(m.heartbeat_every_minutes).toBe(1);
     await pool.query("UPDATE job SET heartbeat_at = now() - interval '6 minutes'");
@@ -346,7 +346,7 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
   it('كل نداء بيغيّر شي بينسجّل بالسجل باسم المفتاح، وبدون أسرار', async () => {
     await reset();
     const before = Number((await pool.query('SELECT max(id) FROM events')).rows[0].max);
-    await jobs.put({ type: 'voice', ref: 'V-14' }, 'token:claude-board#x');
+    await jobs.put({ type: 'music', ref: 'V-14' }, 'token:claude-board#x');
     const t = (await tool(hermes, 'take_work')).v;
     await tool(hermes, 'heartbeat_work', { id: t.id, progress: 'نص التقدّم' });
     await tool(hermes, 'finish_work', { id: t.id, drive_url: DRIVE, result: 'تم' });
@@ -386,8 +386,8 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
 
   it('Claude بيفشّل لقطات بديلة: ما بترجع له بحلقة، وبتضل «بدّها إيد»', async () => {
     await reset();
-    await jobs.put({ type: 'clips', ref: 'P-3' }, 'test');
-    const c = (await tool(hermes, 'take_work', { types: ['clips'] })).v;
+    await jobs.put({ type: 'scenario', ref: 'P-3' }, 'test');
+    const c = (await tool(hermes, 'take_work', { types: ['scenario'] })).v;
     await pool.query("UPDATE job SET heartbeat_at = now() - interval '25 minutes' WHERE id = $1", [c.id]);
     await jobs.sweep();
     expect((await tool(claude, 'take_work')).v).toMatchObject({ id: c.id, viaFallback: true });
@@ -400,16 +400,16 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
   it('محتوى كبير أو شبه تلفون أو نوع «constructor»: 422 مش 500', async () => {
     await reset();
     const put = (body) => j('POST', '/api/jobs', { token: claude, body });
-    expect((await put({ type: 'montage', payload: { a: 'x'.repeat(1500), b: 'y'.repeat(1500) } })).status).toBe(422);
-    expect((await put({ type: 'montage', ref: '0791234567' })).status).toBe(422);
-    expect((await put({ type: 'montage', ref: 'V-1', payload: { note: 'اتصل ٠٧٩ ١٢٣ ٤٥٦٧' } })).status).toBe(422);
-    expect((await put({ type: 'montage', ref: 'V-1', payload: { note: 'bad\u0000char' } })).status).toBe(422);
+    expect((await put({ type: 'download', payload: { a: 'x'.repeat(1500), b: 'y'.repeat(1500) } })).status).toBe(422);
+    expect((await put({ type: 'download', ref: '0791234567' })).status).toBe(422);
+    expect((await put({ type: 'download', ref: 'V-1', payload: { note: 'اتصل ٠٧٩ ١٢٣ ٤٥٦٧' } })).status).toBe(422);
+    expect((await put({ type: 'download', ref: 'V-1', payload: { note: 'bad\u0000char' } })).status).toBe(422);
     for (const type of ['constructor', '__proto__', 'toString']) {
       const r = await put({ type });
       expect(r.status, type).toBe(422);
       expect(r.body.error).toBe('bad_type');
     }
-    expect((await put({ type: 'montage', ref: 'V-1', payload: { note: 'عادي' } })).status).toBe(201);
+    expect((await put({ type: 'download', ref: 'V-1', payload: { note: 'عادي' } })).status).toBe(201);
     await reset();
   });
 
@@ -418,29 +418,29 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     const put = (body) => j('POST', '/api/jobs', { token: claude, body });
     const near = {};
     for (let i = 0; i < 19; i += 1) near[`k${String.fromCharCode(97 + i)}`] = 'x'.repeat(100); // نحو 2000 بنص jsonb
-    const r = await put({ type: 'montage', payload: near });
+    const r = await put({ type: 'download', payload: near });
     expect([201, 422]).toContain(r.status); // أبداً 500
     for (let n = 15; n <= 19; n += 1) {
       const p = Object.fromEntries(Object.entries(near).slice(0, n));
-      expect((await put({ type: 'montage', payload: p })).status, `${n} keys`).not.toBe(500);
+      expect((await put({ type: 'download', payload: p })).status, `${n} keys`).not.toBe(500);
     }
     for (const note of ['079_123_4567', '079,123,4567', '079*123*4567', '٠٧٩ ١٢٣ ٤٥٦٧', '０７９１２３４５６７', '079\u200b123\u200b4567', '\ud800 x']) {
-      expect((await put({ type: 'montage', payload: { note } })).status, JSON.stringify(note)).toBe(422);
+      expect((await put({ type: 'download', payload: { note } })).status, JSON.stringify(note)).toBe(422);
     }
-    expect((await put({ type: 'montage', payload: { n: 1e-7 } })).status).toBe(422);
+    expect((await put({ type: 'download', payload: { n: 1e-7 } })).status).toBe(422);
     await reset();
   });
 
   it('إلغاء شغلة شغّالة: نبضة وإنهاء المنفّذ بعدها مرفوضين؛ وإشعارات الفشل بسقف بالدقيقة', async () => {
     await reset();
     alerts.length = 0;
-    await jobs.put({ type: 'montage', ref: 'V-60' }, 'test');
+    await jobs.put({ type: 'download', ref: 'V-60' }, 'test');
     const m = (await tool(hermes, 'take_work')).v;
     expect((await j('POST', `/api/jobs/${m.id}/cancel`, { body: {} })).status).toBe(200);
     expect((await tool(hermes, 'heartbeat_work', { id: m.id })).v).toBe('not_yours');
     expect((await tool(hermes, 'finish_work', { id: m.id, drive_url: DRIVE })).v).toBe('not_yours');
     for (let i = 0; i < 9; i += 1) {
-      await jobs.put({ type: 'montage', ref: `F-${i}` }, 'test');
+      await jobs.put({ type: 'download', ref: `F-${i}` }, 'test');
       const t = (await tool(hermes, 'take_work')).v;
       await tool(hermes, 'fail_work', { id: t.id, reason: 'x' });
     }
@@ -451,7 +451,7 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
 
   it('إيميل أحمد (جلسة) ما بيطلع لتوكن Claude بقائمة الشغل', async () => {
     await reset();
-    const j1 = await jobs.put({ type: 'montage', ref: 'V-61' }, 'owner@example.test');
+    const j1 = await jobs.put({ type: 'download', ref: 'V-61' }, 'owner@example.test');
     const seen = (await j('GET', `/api/jobs?limit=5`, { token: claude })).body.jobs[0];
     expect(seen.id).toBe(j1.id);
     expect(seen.putBy).toBe('owner'); // الإيميل ما بيطلع
@@ -465,7 +465,7 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
 
   it('علقت ثم رجعت النبضة: بترجع شغّالة (job.revive)؛ وهيرمز المتأخر ما بيلمس شغلة أخدها غيره', async () => {
     await reset();
-    await jobs.put({ type: 'montage', ref: 'V-20' }, 'test');
+    await jobs.put({ type: 'download', ref: 'V-20' }, 'test');
     const m = (await tool(hermes, 'take_work')).v;
     await pool.query("UPDATE job SET heartbeat_at = now() - interval '30 minutes'");
     await jobs.sweep();
@@ -481,10 +481,10 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
 
   it('أحمد بيرجّع الملغاة للطابور؛ وعدّادات اللوحة: المفتوحة + خلصت آخر 24 ساعة بس', async () => {
     await reset();
-    const a = await jobs.put({ type: 'voice', ref: 'V-30' }, 'test');
+    const a = await jobs.put({ type: 'music', ref: 'V-30' }, 'test');
     expect((await j('POST', `/api/jobs/${a.id}/cancel`, { body: {} })).status).toBe(200);
     expect((await j('POST', `/api/jobs/${a.id}/requeue`, { body: {} })).body.job).toMatchObject({ status: 'queued' });
-    await jobs.put({ type: 'voice', ref: 'V-31' }, 'test');
+    await jobs.put({ type: 'music', ref: 'V-31' }, 'test');
     const t = (await tool(hermes, 'take_work')).v;
     await tool(hermes, 'finish_work', { id: t.id, drive_url: DRIVE, result: 'ok' });
     await pool.query("UPDATE job SET finished_at = now() - interval '3 days' WHERE id = $1", [t.id]);
@@ -495,21 +495,21 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
 
   it('take_work بدور: مفتاح بدورين لازم يسمّي الدور، والدور اللي مو عنده مرفوض', async () => {
     await reset();
-    await jobs.put({ type: 'montage', ref: 'V-40' }, 'test');
+    await jobs.put({ type: 'download', ref: 'V-40' }, 'test');
     const both = (await j('POST', '/api/tokens', { body: { name: 'both-roles', scopes: ['jobs:hermes', 'jobs:claude'] } })).body.token;
     const none = await tool(both, 'take_work');
     expect(none.isError || none.rpcError).toBeTruthy(); // بدون دور: رفض
-    expect((await tool(both, 'take_work', { role: 'claude' })).v).toBe('no_work'); // المونتاج مو لClaude
-    expect((await tool(both, 'take_work', { role: 'hermes' })).v).toMatchObject({ type: 'montage' });
+    expect((await tool(both, 'take_work', { role: 'claude' })).v).toBe('no_work'); // التنزيل مو لClaude
+    expect((await tool(both, 'take_work', { role: 'hermes' })).v).toMatchObject({ type: 'download' });
     // مفتاح بدور وحد: الاسم ما بيغيّر شي
-    await jobs.put({ type: 'montage', ref: 'V-41' }, 'test');
-    expect((await tool(hermes, 'take_work', { role: 'claude' })).v).toMatchObject({ type: 'montage', viaFallback: false });
+    await jobs.put({ type: 'download', ref: 'V-41' }, 'test');
+    expect((await tool(hermes, 'take_work', { role: 'claude' })).v).toMatchObject({ type: 'download', viaFallback: false });
     await reset();
   });
 
   it('الإنهاء والكنس بنفس اللحظة: واحد بس بينتصر والحالة ما بتخرب', async () => {
     await reset();
-    await jobs.put({ type: 'montage', ref: 'V-50' }, 'test');
+    await jobs.put({ type: 'download', ref: 'V-50' }, 'test');
     const m = (await tool(hermes, 'take_work')).v;
     await pool.query("UPDATE job SET heartbeat_at = now() - interval '30 minutes'");
     const [, f] = await Promise.all([jobs.sweep(), tool(hermes, 'finish_work', { id: m.id, drive_url: DRIVE, result: 'ok' })]);
@@ -522,37 +522,76 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
   });
 
   it('قيود القاعدة: ما في شغلة شغّالة بلا آخذ ولا منتهية بلا وقت', async () => {
-    await expect(pool.query("INSERT INTO job (type, role, put_by, status) VALUES ('voice', 'hermes', 't', 'running')")).rejects.toThrow();
-    await expect(pool.query("INSERT INTO job (type, role, put_by, status) VALUES ('voice', 'hermes', 't', 'done')")).rejects.toThrow();
-    await expect(pool.query("INSERT INTO job (type, role, put_by, drive_url) VALUES ('voice', 'hermes', 't', 'javascript:alert(1)')")).rejects.toThrow();
+    await expect(pool.query("INSERT INTO job (type, role, put_by, status) VALUES ('music', 'hermes', 't', 'running')")).rejects.toThrow();
+    await expect(pool.query("INSERT INTO job (type, role, put_by, status) VALUES ('music', 'hermes', 't', 'done')")).rejects.toThrow();
+    await expect(pool.query("INSERT INTO job (type, role, put_by, drive_url) VALUES ('music', 'hermes', 't', 'javascript:alert(1)')")).rejects.toThrow();
   });
 
   // آخر اختبار: بيرسل إشعارات، وما بيعتمد على حدّها (5 بالدقيقة) ولا بيشغل غيره
-  it('كل نوع شغل بديله Claude (قاعدة أحمد): الفاشلة بتروح لطابور Claude، وأحمد بينعلم', async () => {
+  it('قاعدة أحمد: كل نوع إله منفّذ واحد (هيرمز أو Claude)، وشغل هيرمز بديله Claude: الفاشل والعالق بيروح لطابور Claude', async () => {
     await reset();
     const def = await jobs.types();
-    for (const [name, d] of Object.entries(def)) expect(d.fallbackRole, name).toBe('claude');
-    for (const type of Object.keys(def)) await jobs.put({ type, ref: `FB-${type}` }, 'test');
-    for (const type of Object.keys(def)) {
+    const mine = Object.keys(def).filter((k) => def[k].role === 'hermes');
+    const claudes = Object.keys(def).filter((k) => def[k].role === 'claude');
+    expect(mine.length + claudes.length).toBe(Object.keys(def).length);
+    for (const k of mine) expect(def[k].fallbackRole, k).toBe('claude');
+    expect(claudes.sort()).toEqual(['clip_check', 'flow_clip', 'montage', 'voiceover']);
+    // شغل Claude بياخده Claude مباشرة، وهيرمز ما بيشوفه
+    for (const type of claudes) await jobs.put({ type, ref: `CL-${type}` }, 'test');
+    expect((await tool(hermes, 'take_work')).v).toBe('no_work');
+    const direct = [];
+    for (let i = 0; i < claudes.length; i++) direct.push((await tool(claude, 'take_work')).v);
+    expect(direct.map((x) => x.type).sort()).toEqual(claudes.sort());
+    expect(direct.every((x) => x.viaFallback === false)).toBe(true);
+    await reset();
+    for (const type of mine) await jobs.put({ type, ref: `FB-${type}` }, 'test');
+    for (const type of mine) {
       const t = (await tool(hermes, 'take_work', { types: [type] })).v;
       expect(t.type).toBe(type);
     }
     await pool.query("UPDATE job SET heartbeat_at = now() - interval '21 minutes'"); // علقوا كلهم: رسالة وحدة للدفعة
-    expect(await jobs.sweep()).toBe(Object.keys(def).length);
+    expect(await jobs.sweep()).toBe(mine.length);
     const taken = [];
-    for (let i = 0; i < Object.keys(def).length; i++) taken.push((await tool(claude, 'take_work')).v);
-    expect(taken.map((x) => x.type).sort()).toEqual(Object.keys(def).sort());
+    for (let i = 0; i < mine.length; i++) taken.push((await tool(claude, 'take_work')).v);
+    expect(taken.map((x) => x.type).sort()).toEqual(mine.sort());
     expect(taken.every((x) => x.viaFallback)).toBe(true);
     expect((await tool(claude, 'take_work')).v).toBe('no_work');
     // مسار الفشل (مش العلوق بس) لنوع غير اللقطات: ما في حلقة، ولا حدا بياخدها بعد فشل Claude
-    await jobs.put({ type: 'voice', ref: 'FB-voice-2' }, 'test');
-    const v = (await tool(hermes, 'take_work', { types: ['voice'] })).v;
+    await jobs.put({ type: 'music', ref: 'FB-voice-2' }, 'test');
+    const v = (await tool(hermes, 'take_work', { types: ['music'] })).v;
     expect((await tool(hermes, 'fail_work', { id: v.id, reason: 'تعطّل' })).v).toMatchObject({ status: 'needs_hand' });
     const cv = (await tool(claude, 'take_work')).v;
     expect(cv).toMatchObject({ id: v.id, viaFallback: true });
     expect((await tool(claude, 'fail_work', { id: v.id, reason: 'تعطّل كمان' })).v).toMatchObject({ status: 'needs_hand' });
     expect((await tool(claude, 'take_work')).v).toBe('no_work');
     expect((await tool(hermes, 'take_work')).v).toBe('no_work');
+    await reset();
+  });
+
+  it('شغل Claude ما إله بديل: فشل أو علق ← «بدّه إيد» لأحمد وما حدا بياخده؛ وفحص اللقطة بلا رابط درايف بينقبل والمونتاج لأ', async () => {
+    await reset();
+    await jobs.put({ type: 'flow_clip', ref: 'CF-1' }, 'test');
+    await jobs.put({ type: 'montage', ref: 'CF-2' }, 'test');
+    const f = (await tool(claude, 'take_work', { types: ['flow_clip'] })).v;
+    expect((await tool(claude, 'fail_work', { id: f.id, reason: 'فلو وقف' })).v).toMatchObject({ status: 'needs_hand' });
+    const m = (await tool(claude, 'take_work', { types: ['montage'] })).v;
+    await pool.query("UPDATE job SET heartbeat_at = now() - interval '21 minutes' WHERE id = $1", [m.id]);
+    expect(await jobs.sweep()).toBe(1);
+    const rows = Object.fromEntries((await pool.query('SELECT id, status, hand_kind, fallback_role FROM job')).rows.map((r) => [r.id, r]));
+    expect(rows[f.id]).toMatchObject({ status: 'needs_hand', hand_kind: 'failed', fallback_role: null });
+    expect(rows[m.id]).toMatchObject({ status: 'needs_hand', hand_kind: 'stuck', fallback_role: null });
+    expect((await tool(claude, 'take_work')).v).toBe('no_work');
+    expect((await tool(hermes, 'take_work')).v).toBe('no_work');
+    // أحمد بيرجّعها للطابور: بترجع لClaude
+    expect((await j('POST', `/api/jobs/${f.id}/requeue`, { body: {} })).status).toBe(200);
+    expect((await tool(claude, 'take_work')).v).toMatchObject({ id: f.id, viaFallback: false });
+    // فحص اللقطة: الإنهاء بلا رابط درايف، أما المونتاج فلازم رابط
+    await jobs.put({ type: 'clip_check', ref: 'CF-3', payload: { clip: 'x' } }, 'test');
+    const c = (await tool(claude, 'take_work', { types: ['clip_check'] })).v;
+    expect((await tool(claude, 'finish_work', { id: c.id, result: 'نجح' })).v).toMatchObject({ status: 'done' });
+    await jobs.put({ type: 'montage', ref: 'CF-4' }, 'test');
+    const m2 = (await tool(claude, 'take_work', { types: ['montage'] })).v;
+    expect((await tool(claude, 'finish_work', { id: m2.id, result: 'خلص' })).v).toBe('drive_url_required');
     await reset();
   });
 });

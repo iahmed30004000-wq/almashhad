@@ -3,11 +3,14 @@
   "types": {
     "download": { "label": "تنزيل", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
     "cut": { "label": "قص قطع", "role": "hermes", "fallbackRole": "claude", "driveRequired": true, "produces": "real" },
+    "classify_name": { "label": "تصنيف وتسمية القطع", "role": "hermes", "fallbackRole": "claude", "driveRequired": false },
     "transcribe": { "label": "تفريغ", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
     "scenario": { "label": "سيناريو", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
-    "voice": { "label": "صوت", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
-    "clips": { "label": "لقطات", "role": "hermes", "fallbackRole": "claude", "driveRequired": true, "produces": "ai" },
-    "montage": { "label": "مونتاج", "role": "hermes", "fallbackRole": "claude", "driveRequired": true }
+    "music": { "label": "موسيقى", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
+    "clip_check": { "label": "فحص جودة اللقطة", "role": "claude", "driveRequired": false },
+    "flow_clip": { "label": "لقطات فلو", "role": "claude", "driveRequired": true, "produces": "ai" },
+    "voiceover": { "label": "تعليق صوتي", "role": "claude", "driveRequired": true },
+    "montage": { "label": "مونتاج", "role": "claude", "driveRequired": true }
   },
   "roles": {
     "hermes": { "label": "هيرمز", "scope": "jobs:hermes", "key": { "name": "hermes", "scopes": ["jobs:hermes"] } },
