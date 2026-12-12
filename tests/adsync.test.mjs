@@ -4,7 +4,7 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../server/config.mjs';
-import { ammanDay, cleanJudge, cleanProduct, cleanRow, isPublicIp, safeLookup, windows } from '../server/adsync.mjs';
+import { ammanDay, parseAdName, cleanJudge, cleanProduct, cleanRow, isPublicIp, safeLookup, windows } from '../server/adsync.mjs';
 
 describe('أدوات السحب (بدون قاعدة)', () => {
   it('عناوين عامة بس: الداخلية والخاصة والمعزولة مرفوضة', () => {
@@ -288,6 +288,37 @@ describe.skipIf(!DB)('سحب نتائج الإعلانات (قاعدة)', () => 
     expect(c.sampleNoMatch.map((x) => x.code)).toContain('CR777');
     expect(c.sampleNoMatch.map((x) => x.code)).not.toContain('CR500');
     expect(c.sampleBank).toContain('CR500');
+  });
+
+  it('اسم إعلان أحمد: شكل صارم، غير هيك null', () => {
+    expect(parseAdName('PH_Scars_V157_LP1_AS128_C01')).toEqual({ page: 'PH', product: 'Scars', v: 'V157' });
+    expect(parseAdName(' AJ_KamaaEye_V189_LP1_AS51_C01 ')).toEqual({ page: 'AJ', product: 'KamaaEye', v: 'V189' });
+    for (const bad of ['PH_Scars_V157_LP1_AS128', 'PH_Scars_V157_LP1_AS128_C01_copy', 'Scars_V157_LP1_AS128_C01', 'PH_Scars_157_LP1_AS128_C01', 'PH_Sc ars_V157_LP1_AS128_C01', 'PH_Scars_VX_LP1_AS128_C01', '', null, 42]) expect(parseAdName(bad), String(bad)).toBeNull();
+  });
+
+  it('إعلان بلا creative_code بينربط باسمه (المنتج_Vرقم) بفيديو البنك؛ الباقي بلا ربط وما في تخمين', async () => {
+    await pool.query("INSERT INTO product (code, name, kind) VALUES ('Scars', 'Scars', 'exact') ON CONFLICT DO NOTHING");
+    const pid = (await pool.query("SELECT id FROM product WHERE lower(code) = 'scars'")).rows[0].id;
+    await pool.query("INSERT INTO video (code, product_id, row_hash) VALUES ('V157', $1, 'n1'), ('Scars_V158', NULL, 'n2'), ('V159', NULL, 'n3'), ('Scars_V160', NULL, 'n4a'), ('V160', $1, 'n4b') ON CONFLICT DO NOTHING", [pid]);
+    const nm = (v, product = 'Scars') => `PH_${product}_V${v}_LP1_AS1_C01`;
+    answer = door([
+      row('NM1', '2026-05-19', { creative_code: null, ad_name: nm(157) }), // V157 + منتجه Scars ← ينربط
+      row('NM2', '2026-05-19', { creative_code: null, ad_name: nm(158) }), // Scars_V158 بالضبط ← ينربط
+      row('NM3', '2026-05-19', { creative_code: null, ad_name: nm(159) }), // V159 بلا منتج للفيديو ← ما بينربط
+      row('NM4', '2026-05-19', { creative_code: null, ad_name: nm(160) }), // مطابقين اتنين ← غموض: ما بينربط
+      row('NM5', '2026-05-19', { creative_code: null, ad_name: nm(157, 'Ghost') }), // منتج مش معروف ← ما بينربط
+      row('NM6', '2026-05-19', { creative_code: null, ad_name: 'weird name' }),
+      row('NM7', '2026-05-19', { creative_code: null, ad_name: nm(999) }), // ما في فيديو
+      row('NM8', '2026-05-19', { creative_code: 'CR000', ad_name: nm(157) }), // إلو كود: ما بنستعمل الاسم
+    ]);
+    const r = await go();
+    expect(r.state).toBe('done');
+    const linked = (await pool.query("SELECT ad_id FROM ad_perf WHERE ad_id LIKE 'NM%' AND video_id IS NOT NULL ORDER BY ad_id")).rows.map((x) => x.ad_id);
+    expect(linked).toEqual(['NM1', 'NM2']);
+    const st = await adsync.codeStats();
+    expect(st.nameAds).toBeGreaterThanOrEqual(6);
+    expect(st.sampleUnparsed).toContain('weird name');
+    expect(st.nameUnknownProduct).toBeGreaterThanOrEqual(1);
   });
 
   it('رد بنطاق غير اللي انطلب = رد غلط', async () => {

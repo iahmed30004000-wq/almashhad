@@ -28,6 +28,7 @@ const NAME_MAX = 300; // تقني: أقصى طول اسم إعلان
 const PRODUCTS_MAX = 500; // تقني: أقصى منتجات بالرد
 const META_PROBLEMS_SHOWN = 20; // تقني: كم سبب رفض بنسجّل بالحدث
 const META_PROBLEMS_CHARS = 400; // تقني: أقصى طول نص الحدث
+const NAME_SCAN_MAX = 20000; // تقني: أقصى إعلانات بلا كود بيفحصها التشخيص
 const CODE_SAMPLE = 8; // تقني: كم كود بعيّنة التشخيص
 const JUDGE_KEYS_MAX = 40; // تقني: أقصى مفاتيح بإعدادات الحكم
 const JUDGE_MAX_JSON = 3000; // تقني: أقصى حجم إعدادات الحكم (قيد القاعدة 4000)
@@ -130,6 +131,13 @@ const cents = (v) => Math.round(v * 100) / 100; // تقني: منزلتين عش
 const fourth = (v) => Math.round(v * 10000) / 10000; // تقني: 4 منازل للتكلفة
 
 /** صف الباب → صف نظيف، أو { reason }. الناقص (null) بيضل null؛ ما بنحوّله لصفر. */
+// اسم إعلان أحمد: {الصفحة}_{المنتج}_V{nnn}_LP{n}_AS{nn}_C{nn} (مثل PH_Scars_V157_LP1_AS128_C01). صارم: غير هالشكل بالحرف = null، ما في تخمين.
+const AD_NAME = /^([A-Za-z0-9]{1,12})_([A-Za-z0-9]{1,30})_(V\d{1,4})_LP\d{1,3}_AS\d{1,4}_C\d{1,3}$/;
+export function parseAdName(name) {
+  const m = typeof name === 'string' ? AD_NAME.exec(name.trim()) : null;
+  return m ? { page: m[1], product: m[2], v: m[3] } : null; // تقني: أرقام مجموعات الريجكس
+}
+
 export function cleanRow(r, from, to) {
   if (!r || typeof r !== 'object') return { reason: 'bad_row' };
   if (typeof r.ad_id !== 'string' || !ID.test(r.ad_id)) return { reason: 'bad_ad_id' };
@@ -291,6 +299,39 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
     return { rows: j.rows, meta: metaOk ? { products, judge } : null, problems };
   }
 
+  /**
+   * (3) إعلان بلا creative_code: نقرا {المنتج}_V{nnn} من اسمه (شكل صارم، والمنتج من القائمة المعروفة: ad_product وproduct) ونطابق فيديو البنك:
+   * كود الفيديو = «المنتج_Vnnn» بالضبط، أو «Vnnn» وفيديوه منتجه نفس المنتج. أكتر من فيديو مطابق أو اسمين مختلفين للإعلان = ما بنربط.
+   */
+  async function linkByName(db, ids) {
+    const rows = (await db.query('SELECT ad_id, array_agg(DISTINCT ad_name) AS names FROM ad_perf WHERE video_id IS NULL AND creative_code IS NULL AND ad_name IS NOT NULL AND ad_id = ANY($1) GROUP BY ad_id', [ids])).rows;
+    if (!rows.length) return 0;
+    const keyOf = new Map();
+    for (const r of rows) {
+      const parsed = [...new Set(r.names.map((n) => parseAdName(n)).filter(Boolean).map((p) => `${p.product.toLowerCase()}|${p.v.toLowerCase()}`))];
+      if (parsed.length === 1 && r.names.every((n) => parseAdName(n))) keyOf.set(r.ad_id, parsed[0]);
+    }
+    if (!keyOf.size) return 0;
+    const known = new Set((await db.query('SELECT lower(product_code) AS c FROM ad_product UNION SELECT lower(code) FROM product')).rows.map((r) => r.c));
+    const wanted = new Map([...keyOf].filter(([, k]) => known.has(k.split('|')[0])));
+    if (!wanted.size) return 0;
+    const codes = new Set();
+    for (const k of wanted.values()) {
+      const [p, v] = k.split('|');
+      codes.add(`${p}_${v}`);
+      codes.add(v);
+    }
+    const vids = (await db.query('SELECT v.id, lower(v.code) AS code, lower(p.code) AS pcode FROM video v LEFT JOIN product p ON p.id = v.product_id WHERE lower(v.code) = ANY($1)', [[...codes]])).rows;
+    let total = 0;
+    for (const [adId, k] of wanted) {
+      const [p, v] = k.split('|');
+      const hit = vids.filter((x) => x.code === `${p}_${v}` || (x.code === v && x.pcode === p));
+      if (hit.length !== 1) continue; // ما في أو أكتر من واحد: ما بنخمّن
+      total += (await db.query('UPDATE ad_perf SET video_id = $2 WHERE ad_id = $1 AND video_id IS NULL AND creative_code IS NULL', [adId, hit[0].id])).rowCount ?? 0;
+    }
+    return total;
+  }
+
   /** ربط الصفوف اللي بلا فيديو، بدفعات من معرّفات الإعلانات: (1) كود الإبداع = كود الفيديو، (2) معرّف الإعلان بجدول video_ad. غير هيك بلا ربط. */
   async function link(db) {
     let total = 0;
@@ -301,7 +342,7 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
       after = ids.at(-1);
       const a = await db.query('UPDATE ad_perf d SET video_id = v.id FROM video v WHERE d.video_id IS NULL AND d.ad_id = ANY($1) AND d.creative_code IS NOT NULL AND lower(d.creative_code) = lower(v.code)', [ids]);
       const b = await db.query('UPDATE ad_perf d SET video_id = va.video_id FROM video_ad va WHERE d.video_id IS NULL AND d.ad_id = ANY($1) AND d.ad_id = va.ad_id', [ids]);
-      total += (a.rowCount ?? 0) + (b.rowCount ?? 0);
+      total += (a.rowCount ?? 0) + (b.rowCount ?? 0) + (await linkByName(db, ids));
     }
   }
 
@@ -478,7 +519,21 @@ export function createAdSync({ pool, vault, settings, get = httpsGet, now = () =
           (SELECT count(*) FROM video)::int AS "bankVideos"`)).rows[0];
       const noMatch = (await pool.query(`SELECT min(creative_code) AS code, count(*)::int AS days FROM ad_perf p WHERE creative_code IS NOT NULL AND NOT EXISTS (SELECT 1 FROM video v WHERE lower(v.code) = lower(p.creative_code)) GROUP BY lower(creative_code) ORDER BY count(*) DESC, min(creative_code) LIMIT $1`, [CODE_SAMPLE])).rows;
       const bank = (await pool.query('SELECT code FROM video ORDER BY created_at DESC, code LIMIT $1', [CODE_SAMPLE])).rows.map((r) => r.code);
-      return { ...t, sampleNoMatch: noMatch, sampleBank: bank };
+      // إعلانات بلا كود إبداع: كم اسمها بيتقرا (المنتج_Vnnn) وكم منتجه معروف، وعيّنات
+      const names = (await pool.query('SELECT ad_id, max(ad_name) AS name FROM ad_perf WHERE creative_code IS NULL AND video_id IS NULL AND ad_name IS NOT NULL GROUP BY ad_id LIMIT $1', [NAME_SCAN_MAX])).rows;
+      const known = new Set((await pool.query('SELECT lower(product_code) AS c FROM ad_product UNION SELECT lower(code) FROM product')).rows.map((r) => r.c));
+      const keys = [];
+      const unparsed = [];
+      let unknownProduct = 0;
+      for (const n of names) {
+        const p = parseAdName(n.name);
+        if (!p) {
+          if (unparsed.length < CODE_SAMPLE) unparsed.push(n.name);
+        }
+        else if (!known.has(p.product.toLowerCase())) unknownProduct += 1;
+        else keys.push(`${p.product}_${p.v}`);
+      }
+      return { ...t, sampleNoMatch: noMatch, sampleBank: bank, nameAds: names.length, nameKeyAds: keys.length, nameUnknownProduct: unknownProduct, sampleNameKeys: keys.slice(0, CODE_SAMPLE), sampleUnparsed: unparsed };
     },
     /** rows: كل الأيام المخزّنة، unlinked: أيام بلا فيديو (فهرس جزئي). */
     async counts() {
