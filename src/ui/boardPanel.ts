@@ -20,6 +20,11 @@ interface Job {
   handReason: string | null;
   driveUrl: string | null;
 }
+interface PieceSummary {
+  summary: { product: string | null; type: string; source: string; n: number }[];
+  types: Record<string, { label: string; raw: boolean }>;
+  sources: Record<string, string>;
+}
 interface RoleKey {
   role: string;
   label: string;
@@ -55,6 +60,7 @@ export function buildBoardPanel(): BoardPanel {
   let hand: Job[] = [];
   let recent: Job[] = [];
   let keys: RoleKey[] = [];
+  let pieces: PieceSummary | null = null;
   let failedLoad = false;
   let fresh: { role: string; token: string } | null = null; // المفتاح الجديد: بالذاكرة وبالشاشة لحد ما يتغيّر الدرج
   const notes = new Map<string, string>();
@@ -65,17 +71,19 @@ export function buildBoardPanel(): BoardPanel {
   };
 
   async function load(): Promise<void> {
-    const [s, h, r, k] = await Promise.all([
+    const [s, h, r, k, pc] = await Promise.all([
       call<{ summary: Record<string, number> }>('GET', '/api/jobs/summary'),
       call<{ jobs: Job[] }>('GET', `/api/jobs?status=needs_hand&limit=${HAND_SHOWN}`),
       call<{ jobs: Job[] }>('GET', `/api/jobs?limit=${RECENT}`),
       call<{ keys: RoleKey[] }>('GET', '/api/jobs/keys'),
+      call<PieceSummary>('GET', '/api/pieces/summary'),
     ]);
     failedLoad = !(s.body && h.body && r.body && k.body);
     if (s.body) summary = s.body.summary;
     if (h.body) hand = h.body.jobs;
     if (r.body) recent = r.body.jobs;
     if (k.body) keys = k.body.keys;
+    if (pc.body) pieces = pc.body;
     render();
     schedule();
   }
@@ -87,7 +95,7 @@ export function buildBoardPanel(): BoardPanel {
 
   function render(): void {
     if (!active || typing()) return;
-    body.replaceChildren(el('p', { class: 'hint', text: T.board.help }), ...(failedLoad ? [el('p', { class: 'hint warn', role: 'status', text: T.board.loadFailed })] : []), countsBox(), handBox(), keysBox(), setupBox(), recentBox());
+    body.replaceChildren(el('p', { class: 'hint', text: T.board.help }), ...(failedLoad ? [el('p', { class: 'hint warn', role: 'status', text: T.board.loadFailed })] : []), countsBox(), handBox(), piecesBox(), keysBox(), setupBox(), recentBox());
   }
 
   const countsBox = (): HTMLElement => el('p', { class: 'hint', text: Object.entries(T.board.counts).map(([k, v]) => `${v} ${summary[k] ?? 0}`).join(' · ') });
@@ -110,6 +118,25 @@ export function buildBoardPanel(): BoardPanel {
       cancel.addEventListener('click', act('cancel'));
       done.addEventListener('click', act('done'));
       box.append(el('div', { class: 'conn-source' }, el('div', { class: 'conn-line' }, el('b', { text: j.label }), el('span', { text: `${j.ref ? ` · ${j.ref}` : ''} · ${reason}` }), requeue, done, cancel), el('p', { class: 'hint', role: 'status', text: notes.get(`job:${j.id}`) ?? '' })));
+    }
+    return box;
+  }
+
+  function piecesBox(): HTMLElement {
+    const box = el('div', { class: 'conn-src' }, el('h4', { text: T.board.pieces.title }));
+    if (!pieces) return box;
+    const total = new Map<string, number>();
+    const products = new Set<string>();
+    for (const r of pieces.summary) {
+      total.set(`${r.type}|${r.source}`, (total.get(`${r.type}|${r.source}`) ?? 0) + r.n);
+      products.add(r.product ?? '');
+    }
+    if (!pieces.summary.length) box.append(el('p', { class: 'hint', text: T.board.pieces.none }));
+    else {
+      const srcs = Object.keys(pieces.sources);
+      const tbl = el('table', { class: 'conn-table' }, el('tr', {}, el('th', { text: T.board.pieces.type }), ...srcs.map((s) => el('th', { text: pieces?.sources[s] ?? s }))));
+      for (const [t, def] of Object.entries(pieces.types)) tbl.append(el('tr', {}, el('td', { text: def.label }), ...srcs.map((s) => el('td', { text: String(total.get(`${t}|${s}`) ?? 0) }))));
+      box.append(tbl, el('p', { class: 'hint', text: T.board.pieces.products(products.size) }));
     }
     return box;
   }

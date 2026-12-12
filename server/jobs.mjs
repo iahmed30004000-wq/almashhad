@@ -38,7 +38,7 @@ export const STATUSES = ['queued', 'running', 'done', 'needs_hand', 'canceled'];
 const err = (status, error) => Object.assign(new Error(error), { status });
 const clean = (s) => String(s ?? '').toWellFormed().normalize('NFKC').replace(/\p{Cf}/gu, '').replace(CTRL_ALL, ' ');
 const mask = (s) => clean(s).replace(new RegExp(PHONE, 'gu'), '••••');
-const looksPhone = (s) => new RegExp(PHONE, 'u').test(clean(s));
+export const looksPhone = (s) => new RegExp(PHONE, 'u').test(clean(s));
 // قص بالحروف الكاملة (مش بنص نصف الـsurrogate)
 const cut = (s, n) => Array.from(s).slice(0, n).join('');
 const clip = (s, n) => cut(mask(s).trim(), n);
@@ -147,6 +147,10 @@ export function createJobs({ pool, settings, types, notify = null }) {
   }
 
   return {
+    /** رابط درايف مفحوص (https وأماكن مسموحة) أو '' ؛ بيرمي bad_drive_url */
+    driveUrl: (u) => goodUrl(u),
+    /** مصدر القطع اللي بتطلّعها شغلة من هالنوع (real/ai) أو null */
+    produces: (type) => (def(type)?.produces === 'real' || def(type)?.produces === 'ai' ? def(type).produces : null),
     types: () => Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, { label: v.label, role: v.role, fallbackRole: v.fallbackRole ?? null }])),
     roles: () => Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, { label: v.label, scope: v.scope }])),
     /** مفتاح لكل دور: الاسم والصلاحيات من البيانات */
