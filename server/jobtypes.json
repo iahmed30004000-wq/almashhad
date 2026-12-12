@@ -3,7 +3,7 @@
   "types": {
     "download": { "label": "تنزيل", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
     "cut": { "label": "قص قطع", "role": "hermes", "fallbackRole": "claude", "driveRequired": true, "produces": "real" },
-    "classify_name": { "label": "تصنيف وتسمية القطع", "role": "hermes", "fallbackRole": "claude", "driveRequired": false },
+    "classify_name": { "label": "تصنيف وتسمية القطع", "role": "hermes", "fallbackRole": "claude", "driveRequired": false, "classifies": true },
     "transcribe": { "label": "تفريغ", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
     "scenario": { "label": "سيناريو", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
     "music": { "label": "موسيقى", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },

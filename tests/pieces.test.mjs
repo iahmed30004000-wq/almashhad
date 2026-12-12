@@ -110,7 +110,7 @@ describe.skipIf(!DB)('بنك القطع', () => {
     const { migrate } = await import('../server/db.mjs');
     await pool.query(await readFile(new URL('../server/migrations/down/009_piece.sql', import.meta.url), 'utf8'));
     expect((await pool.query("SELECT to_regclass('public.piece') AS p, to_regclass('public.job') AS j")).rows[0]).toEqual({ p: null, j: 'job' });
-    expect(await migrate(pool)).toEqual(['009_piece.sql']);
+    expect(await migrate(pool)).toEqual(['009_piece.sql', '010_piece_name.sql']);
     expect((await pool.query("SELECT to_regclass('public.piece') AS p")).rows[0].p).toBe('piece');
   });
 
@@ -269,6 +269,59 @@ describe.skipIf(!DB)('بنك القطع', () => {
     expect((await tool(claude, 'take_work', { types: ['cut'] })).v).toMatchObject({ id: c, viaFallback: true });
     expect((await piece(hermes, { job_id: c, type: 'cta', from_ms: 0, to_ms: 900, drive_url: 'https://drive.google.com/file/d/cut1/view' })).v).toBe('not_yours');
     expect((await piece(claude, { job_id: c, type: 'cta', from_ms: 0, to_ms: 900, drive_url: 'https://drive.google.com/file/d/cut2/view' })).v).toMatchObject({ source: 'real', type: 'cta' });
+  });
+
+  it('تصنيف وتسمية: شغلة classify_name بتشوف القطع بلا اسم لمنتجها بس، وبتسمّي وبتصحّح النوع', async () => {
+    await pool.query('DELETE FROM piece');
+    await pool.query('DELETE FROM job');
+    await putProduct('TRF01');
+    await putProduct('TRF02');
+    const c = await start('cut', { product: 'TRF01', source: 'CR120' });
+    const a = (await piece(hermes, { job_id: c.id, type: 'hook_related', from_ms: 0, to_ms: 3000, drive_url: 'https://drive.google.com/file/d/n1/view', name: '  هوك   السؤال  ' })).v;
+    expect(a.name).toBe('هوك السؤال'); // مسافات منضّفة
+    const b = (await piece(hermes, { job_id: c.id, type: 'ending', from_ms: 5000, to_ms: 6000, drive_url: 'https://drive.google.com/file/d/n2/view' })).v;
+    expect(b.name).toBeNull();
+    const c2 = await start('cut', { product: 'TRF02', source: 'CR121' });
+    const other = (await piece(hermes, { job_id: c2.id, type: 'cta', from_ms: 0, to_ms: 900, drive_url: 'https://drive.google.com/file/d/n3/view' })).v;
+    // شغلة التصنيف
+    await jobs.put({ type: 'classify_name', ref: 'CL-1', payload: { product: 'TRF01' } }, 'test');
+    const k = (await tool(hermes, 'take_work', { types: ['classify_name'] })).v;
+    const list = (await tool(hermes, 'pieces_to_classify', { job_id: k.id })).v;
+    expect(list.map((x) => x.id)).toEqual([b.id]); // اللي بلا اسم ولنفس المنتج بس
+    const cls = (id, args) => tool(hermes, 'classify_piece', { job_id: k.id, piece_id: id, ...args });
+    expect((await cls(b.id, { name: 'نهاية بشكر', type: 'cta' })).v).toMatchObject({ id: b.id, name: 'نهاية بشكر', type: 'cta' });
+    expect((await cls(b.id, {})).v).toBe('nothing_to_change');
+    expect((await cls(b.id, { name: 'x'.repeat(121) })).v).toBe('bad_name');
+    expect((await cls(b.id, { name: 'اتصل 0791234567' })).v).toBe('customer_data');
+    expect((await cls(b.id, { type: 'nope' })).v).toBe('bad_piece_type');
+    expect((await cls(other.id, { name: 'مش إلي' })).v).toBe('product_mismatch'); // قطعة منتج ثاني
+    expect((await cls('not-a-uuid', { name: 'x' })).v).toBe('not_found');
+    // الصلاحيات: مو شغلة تصنيف، أو مو آخذها
+    expect((await tool(hermes, 'classify_piece', { job_id: c.id, piece_id: b.id, name: 'x' })).v).toBe('not_a_classify_job');
+    expect((await tool(claude, 'classify_piece', { job_id: k.id, piece_id: b.id, name: 'x' })).v).toBe('not_yours');
+    expect((await tool(claude, 'pieces_to_classify', { job_id: k.id })).v).toBe('not_yours');
+    // النوع الجديد لازم يسمح بمصدر القطعة: القطعة الحقيقية ما بتصير فيديو خام؟ (raw بيقبل real) ← مقبول؛ والذكاء الاصطناعي لأ
+    const f = await start('flow_clip', { product: 'TRF01' }, claude);
+    const ai = (await piece(claude, { job_id: f.id, type: 'product_clip', duration_ms: 8000, drive_url: 'https://drive.google.com/file/d/n4/view' })).v;
+    expect((await cls(ai.id, { type: 'raw_related' })).v).toBe('source_not_allowed');
+    // بعد الإنهاء ما بتقبل
+    await tool(hermes, 'finish_work', { id: k.id, result: 'خلص' });
+    expect((await cls(b.id, { name: 'متأخر' })).v).toBe('not_yours');
+    // الاسم بيظهر بالقائمة وبالأحداث بلا اسم القطعة
+    expect((await j('GET', '/api/pieces?product=TRF01', { token: claude })).body.pieces.find((x) => x.id === b.id).name).toBe('نهاية بشكر');
+    const ev = (await pool.query("SELECT summary FROM events WHERE verb = 'piece.classify'")).rows;
+    expect(ev.length).toBe(1);
+    expect(ev[0].summary).not.toContain('بشكر');
+  });
+
+  it('الترحيل 010: إضافة عمود بس، تراجعه بيشيل العمود، وتراجع 009 بيشيله هو كمان', async () => {
+    const { readFile } = await import('node:fs/promises');
+    const { migrate } = await import('../server/db.mjs');
+    await pool.query(await readFile(new URL('../server/migrations/down/010_piece_name.sql', import.meta.url), 'utf8'));
+    expect((await pool.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'piece' AND column_name = 'name'")).rows[0].n).toBe(0);
+    expect(await migrate(pool)).toEqual(['010_piece_name.sql']);
+    expect((await pool.query("SELECT count(*)::int AS n FROM information_schema.columns WHERE table_name = 'piece' AND column_name = 'name'")).rows[0].n).toBe(1);
+    await expect(pool.query("INSERT INTO piece (type, source, drive_url, made_by, name) VALUES ('cta', 'real', 'https://x.example/a', 't', '')")).rejects.toThrow();
   });
 
   it('الأحداث: كل قطعة بتنسجّل باسم المفتاح، بلا رابط الدرايف', async () => {
