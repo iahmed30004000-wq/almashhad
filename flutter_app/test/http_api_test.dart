@@ -68,6 +68,13 @@ void main() {
     expect((gone as Err).failure.signedOut, isTrue);
   });
 
+  test('asking who I am on a dead line gives up soon and says it is slow', () async {
+    final adapter = ScriptedAdapter([])..silent = true;
+    final api = HttpMashhadApi(config: AppConfig.parse('https://mashhad.example.test'), jar: CookieJar(), userAgent: 'x', adapter: adapter, startTimeout: const Duration(milliseconds: 50));
+    final r = await api.me();
+    expect((r as Err<Me>).failure.kind, FailureKind.slow);
+  });
+
   test('an unreadable answer is a failure, never a crash', () async {
     final r = await apiOf(ScriptedAdapter([const Answer(200, '<html>not json</html>')])).me();
     expect((r as Err).failure.kind, FailureKind.unreadable);

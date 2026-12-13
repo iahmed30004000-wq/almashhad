@@ -43,10 +43,10 @@ final routerProvider = Provider<GoRouter>((ref) {
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => NavShell(shell: shell),
         branches: <StatefulShellBranch>[
-          StatefulShellBranch(routes: [GoRoute(path: '/universe', builder: (context, state) => ComingScreen(title: S.phoneTabsUniverse, icon: Icons.hub_outlined))]),
-          StatefulShellBranch(routes: [GoRoute(path: '/board', builder: (context, state) => ComingScreen(title: S.phoneTabsBoard, icon: Icons.checklist_outlined))]),
-          StatefulShellBranch(routes: [GoRoute(path: '/bank', builder: (context, state) => ComingScreen(title: S.phoneTabsBank, icon: Icons.inventory_2_outlined))]),
-          StatefulShellBranch(routes: [GoRoute(path: '/assembler', builder: (context, state) => ComingScreen(title: S.phoneTabsAssembler, icon: Icons.movie_filter_outlined))]),
+          StatefulShellBranch(routes: [GoRoute(path: '/universe', builder: (context, state) => const ComingScreen(title: S.phoneTabsUniverse, icon: Icons.hub_outlined))]),
+          StatefulShellBranch(routes: [GoRoute(path: '/board', builder: (context, state) => const ComingScreen(title: S.phoneTabsBoard, icon: Icons.checklist_outlined))]),
+          StatefulShellBranch(routes: [GoRoute(path: '/bank', builder: (context, state) => const ComingScreen(title: S.phoneTabsBank, icon: Icons.inventory_2_outlined))]),
+          StatefulShellBranch(routes: [GoRoute(path: '/assembler', builder: (context, state) => const ComingScreen(title: S.phoneTabsAssembler, icon: Icons.movie_filter_outlined))]),
           StatefulShellBranch(routes: [GoRoute(path: '/me', builder: (context, state) => const MeScreen())]),
         ],
       ),

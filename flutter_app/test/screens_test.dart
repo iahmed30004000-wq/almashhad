@@ -23,7 +23,7 @@ Future<void> open(WidgetTester tester, FakeApi api) async {
     overrides: [
       mashhadApiProvider.overrideWithValue(api),
       appConfigProvider.overrideWithValue(AppConfig.parse('https://mashhad.example.test')),
-      appVersionProvider.overrideWithValue('1.2.3+4'),
+      appVersionProvider.overrideWith((ref) => '1.2.3+4'),
     ],
     child: const MashhadApp(),
   ));

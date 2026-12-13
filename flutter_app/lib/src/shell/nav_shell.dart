@@ -12,7 +12,7 @@ class Place {
   final IconData selectedIcon;
 }
 
-List<Place> get places => <Place>[
+const List<Place> places = <Place>[
       Place('/universe', S.phoneTabsUniverse, Icons.hub_outlined, Icons.hub),
       Place('/board', S.phoneTabsBoard, Icons.checklist_outlined, Icons.checklist),
       Place('/bank', S.phoneTabsBank, Icons.inventory_2_outlined, Icons.inventory_2),

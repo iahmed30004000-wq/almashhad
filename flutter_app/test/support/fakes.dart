@@ -69,12 +69,15 @@ class ScriptedAdapter implements HttpClientAdapter {
   ScriptedAdapter(this.answers);
 
   final List<Object> answers; // Answer or DioException
+  /// When set, the answer never comes (a dead line).
+  bool silent = false;
   final List<RequestOptions> seen = <RequestOptions>[];
   final List<String> bodies = <String>[];
 
   @override
   Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
     seen.add(options);
+    if (silent) await Completer<void>().future;
     if (requestStream != null) {
       final bytes = <int>[];
       await for (final chunk in requestStream) {

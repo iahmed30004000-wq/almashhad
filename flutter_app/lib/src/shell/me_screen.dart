@@ -54,7 +54,7 @@ class _MeScreenState extends ConsumerState<MeScreen> {
   Widget build(BuildContext context) {
     final session = ref.watch(sessionProvider);
     final config = ref.watch(appConfigProvider);
-    final version = ref.watch(appVersionProvider);
+    final version = ref.watch(appVersionProvider).value ?? '';
     return Scaffold(
       appBar: AppBar(title: Text(S.phoneTabsMe)),
       body: ListView(

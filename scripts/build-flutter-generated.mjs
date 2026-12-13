@@ -108,7 +108,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       continue;
     }
     if (check) {
-      console.error(`${file} is stale: run  node scripts/build-flutter-generated.mjs`);
+      console.error(`${file} is stale: run  node --experimental-strip-types scripts/build-flutter-generated.mjs`);
       stale++;
       continue;
     }

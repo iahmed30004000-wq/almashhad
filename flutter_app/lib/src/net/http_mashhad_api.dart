@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:cookie_jar/cookie_jar.dart';
@@ -20,7 +21,7 @@ Map<String, String> appHeaders(AppConfig config, String userAgent) => <String, S
 /// The real network: Dio with the cookie jar (encrypted on the phone in the app). Answers are read as text and decoded here, so what the app does
 /// with a malformed answer is ours, not the library's. Never throws: every way to fail is an [ApiFailure].
 class HttpMashhadApi implements MashhadApi {
-  HttpMashhadApi({required this.config, required this.jar, required String userAgent, HttpClientAdapter? adapter})
+  HttpMashhadApi({required this.config, required this.jar, required String userAgent, HttpClientAdapter? adapter, this.startTimeout = defaultStartTimeout})
       : _dio = Dio(BaseOptions(
           baseUrl: config.baseUrl,
           connectTimeout: const Duration(seconds: 15),
@@ -39,17 +40,23 @@ class HttpMashhadApi implements MashhadApi {
   final CookieJar jar;
   final Dio _dio;
 
+  /// Asking who I am at start must not hold the splash on a dead line: after this the app falls back to its saved session.
+  static const Duration defaultStartTimeout = Duration(seconds: 8);
+  final Duration startTimeout;
+
   static final Options _json = Options(contentType: Headers.jsonContentType);
 
-  Future<ApiResult<Map<String, dynamic>>> _call(Future<Response<String>> Function() request, {bool login = false}) async {
+  Future<ApiResult<Map<String, dynamic>>> _call(Future<Response<String>> Function() request, {bool login = false, Duration? within}) async {
     try {
-      final res = await request();
+      final res = await (within == null ? request() : request().timeout(within));
       final status = res.statusCode ?? 0;
       if (status < 200 || status >= 300) return Err(failureOfStatus(status == 0 ? 599 : status, login: login, retryAfter: res.headers.value('retry-after')));
       final raw = res.data;
       if (raw == null || raw.isEmpty) return const Ok(<String, dynamic>{});
       final decoded = jsonDecode(raw);
       return Ok(decoded is Map<String, dynamic> ? decoded : <String, dynamic>{});
+    } on TimeoutException {
+      return Err(failureOfNetwork(FailureKind.slow, login: login));
     } on FormatException {
       return Err(failureOfNetwork(FailureKind.unreadable, login: login));
     } on DioException catch (e) {
@@ -78,7 +85,7 @@ class HttpMashhadApi implements MashhadApi {
 
   @override
   Future<ApiResult<Me>> me() async {
-    final r = await _call(() => _dio.get<String>('/api/me', options: Options(headers: const <String, String>{'Cache-Control': 'no-cache'})));
+    final r = await _call(() => _dio.get<String>('/api/me', options: Options(headers: const <String, String>{'Cache-Control': 'no-cache'})), within: startTimeout);
     return switch (r) { Ok(:final value) => Ok(Me.fromJson(value)), Err(:final failure) => Err(failure) };
   }
 

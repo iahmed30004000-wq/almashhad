@@ -5,6 +5,8 @@ import 'i18n/strings.g.dart';
 import 'shell/router.dart';
 import 'theme/mashhad_theme.dart';
 
+final ThemeData _theme = mashhadTheme();
+
 /// The app: Arabic, right to left, the site's night look.
 class MashhadApp extends ConsumerWidget {
   const MashhadApp({super.key});
@@ -13,7 +15,7 @@ class MashhadApp extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => MaterialApp.router(
         title: S.appName,
         debugShowCheckedModeBanner: false,
-        theme: mashhadTheme(),
+        theme: _theme,
         locale: const Locale('ar'),
         supportedLocales: const <Locale>[Locale('ar')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,

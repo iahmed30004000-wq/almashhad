@@ -84,6 +84,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
                       controller: _email,
                       enabled: !_busy,
                       keyboardType: TextInputType.emailAddress,
+                      autocorrect: false,
+                      enableSuggestions: false,
                       textDirection: TextDirection.ltr,
                       autofillHints: const [AutofillHints.email],
                       textInputAction: TextInputAction.next,
