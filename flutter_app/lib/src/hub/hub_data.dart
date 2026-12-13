@@ -9,7 +9,7 @@ enum HubNote { unlinked, keyUnreadable }
 const int _maxCell = 64; // the longest value a cell shows (the server cleans too; this is the second wall)
 
 /// Control and text-direction characters (RTL/LTR overrides and isolates) that a value from outside must not carry onto a screen.
-final RegExp _hidden = RegExp(r'[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]');
+final RegExp _hidden = RegExp(r'[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069\uFEFF]');
 
 /// A text from outside, made safe to show: no hidden characters, cut short, and null when nothing is left.
 String? cleanText(Object? v) {
@@ -216,9 +216,11 @@ List<String> hubPullLines(HubBank b) {
 /// What «اسحب هلق» answered, in words: not linked · the doors that did not work with their reasons · done.
 String hubPulledWord(Map<String, dynamic> j, List<HubCountry> countries) {
   if (j['linked'] == false) return j['reason'] == 'key_unreadable' ? S.hubKeyUnreadable : S.hubUnlinked;
+  if (j['running'] == true) return S.hubPullRunning;
   final failed = listOf(j['doors']).where((d) => d['ok'] == false).map((d) {
     final label = d['kind'] == 'videos' ? S.hubVideosTitle : (countries.where((c) => c.code == d['country']).map((c) => c.name).firstOrNull ?? dash(d['country']));
     return '$label: ${hubPullErrorWord(strOf(d['error']))}';
   }).toList();
-  return failed.isEmpty ? S.hubPulled : '${S.hubPulledWith} ${failed.join(' · ')}';
+  if (failed.isNotEmpty) return '${S.hubPulledWith} ${failed.join(' · ')}';
+  return listOf(j['doors']).any((d) => d['error'] == 'partial') ? S.hubPulledPartial : S.hubPulled;
 }

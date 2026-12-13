@@ -372,12 +372,12 @@ export async function startFromEnv(env = process.env) {
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   try {
-    const { server, pool, importer, adsync, sweeper, puller } = await startFromEnv();
+    const { server, pool, importer, adsync, hubmirror, sweeper, puller } = await startFromEnv();
     server.listen(port, '0.0.0.0', () => console.log(`almashhad: http://0.0.0.0:${port} (dist: ${root})`));
     const stop = () => server.close(async () => {
       if (sweeper) clearInterval(sweeper);
       if (puller) clearInterval(puller);
-      await Promise.race([Promise.all([importer?.drain(), adsync?.drain()]), new Promise((r) => setTimeout(r, DRAIN_MS))]); // استيراد شغّال بالخلفية: ننتظره شوي قبل ما نسكّر القاعدة
+      await Promise.race([Promise.all([importer?.drain(), adsync?.drain(), hubmirror?.drain()]), new Promise((r) => setTimeout(r, DRAIN_MS))]); // استيراد شغّال بالخلفية: ننتظره شوي قبل ما نسكّر القاعدة
       await (pool ? pool.end() : Promise.resolve()).catch(() => {});
       process.exit(0);
     });

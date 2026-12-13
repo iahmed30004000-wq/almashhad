@@ -109,6 +109,8 @@ describe('آخر سحبة وسحبة هلق', () => {
   it('نتيجة «اسحب هلق»: تم · ما انربط · أبواب فاشلة بأسبابها · خطأ', () => {
     expect(pulledNote(200, { linked: true, doors: [{ kind: 'videos', ok: true }, { kind: 'results', country: 'SY', ok: true }] }, COUNTRIES)).toBe(T.hub.pulled);
     expect(pulledNote(200, { linked: false, doors: [] }, COUNTRIES)).toBe(T.hub.unlinked);
+    expect(pulledNote(200, { linked: true, doors: [{ kind: 'videos', ok: true, error: 'partial' }] }, COUNTRIES)).toBe(T.hub.pulledPartial); // ناقصة ما بتنقال «تم»
+    expect(pulledNote(200, { linked: true, running: true, doors: [] }, COUNTRIES)).toBe(T.hub.pullRunning);
     expect(pulledNote(200, { linked: false, reason: 'key_unreadable', doors: [] }, COUNTRIES)).toBe(T.hub.keyUnreadable);
     expect(pulledNote(200, { linked: true, doors: [{ kind: 'videos', ok: true }, { kind: 'results', country: 'JO', ok: false, error: 'hub_denied' }] }, COUNTRIES)).toBe(`${T.hub.pulledWith} الأردن: ${T.hub.errors.hub_denied}`);
     expect(pulledNote(0, null, COUNTRIES)).toBe(T.hub.errors.network);

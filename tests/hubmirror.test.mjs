@@ -209,6 +209,72 @@ describe.skipIf(!DB)('مرآة الميديا باير (/api/hub/pull · bank ·
     expect((await call('/api/hub/bank?country=JO')).status).toBe(400); // بلد انحذف من القائمة
   });
 
+  it('رقم مكرر بنفس الصفحة ما بيكسر السحبة (الأخير بيغلب)، وصف بلد غير المطلوب بيتعدّ بالمتخطّى', async () => {
+    world.videos = [video(1), video(1, { status: 'winner' }), video(2)];
+    world.results = { SY: [result(1, 'SY', { verdict: 'succeeded' }), result(1, 'SY', { verdict: 'failed' }), result(2, 'JO')], JO: [] };
+    const r = await call('/api/hub/pull', { method: 'POST' });
+    expect(r.body.doors.every((d) => d.ok || d.error === null)).toBe(true);
+    const sy = r.body.doors.find((d) => d.country === 'SY');
+    expect(sy.skipped).toBeGreaterThanOrEqual(1); // صف JO جاء تحت SY
+    const b = (await call('/api/hub/bank?country=SY')).body;
+    const one = b.items.find((i) => i.number === 'RDY01_V001');
+    expect(one.bankStatus).toBe('winner');
+    expect(one.countries[0].verdict).toBe('failed');
+    expect(b.items.find((i) => i.number === 'RDY01_V002').countries[0].judged).toBe(false); // صف JO ما انخزّن تحت SY
+    world.videos = [video(1), video(2)];
+    world.results = { SY: [result(1, 'SY', { verdict: 'succeeded', confirmedOrders: 14 })], JO: [] };
+  });
+
+  it('طلبين «اسحب هلق» مع بعض بيتشاركوا سحبة وحدة', async () => {
+    seen.length = 0;
+    const [a, b] = await Promise.all([call('/api/hub/pull', { method: 'POST' }), call('/api/hub/pull', { method: 'POST' })]);
+    expect(a.status).toBe(200);
+    expect(b.status).toBe(200);
+    expect(seen.filter((s) => s.path.endsWith('/videos')).length).toBe(1);
+  });
+
+  it('السقف hub.pullMaxPages: ناقصة، والسحبة الجاية بتكمّل من المؤشر مش من الأول', async () => {
+    const { createSettings } = await import('../server/settings.mjs');
+    const settings = createSettings({ pool, ttlMs: 0 });
+    await settings.set('hub.pullMaxPages', 1, 'test');
+    world.videoPages = [[video(1)], [video(2)]];
+    seen.length = 0;
+    const first = await call('/api/hub/pull', { method: 'POST' });
+    expect(first.body.doors[0]).toMatchObject({ kind: 'videos', ok: true, error: 'partial', fetched: 1 });
+    expect(seen.filter((s) => s.path.endsWith('/videos')).map((s) => s.q.cursor)).toEqual([undefined]);
+    seen.length = 0;
+    const second = await call('/api/hub/pull', { method: 'POST' });
+    expect(seen.filter((s) => s.path.endsWith('/videos')).map((s) => s.q.cursor)).toEqual(['p2']); // كمّل من وين وقف
+    expect(second.body.doors[0]).toMatchObject({ ok: true, error: null });
+    world.videoPages = null;
+    await settings.set('hub.pullMaxPages', 25, 'test');
+  });
+
+  it('رفض أو تقييد من الميديا باير بيوقف باقي الأبواب بنفس الكود (ما بنضل نطرق)', async () => {
+    world.fail.videos = 429;
+    seen.length = 0;
+    const r = await call('/api/hub/pull', { method: 'POST' });
+    delete world.fail.videos;
+    expect(r.body.doors.map((d) => [d.kind, d.ok, d.error])).toEqual([['videos', false, 'hub_throttled'], ['results', false, 'hub_throttled']]);
+    expect(seen.filter((s) => s.path.endsWith('/test-results'))).toEqual([]);
+    await call('/api/hub/pull', { method: 'POST' }); // وبعدها ترجع تشتغل
+  });
+
+  it('فيديو نتيجته بس ببلد انحذف من القائمة ما بيظهر ببطاقة ولا بالمنتجات؛ ومنتج بنك الفيديو بيغلب', async () => {
+    await pool.query("INSERT INTO hub_result (number, country, product_code, verdict, pulled_at) VALUES ('GONE01_V001', 'LB', 'GONE01', 'new', now()), ('RDY01_V001', 'LB', 'OTHER9', 'new', now()) ON CONFLICT DO NOTHING");
+    const b = (await call('/api/hub/bank')).body;
+    expect(b.items.some((i) => i.number === 'GONE01_V001')).toBe(false);
+    expect(b.products).not.toContain('GONE01');
+    expect(b.products).not.toContain('OTHER9');
+    await pool.query("DELETE FROM hub_result WHERE country = 'LB'");
+  });
+
+  it('سجل السحبات ما بيكبر للأبد: بنحتفظ بآخر صفوف الباب وآخر ناجحة', async () => {
+    for (let i = 0; i < 40; i += 1) await call('/api/hub/pull', { method: 'POST' });
+    const n = (await pool.query("SELECT count(*)::int AS n FROM hub_pull WHERE kind = 'videos'")).rows[0].n;
+    expect(n).toBeLessThanOrEqual(30);
+  }, 30000); // تقني: 40 سحبة ورا بعض
+
   it('السحب التلقائي: hub.pullHours = 0 ما بيسحب، ووقت آخر سحبة بيحكم', async () => {
     const { createSettings } = await import('../server/settings.mjs');
     const { createHubMirror } = await import('../server/hubmirror.mjs');

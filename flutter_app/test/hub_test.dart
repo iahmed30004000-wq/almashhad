@@ -160,6 +160,8 @@ void main() {
       final cs = [const HubCountry('SY', 'سوريا'), const HubCountry('JO', 'الأردن')];
       expect(hubPulledWord({'linked': true, 'doors': [{'kind': 'videos', 'ok': true}]}, cs), S.hubPulled);
       expect(hubPulledWord({'linked': false, 'doors': <Object>[]}, cs), S.hubUnlinked);
+      expect(hubPulledWord({'linked': true, 'doors': [{'kind': 'videos', 'ok': true, 'error': 'partial'}]}, cs), S.hubPulledPartial);
+      expect(hubPulledWord({'linked': true, 'running': true, 'doors': <Object>[]}, cs), S.hubPullRunning);
       expect(hubPulledWord({'linked': true, 'doors': [{'kind': 'results', 'country': 'JO', 'ok': false, 'error': 'hub_denied'}]}, cs), '${S.hubPulledWith} الأردن: ${S.hubErrorsHubDenied}');
     });
   });

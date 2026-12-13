@@ -30,6 +30,15 @@ function make({ values = { 'hub.baseUrl': 'https://buyer.example.test/', 'hub.to
 }
 
 describe('قارئ الميديا باير (hub-read.v1)', () => {
+  it('fresh:true بيتخطّى الكاش، وبدونه نفس السؤال بيرجع من الكاش', async () => {
+    const { hub, calls } = make({ ttl: 60, answer: reply(200, page([videoRow()])) });
+    await hub.videos({});
+    await hub.videos({});
+    expect(calls.length).toBe(1);
+    await hub.videos({}, { fresh: true });
+    expect(calls.length).toBe(2);
+  });
+
   it('بدون عنوان أو مفتاح: «ما انربط لسا»، ما بيعمل ولا نداء', async () => {
     for (const values of [{}, { 'hub.baseUrl': 'https://buyer.example.test/' }, { 'hub.token': KEY }]) {
       const { hub, calls } = make({ values, answer: reply(200, page([])) });

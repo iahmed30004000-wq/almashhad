@@ -41,6 +41,7 @@ CREATE TABLE hub_pull (
   ok boolean NOT NULL,
   fetched integer NOT NULL DEFAULT 0,
   skipped integer NOT NULL DEFAULT 0,
-  error text
+  error text,
+  cursor text -- لو السحبة وقفت عالسقف («ناقصة»): السحبة الجاية بتكمّل من هون
 );
 CREATE INDEX hub_pull_last ON hub_pull (kind, country, id DESC);

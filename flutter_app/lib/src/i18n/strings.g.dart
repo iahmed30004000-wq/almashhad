@@ -451,6 +451,8 @@ abstract final class S {
   static const String hubPull = 'اسحب هلق';
   static const String hubPulling = 'عم نسحب…';
   static const String hubPulled = 'تم السحب.';
+  static const String hubPullRunning = 'السحب لسا شغّال بالخلفية. حدّث بعد شوي.';
+  static const String hubPulledPartial = 'انسحب جزء، في صفحات باقية: اسحب كمان مرة وبكمّل من وين وقف.';
   static const String hubPulledWith = 'انسحب، بس في أبواب ما اشتغلت:';
   static const String hubRetry = 'جرّب كمان مرة';
   static const String hubMore = 'كمان';
@@ -502,7 +504,7 @@ abstract final class S {
   static const String hubPullErrorsNotReady = 'الباب لسا ما نزل عندهم';
   static const String hubPullErrorsNotBuilt = 'لسا ما انبنى عند الميديا باير';
   static const String hubPullErrorsNotLinked = 'ما انربط لسا';
-  static const String hubPullErrorsPartial = 'ناقصة: في صفحات باقية';
+  static const String hubPullErrorsPartial = 'ناقصة: اسحب كمان مرة وبكمّل';
   static const String hubErrorsGeneric = 'ما قدرنا نقرا من الميديا باير، جرّب كمان مرة';
   static const String hubErrorsNetwork = 'ما في اتصال، جرّب كمان مرة';
   static const String hubErrorsSignedOut = 'انتهت الجلسة، سجّل دخول من جديد';

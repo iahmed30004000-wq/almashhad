@@ -15,6 +15,7 @@ export const principalOfSession = (email) => ({ kind: 'session', name: email, sc
 const fail = (status, error) => ({ status, body: { error } });
 
 /** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
+const PULL_WAIT_MS = 25000; // تقني: كم ننتظر سحبة «اسحب هلق» قبل ما نرد «لسا شغّالة» (أقل من مهلة الشاشة)
 const MCP_BODY = 40960; // تقني: حد جسم طلب MCP بالبايت (نص سيناريو 6000 حرف عربي، حتى 6 بايت للحرف لو انهرب)؛ باقي الطلبات 4096
 
 export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp, pieces, bank, ready, hub, hubmirror }) {
@@ -165,7 +166,17 @@ export async function route({ method, path, query, principal, body, settings, to
     const wants = path === '/api/hub/countries' ? ['GET', 'PUT'] : path === '/api/hub/pull' ? ['POST'] : ['GET'];
     if (!wants.includes(method)) return fail(405, 'method_not_allowed');
     try {
-      if (path === '/api/hub/pull') return { status: 200, body: await hubmirror.pull() };
+      if (path === '/api/hub/pull') {
+        // السحبة ممكن تطوّل (صفحات كتير لكل بلد): لو ما خلصت بالمهلة نرد «لسا شغّالة» وهي بتكمّل بالخلفية، والشاشة بتقرا «آخر سحبة»
+        const run = hubmirror.pull();
+        const slow = Symbol('slow');
+        const r = await Promise.race([run, new Promise((res) => setTimeout(res, PULL_WAIT_MS, slow))]);
+        if (r === slow) {
+          run.catch(() => {});
+          return { status: 200, body: { linked: true, running: true, doors: [] } };
+        }
+        return { status: 200, body: r };
+      }
       if (path === '/api/hub/countries') {
         if (method === 'GET') return { status: 200, body: { countries: await hubmirror.countries() } };
         const b = await body(1024 * 8); // تقني: 12 بلد باسمهم بالكتير

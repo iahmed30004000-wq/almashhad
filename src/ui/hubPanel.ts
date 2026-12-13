@@ -42,11 +42,11 @@ export type HubView =
   | { kind: 'error'; message: string }
   | { kind: 'data'; cards: HubCard[]; nextCursor: string | null; countries: HubCountry[]; products: string[]; pulls: HubPull[]; linked: boolean };
 
-const TIMEOUT_MS = 45000; // تقني: مهلة النداء من الشاشة (الخادم عنده مهلته لحاله)
+const TIMEOUT_MS = 45000; // تقني: مهلة النداء من الشاشة (الخادم بيرد «لسا شغّالة» قبلها بالسحب الطويل)
 
 const MAX_CELL = 64; // تقني: أطول قيمة بنعرضها بخلية (الخادم بينقّي، وهاد خط دفاع تاني)
 // eslint-disable-next-line no-control-regex -- بنشيل أحرف التحكم وأحرف اتجاه الكتابة (RTL/LTR) من أي قيمة جاية من برّا
-const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u061C\u200B-\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069\uFEFF]/g;
 
 /** الناقص «—» (مش صفر ولا فاضي). نص أو رقم بس؛ بلا أحرف تحكم ولا اتجاه، ومقصوص. */
 export const cell = (v: unknown): string => {
@@ -143,8 +143,10 @@ export function pulledNote(status: number, body: unknown, countries: HubCountry[
   }
   if (b.linked === false) return b.reason === 'key_unreadable' ? T.hub.keyUnreadable : T.hub.unlinked;
   const doors = Array.isArray(b.doors) ? (b.doors as Record<string, unknown>[]) : [];
+  if (b.running === true) return T.hub.pullRunning;
   const failed = doors.filter((d) => d && d.ok === false).map((d) => `${d.kind === 'videos' ? T.hub.videosTitle : cell(countries.find((c) => c.code === d.country)?.name ?? d.country)}: ${pullErrorWord(d.error)}`);
-  return failed.length ? `${T.hub.pulledWith} ${failed.join(' · ')}` : T.hub.pulled;
+  if (failed.length) return `${T.hub.pulledWith} ${failed.join(' · ')}`;
+  return doors.some((d) => d && d.error === 'partial') ? T.hub.pulledPartial : T.hub.pulled;
 }
 
 interface Reply {
@@ -219,8 +221,8 @@ export function buildHubPanel(): HubPanel {
     pulled = null;
     render();
     const r = await send('POST', '/api/hub/pull');
+    pulling = false; // حتى لو انسكّرت الشاشة بالنص: بدونها بيضل الزر معطّل
     if (!active) return;
-    pulling = false;
     pulled = pulledNote(r.status, r.body, view?.kind === 'data' ? view.countries : []);
     gen += 1;
     busy = false;

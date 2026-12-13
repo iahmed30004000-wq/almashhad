@@ -7,9 +7,12 @@ const NAME_MAX = 40; // تقني: طول اسم البلد (يطابق قيد ا
 const COUNTRIES_MAX = 12; // تقني: سقف قائمة البلدان (كل بلد = سحبة وباب، مش مئات)
 const PAGE_LIMIT = 200; // تقني: أكبر صفحة بالعقد
 const PRODUCTS_SHOWN = 200; // تقني: سقف قائمة المنتجات اللي بتنعرض بالفلتر
+const KEEP_PULLS = 30; // تقني: كم صف سحبة منحتفظ فيه لكل باب (غيرها بنمسحه، مع آخر سحبة ناجحة)
 const HOUR_MS = 3600000; // تقني: مللي ثانية بالساعة
-const FORBIDDEN_NAME = new RegExp('[\\p{C}\\u2028\\u2029\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]', 'u'); // تقني: ممنوع محارف التحكم والاتجاه بالاسم
+const FORBIDDEN_NAME = new RegExp('[\\p{C}\\u2028\\u2029\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069\\u3164\\u2800]|[^\\P{Z} ]', 'u'); // تقني: ممنوع محارف التحكم والاتجاه والفراغات الشبيهة بالاسم (الفراغ العادي بس)
+const STOP_CODES = new Set(['hub_throttled', 'hub_denied']); // تقني: أكواد بتوقف باقي الأبواب (ما بنضل نطرق على باب رافض)
 
+const lastBy = (items, key) => [...new Map(items.map((i) => [key(i), i])).values()]; // تقني: نفس المفتاح بنفس الصفحة: الأخير بيغلب (وإلا القاعدة بترفض الـupsert)
 const bad = (message = 'bad_request') => Object.assign(new Error(message), { status: 400 });
 const iso = (d) => (d instanceof Date ? d.toISOString() : null);
 const day = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : null);
@@ -50,11 +53,17 @@ export function createHubMirror({ pool, hub, settings, now = () => new Date() })
   }
 
   async function record(kind, country, r) {
-    await pool.query('INSERT INTO hub_pull (kind, country, at, ok, fetched, skipped, error) VALUES ($1, $2, $3, $4, $5, $6, $7)', [kind, country, now(), r.ok, r.fetched, r.skipped, r.error]);
-    return { kind, country, ...r };
+    await pool.query('INSERT INTO hub_pull (kind, country, at, ok, fetched, skipped, error, cursor) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)', [kind, country, now(), r.ok, r.fetched, r.skipped, r.error, r.cursor ?? null]);
+    await pool.query(
+      'DELETE FROM hub_pull WHERE kind = $1 AND country IS NOT DISTINCT FROM $2 AND id NOT IN (SELECT id FROM hub_pull WHERE kind = $1 AND country IS NOT DISTINCT FROM $2 ORDER BY id DESC LIMIT $3) AND id <> COALESCE((SELECT max(id) FROM hub_pull WHERE kind = $1 AND country IS NOT DISTINCT FROM $2 AND ok), 0)', // تقني: صفر = ما في ناجحة
+      [kind, country, KEEP_PULLS],
+    );
+    const { cursor: _c, ...shown } = r;
+    return { kind, country, ...shown };
   }
 
-  async function upsertVideos(items, at) {
+  async function upsertVideos(all, at) {
+    const items = lastBy(all, (i) => i.number);
     if (!items.length) return;
     await pool.query(
       `INSERT INTO hub_video (number, job, product_code, status, created_at, updated_at, pulled_at)
@@ -64,7 +73,8 @@ export function createHubMirror({ pool, hub, settings, now = () => new Date() })
     );
   }
 
-  async function upsertResults(items, country, at) {
+  async function upsertResults(all, country, at) {
+    const items = lastBy(all, (i) => i.number);
     if (!items.length) return;
     await pool.query(
       `INSERT INTO hub_result (number, country, product_code, verdict, decided_on, basis, confirmed_orders, pulled_at)
@@ -74,9 +84,15 @@ export function createHubMirror({ pool, hub, settings, now = () => new Date() })
     );
   }
 
+  /** لو آخر سحبة لهالباب وقفت «ناقصة» عالسقف، بنكمّل من مؤشرها (وإلا بتضل بنفس الـ٢٥ صفحة الأولى للأبد). أي فشل بعدها بيرجّعنا للبداية. */
+  async function resumeFrom(kind, country) {
+    const r = (await pool.query('SELECT error, cursor FROM hub_pull WHERE kind = $1 AND country IS NOT DISTINCT FROM $2 ORDER BY id DESC LIMIT 1', [kind, country])).rows[0]; // تقني: آخر صف بس
+    return r?.error === 'partial' && r.cursor && PLAIN.test(r.cursor) ? r.cursor : null;
+  }
+
   /** سحبة باب واحد (لبلد واحد أو بلا بلد): صفحات بمؤشر لحد السقف، وكل صفحة بتنخزّن لحالها. الفشل بيتسجّل بكوده وما بيوقف باقي الأبواب. */
   async function pullDoor(kind, country, maxPages) {
-    let cursor = null;
+    let cursor = await resumeFrom(kind, country);
     let fetched = 0;
     let skipped = 0;
     let pages = 0;
@@ -93,12 +109,12 @@ export function createHubMirror({ pool, hub, settings, now = () => new Date() })
         skipped += body.skipped + (body.items.length - items.length);
         pages += 1;
         if (!body.nextCursor) return record(kind, country, { ok: true, fetched, skipped, error: null });
-        if (pages >= maxPages) return record(kind, country, { ok: true, fetched, skipped, error: 'partial' }); // فيه صفحات باقية: بنقول «ناقصة»
+        if (pages >= maxPages) return record(kind, country, { ok: true, fetched, skipped, error: 'partial', cursor: body.nextCursor }); // فيه صفحات باقية: بنقول «ناقصة» وبنحفظ المؤشر
         cursor = body.nextCursor;
       }
     } catch (e) {
-      if (!e.status) throw e; // خطأ قاعدة بياناتنا: مش من الميديا باير
-      return record(kind, country, { ok: false, fetched, skipped, error: e.message });
+      const error = e.status ? e.message : 'db_error'; // خطأ قاعدة بياناتنا مش من الميديا باير: بنسجّله وباقي الأبواب بتكمّل
+      return record(kind, country, { ok: false, fetched, skipped, error }).catch(() => ({ kind, country, ok: false, fetched, skipped, error }));
     }
   }
 
@@ -106,8 +122,12 @@ export function createHubMirror({ pool, hub, settings, now = () => new Date() })
     const st = await hub.status();
     if (!st.linked) return { ...st, doors: [] };
     const maxPages = await settings.get('hub.pullMaxPages');
-    const doors = [await pullDoor('videos', null, maxPages)];
-    for (const c of await countries()) doors.push(await pullDoor('results', c.code, maxPages));
+    const doors = [];
+    let stopped = null; // أول رفض/تقييد من الميديا باير: ما بنكمّل نطرق على باقي الأبواب، بنسجّلها بنفس الكود
+    for (const [kind, country] of [['videos', null], ...(await countries()).map((c) => ['results', c.code])]) {
+      doors.push(stopped ? await record(kind, country, { ok: false, fetched: 0, skipped: 0, error: stopped }) : await pullDoor(kind, country, maxPages));
+      if (!stopped && STOP_CODES.has(doors.at(-1).error)) stopped = doors.at(-1).error;
+    }
     return { linked: true, doors };
   }
 
@@ -142,7 +162,7 @@ export function createHubMirror({ pool, hub, settings, now = () => new Date() })
     const page = (
       await pool.query(
         [
-          'WITH n AS (SELECT number, min(product_code) AS product_code FROM (SELECT number, product_code FROM hub_video UNION ALL SELECT number, product_code FROM hub_result) u GROUP BY number)',
+          'WITH n AS (SELECT DISTINCT ON (number) number, product_code FROM (SELECT number, product_code, \'a\' AS src FROM hub_video UNION ALL SELECT number, product_code, \'b\' AS src FROM hub_result WHERE country IN (SELECT code FROM hub_country)) u ORDER BY number, src)', // بنك الفيديو أولاً لو اختلف المنتج، ونتائج بلد انحذف من القائمة ما بتظهر
           'SELECT number, product_code FROM n WHERE ($1::text IS NULL OR product_code = $1) AND ($2::text IS NULL OR number > $2)',
           'ORDER BY number LIMIT $3', // تقني: $3 باراميتر (حد الصفحة + واحد)، مش رقم مكتوب
         ].join(' '),
@@ -170,7 +190,7 @@ export function createHubMirror({ pool, hub, settings, now = () => new Date() })
         }),
       };
     });
-    const products = (await pool.query(`SELECT DISTINCT product_code FROM (SELECT product_code FROM hub_video UNION SELECT product_code FROM hub_result) u ORDER BY product_code LIMIT ${PRODUCTS_SHOWN}`)).rows.map((r) => r.product_code);
+    const products = (await pool.query(`SELECT DISTINCT product_code FROM (SELECT product_code FROM hub_video UNION SELECT product_code FROM hub_result WHERE country IN (SELECT code FROM hub_country)) u ORDER BY product_code LIMIT ${PRODUCTS_SHOWN}`)).rows.map((r) => r.product_code);
     const last = (await pool.query('SELECT DISTINCT ON (kind, country) kind, country, at, ok, fetched, skipped, error FROM hub_pull ORDER BY kind, country, id DESC')).rows;
     const lastOk = new Map((await pool.query('SELECT kind, country, max(at) AS at FROM hub_pull WHERE ok GROUP BY kind, country')).rows.map((r) => [`${r.kind}|${r.country ?? ''}`, r.at]));
     const door = (kind, country) => {
@@ -191,5 +211,8 @@ export function createHubMirror({ pool, hub, settings, now = () => new Date() })
     };
   }
 
-  return { countries, setCountries, pull, autoPull, bank };
+  /** عند الإغلاق: ننتظر السحبة الشغّالة (إن وجدت) بدون ما نبدأ وحدة جديدة. */
+  const drain = () => (pulling ? pulling.catch(() => {}) : Promise.resolve());
+
+  return { countries, setCountries, pull, autoPull, bank, drain };
 }
