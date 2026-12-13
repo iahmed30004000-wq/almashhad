@@ -54,6 +54,9 @@ export const VAULT_KEYS = {
   'telegram.botToken': { secret: true, validate: (v) => (/^\d{5,15}:[A-Za-z0-9_-]{20,80}$/.test(v) ? null : 'bad_token') },
   'telegram.chatId': { secret: false, validate: (v) => (/^-?\d{5,20}$/.test(v) ? null : 'bad_chat') },
   'mediabuyer.token': { secret: true, validate: (v) => (/^\S{16,512}$/.test(v) ? null : 'bad_token') },
+  // قراءة بنك الفيديو ونتائج التيست من الميديا باير (hub-read.v1): مفتاح لهالقراءة بس (مش مفتاح السحب)، فاضيين لحد ما أحمد يحطهم
+  'hub.baseUrl': { secret: false, validate: (v) => (cleanOrigin(v) ? null : 'bad_url'), normalize: cleanOrigin },
+  'hub.token': { secret: true, validate: (v) => (/^\S{16,512}$/.test(v) ? null : 'bad_token') },
 };
 
 export function createVault({ pool, secret, onChange = () => {} }) {

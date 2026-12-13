@@ -191,6 +191,8 @@ abstract final class S {
   static const String connectKeyNamesGoogleServiceAccount = 'مفتاح حساب جوجل (ملف JSON كامل). بعدين شارك ملفات درايف مع إيميل الحساب بصلاحية «مشاهد» بس';
   static const String connectKeyNamesMediabuyerBaseUrl = 'عنوان الميديا باير (مثل https://mediabuyer.zakiai.io)';
   static const String connectKeyNamesMediabuyerToken = 'توكن قراءة الميديا باير (نتائج الإعلانات فقط)';
+  static const String connectKeyNamesHubBaseUrl = 'عنوان الميديا باير لقراءة بنك الفيديو والنتائج (مثل https://mediabuyer.zakiai.io)';
+  static const String connectKeyNamesHubToken = 'مفتاح قراءة بنك الفيديو ونتائج التيست من الميديا باير (قراءة بس)';
   static const String connectKeyNamesTelegramBotToken = 'توكن بوت تيليجرام (إشعار «بدّه إيد»، اختياري)';
   static const String connectKeyNamesTelegramChatId = 'رقم محادثة تيليجرام اللي بيوصلها الإشعار (اختياري)';
   static const String connectKeyErrorsNotJson = 'مش ملف JSON';
@@ -293,6 +295,7 @@ abstract final class S {
   static const String serverLabelsAuthWindowMinutes = 'نافذة العدّ (دقايق)';
   static const String serverLabelsReadyCallsPerMinute = 'حد نداءات باب «جاهز» بالدقيقة لكل مفتاح';
   static const String serverLabelsSyncLookbackDays = 'سحب نتائج الإعلانات: كم يوم لورا بكل مرة';
+  static const String serverLabelsHubCacheSeconds = 'بنك الفيديو ونتائج التيست من الميديا باير: كم ثانية نخزّن الرد قبل ما نسأل من جديد (0 = كل مرة)';
   static const String serverLabelsJobsStuckMinutes = 'لوحة الشغل: شغلة شغّالة بلا نبضة كم دقيقة قبل ما تصير «بدّه إيد»';
   static const String serverLabelsBankTargetVideos = 'البنك: هدف عدد الفيديوهات لكل منتج';
   static const String serverLabelsBankAiSharePct = 'البنك: حصة الذكاء الاصطناعي من القطع بالمية (الباقي حقيقي)';
