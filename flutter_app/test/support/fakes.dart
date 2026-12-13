@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:mashhad/src/net/api_result.dart';
 import 'package:mashhad/src/net/mashhad_api.dart';
@@ -28,6 +29,7 @@ class FakeApi implements MashhadApi {
   @override
   Future<ApiResult<void>> login(String email, String password) async {
     loginCalls++;
+    events.add('login');
     lastEmail = email;
     lastPassword = password;
     final gate = loginGate;
@@ -48,7 +50,7 @@ class FakeApi implements MashhadApi {
   @override
   Future<ApiResult<void>> logout() async {
     logoutCalls++;
-    return const Ok<void>(null);
+    return logoutResult ?? const Ok<void>(null);
   }
 
   /// Scripted doors: path → answer (a Map is a 200; an Err is that failure). A path not in the script is a 404-like failure.
@@ -78,6 +80,30 @@ class FakeApi implements MashhadApi {
     if (r is ApiResult<Map<String, dynamic>>) return r;
     if (r is Map<String, dynamic>) return Ok<Map<String, dynamic>>(r);
     return Err<Map<String, dynamic>>(failure(FailureKind.other));
+  }
+
+  int parks = 0;
+  int retries = 0;
+  ApiResult<void>? logoutResult;
+
+  @override
+  Future<void> parkLogout() async {
+    parks++;
+    if (hangOnPark) await Completer<void>().future;
+  }
+
+  bool hangOnPark = false;
+
+  /// The order of the calls that matter: `retry` and `login`.
+  final List<String> events = <String>[];
+  final List<Object?> gatesAtRetry = <Object?>[];
+  Object? Function()? gateNow;
+
+  @override
+  Future<void> retryParkedLogout() async {
+    retries++;
+    events.add('retry');
+    gatesAtRetry.add(gateNow?.call());
   }
 
   @override
@@ -146,4 +172,46 @@ class ScriptedAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// A cookie storage in memory; [stall] makes every call wait until [release] (a stuck keystore).
+class MemoryStorage implements Storage {
+  final Map<String, String> data = <String, String>{};
+  Completer<void>? gate;
+
+  /// Every call waits until this is completed (a stuck keystore).
+  void stall() => gate = Completer<void>();
+  void release() => gate?.complete();
+
+  Future<void> _maybeStall() async {
+    final g = gate;
+    if (g != null) await g.future;
+  }
+
+  @override
+  Future<void> init(bool persistSession, bool ignoreExpires) => _maybeStall();
+
+  @override
+  Future<String?> read(String key) async {
+    await _maybeStall();
+    return data[key];
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    await _maybeStall();
+    data[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    await _maybeStall();
+    data.remove(key);
+  }
+
+  @override
+  Future<void> deleteAll(List<String> keys) async {
+    await _maybeStall();
+    keys.forEach(data.remove);
+  }
 }

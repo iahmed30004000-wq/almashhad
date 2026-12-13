@@ -126,6 +126,83 @@ void main() {
     expect(c.read(sessionProvider).gate, Gate.signedOut);
   });
 
+  test('a sign-out with no line parks the old cookie; a server answer or a signed-out phone parks nothing', () async {
+    final offline = FakeApi()..logoutResult = Err(failure(FailureKind.offline));
+    final c = containerOf(offline);
+    await settled(c);
+    await c.read(sessionProvider.notifier).signOut();
+    expect(offline.parks, 1);
+    expect(c.read(sessionProvider).gate, Gate.signedOut, reason: 'the phone forgets at once, line or no line');
+
+    final answered = FakeApi()..logoutResult = Err(failure(FailureKind.server));
+    final c2 = containerOf(answered);
+    await settled(c2);
+    await c2.read(sessionProvider.notifier).signOut();
+    expect(answered.parks, 0);
+
+    final fine = FakeApi();
+    final c3 = containerOf(fine);
+    await settled(c3);
+    await c3.read(sessionProvider.notifier).signOut();
+    expect(fine.parks, 0);
+  });
+
+  test('a parked sign-out is told to the server at start, and BEFORE a sign-in (its logout ends every session, so never after)', () async {
+    final api = FakeApi(meResult: Err(failure(FailureKind.signedOut)));
+    final c = containerOf(api);
+    await settled(c);
+    for (var i = 0; i < 5; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(api.events, ['retry']);
+    api.meResult = null;
+    await c.read(sessionProvider.notifier).signIn('owner@example.test', 'x');
+    await Future<void>.delayed(Duration.zero);
+    expect(api.events, ['retry', 'retry', 'login'], reason: 'the retry comes first, nothing after the login');
+  });
+
+  test('at start the retry runs only when the person ends up signed out, after the decision, on every path', () async {
+    final cases = <(String, FakeApi, int)>[
+      ('session fine', FakeApi(), 0),
+      ('session dead', FakeApi(meResult: Err(failure(FailureKind.signedOut))), 1),
+      ('no line, a saved session', FakeApi(meResult: Err(failure(FailureKind.offline)), saved: true), 0),
+      ('no line, nothing saved', FakeApi(meResult: Err(failure(FailureKind.offline))), 1),
+      ('keystore throws', FakeApi(meResult: Err(failure(FailureKind.offline)))..throwOnHasSession = true, 1),
+    ];
+    for (final (name, api, expected) in cases) {
+      final c = containerOf(api);
+      api.gateNow = () => c.read(sessionProvider).gate;
+      await settled(c);
+      for (var i = 0; i < 5; i++) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(api.retries, expected, reason: name);
+      if (expected == 1) expect(api.gatesAtRetry.single, Gate.signedOut, reason: '$name: after the decision, never before');
+    }
+  });
+
+  testWidgets('a sign-out whose parking hangs on the keystore still closes the gate', (tester) async {
+    final api = FakeApi()..logoutResult = Err(failure(FailureKind.offline));
+    final c = containerOf(api);
+    c.read(sessionProvider);
+    await tester.pump();
+    api.hangOnPark = true;
+    final out = c.read(sessionProvider.notifier).signOut();
+    await tester.pump(SessionController.storageDeadline + const Duration(seconds: 1));
+    await out;
+    expect(c.read(sessionProvider).gate, Gate.signedOut);
+  });
+
+  test('a proxy\'s 502 or 429 on sign-out also parks; the server\'s own refusal does not', () async {
+    for (final (kind, status, parks) in [(FailureKind.server, 502, 1), (FailureKind.other, 429, 1), (FailureKind.forbidden, 403, 0)]) {
+      final api = FakeApi()..logoutResult = Err(ApiFailure(kind, 'x', status: status));
+      final c = containerOf(api);
+      await settled(c);
+      await c.read(sessionProvider.notifier).signOut();
+      expect(api.parks, parks, reason: '$status');
+    }
+  });
+
   testWidgets('a stalled keystore never holds a sign-out or a dead session', (tester) async {
     final api = FakeApi();
     final c = containerOf(api);

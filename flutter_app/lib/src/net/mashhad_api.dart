@@ -33,6 +33,13 @@ abstract class MashhadApi {
   /// POST a JSON door of the site (session-only writes; the `Origin` header is the site's own).
   Future<ApiResult<Map<String, dynamic>>> postJson(String path, Map<String, Object?> body);
 
+  /// Sign-out did not reach the server (no line): keep the old session cookie, encrypted, aside, only to tell the server once when the line is back.
+  Future<void> parkLogout();
+
+  /// One try at telling the server about a parked sign-out, with the OLD cookie (never the jar's). Any answer from the server settles it; no line keeps it
+  /// for the next time. Never throws.
+  Future<void> retryParkedLogout();
+
   /// Is there a session cookie on the phone? (offline start: stay in, say so)
   Future<bool> hasSession();
 

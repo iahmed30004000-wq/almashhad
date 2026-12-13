@@ -21,8 +21,8 @@ Map<String, String> appHeaders(AppConfig config, String userAgent) => <String, S
 /// The real network: Dio with the cookie jar (encrypted on the phone in the app). Answers are read as text and decoded here, so what the app does
 /// with a malformed answer is ours, not the library's. Never throws: every way to fail is an [ApiFailure].
 class HttpMashhadApi implements MashhadApi {
-  HttpMashhadApi({required this.config, required this.jar, required String userAgent, HttpClientAdapter? adapter, this.startTimeout = defaultStartTimeout, this.deadline = defaultDeadline})
-      : _dio = Dio(BaseOptions(
+  HttpMashhadApi({required this.config, required this.jar, required String userAgent, HttpClientAdapter? adapter, this.startTimeout = defaultStartTimeout, this.deadline = defaultDeadline, this.parked})
+      : _options = BaseOptions(
           baseUrl: config.baseUrl,
           connectTimeout: const Duration(seconds: 15),
           receiveTimeout: const Duration(seconds: 30),
@@ -31,14 +31,26 @@ class HttpMashhadApi implements MashhadApi {
           validateStatus: (_) => true,
           followRedirects: false,
           headers: appHeaders(config, userAgent),
-        )) {
-    if (adapter != null) _dio.httpClientAdapter = adapter;
+        ) {
+    _dio = Dio(_options);
+    // a second client with NO cookie jar: the parked sign-out carries the old cookie by hand and must never mix with the jar's
+    _bare = Dio(_options);
+    if (adapter != null) {
+      _dio.httpClientAdapter = adapter;
+      _bare.httpClientAdapter = adapter;
+    }
     _dio.interceptors.add(CookieManager(jar));
   }
 
   final AppConfig config;
   final CookieJar jar;
-  final Dio _dio;
+  final BaseOptions _options;
+  /// Where a sign-out that did not reach the server keeps the old cookie (the same encrypted storage as the jar's), or null.
+  final Storage? parked;
+  late final Dio _dio;
+  late final Dio _bare;
+
+  static const String parkedKey = 'parked_logout';
 
   /// Asking who I am at start must not hold the splash on a dead line: after this the app falls back to its saved session.
   static const Duration defaultStartTimeout = Duration(seconds: 8);
@@ -131,6 +143,64 @@ class HttpMashhadApi implements MashhadApi {
   @override
   Future<ApiResult<Map<String, dynamic>>> postJson(String path, Map<String, Object?> body) =>
       _call((c) => _dio.post<String>(path, data: jsonEncode(body), options: _json, cancelToken: c));
+
+  /// How long a parked cookie is kept at most when the line never comes back. (تقني: سقف حماية؛ مدة الجلسة الحقيقية إعداد بالسيرفر)
+  static const Duration parkedMaxAge = Duration(days: 30);
+  static final RegExp _cookieShape = RegExp(r'^[A-Za-z0-9_.-]+=[A-Za-z0-9._~+/=-]+$');
+
+  /// One slot: the server's logout ends EVERY session of the owner, so one parked cookie is enough (a second sign-out with no line only refreshes it).
+  @override
+  Future<void> parkLogout() async {
+    final store = parked;
+    if (store == null) return;
+    try {
+      final cookies = await jar.loadForRequest(Uri.parse(config.baseUrl));
+      for (final c in cookies) {
+        final line = '${c.name}=${c.value}';
+        if (c.name.endsWith('mashhad_session') && _cookieShape.hasMatch(line)) {
+          await store.write(parkedKey, jsonEncode(<String, Object>{'cookie': line, 'at': DateTime.now().millisecondsSinceEpoch}));
+        }
+      }
+    } catch (_) {
+      // nothing to park: the person is signed out on the phone either way
+    }
+  }
+
+  Future<void>? _retrying;
+
+  /// Only one try runs at a time: the start and a sign-in asking together share it.
+  @override
+  Future<void> retryParkedLogout() => _retrying ??= _retryParked().whenComplete(() => _retrying = null);
+
+  Future<void> _retryParked() async {
+    final store = parked;
+    if (store == null) return;
+    try {
+      final raw = await store.read(parkedKey).timeout(defaultStartTimeout);
+      if (raw == null || raw.isEmpty) return;
+      final slot = jsonDecode(raw);
+      final line = slot is Map<String, dynamic> ? slot['cookie'] : null;
+      final at = slot is Map<String, dynamic> ? slot['at'] : null;
+      final fresh = at is int && DateTime.now().difference(DateTime.fromMillisecondsSinceEpoch(at)) < parkedMaxAge;
+      if (line is! String || !fresh || !_cookieShape.hasMatch(line)) {
+        await store.delete(parkedKey); // too old or not ours: it is not worth keeping
+        return;
+      }
+      final cancel = CancelToken();
+      final res = await _bare
+          .post<String>('/api/logout', data: jsonEncode(<String, String>{}), options: _json.copyWith(headers: <String, String>{'Cookie': line}), cancelToken: cancel)
+          .timeout(deadline < logoutDeadline ? deadline : logoutDeadline, onTimeout: () {
+        cancel.cancel('deadline');
+        throw TimeoutException('deadline');
+      });
+      final status = res.statusCode ?? 0;
+      // the server heard it (done, or already gone): let go. A proxy's 502/503 or a 429 is not the server saying so: keep it for the next time.
+      // Only if the slot is still the one we sent: a newer sign-out may have parked a fresh cookie meanwhile.
+      if (status >= 200 && status < 500 && status != 429 && await store.read(parkedKey) == raw) await store.delete(parkedKey);
+    } catch (_) {
+      // no line (or a stalled keystore): the cookie stays parked for the next time
+    }
+  }
 
   @override
   Future<bool> hasSession() async => (await jar.loadForRequest(Uri.parse(config.baseUrl))).any((c) => c.name.endsWith('mashhad_session') && c.value.isNotEmpty);
