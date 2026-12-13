@@ -281,7 +281,7 @@ describe.skipIf(!DB)('المجمّع على قاعدة', () => {
     await j('POST', '/api/pieces/combos/plan', { body: { product: 'ASM01' } }); // الهدف وصل: ما بيزيد
     const g = (await j('GET', '/api/pieces/gap?product=ASM01')).body;
     expect(g.settings.seriesSize).toBe(4);
-    expect(g.products[0].combos).toEqual({ planned: 0, queued: 4 });
+    expect(g.products[0].combos).toEqual({ planned: 0, queued: 4, review: 0, done: 0 });
     expect((await j('PUT', '/api/settings/bank.seriesSize', { token: claude, body: { value: 3 } })).status).toBe(403);
     expect((await set('bank.diversityWeight', 101)).status).toBe(422);
     expect((await set('bank.seriesSize', 0)).status).toBe(422);

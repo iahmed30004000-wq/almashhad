@@ -145,7 +145,7 @@ export function createAssembler({ pool, jobs, types, config }) {
 
     async list({ product: code, state, limit } = {}) {
       if (code !== undefined && code !== null && code !== '' && (typeof code !== 'string' || !CODE_RE.test(code))) throw err(BAD_INPUT, 'bad_product');
-      if (state !== undefined && state !== null && state !== '' && !['planned', 'queued', 'canceled'].includes(state)) throw err(BAD_INPUT, 'bad_state');
+      if (state !== undefined && state !== null && state !== '' && !['planned', 'queued', 'review', 'done', 'canceled'].includes(state)) throw err(BAD_INPUT, 'bad_state');
       const n = Number.isFinite(limit) ? Math.min(Math.max(limit, 1), MAX_LIST) : 50; // تقني: العدد الافتراضي
       const rows = (await pool.query('SELECT cb.*, pr.code AS product_code FROM combo cb JOIN product pr ON pr.id = cb.product_id WHERE ($1::text IS NULL OR lower(pr.code) = lower($1)) AND ($2::text IS NULL OR cb.state = $2) ORDER BY pr.code, cb.rank LIMIT $3', [code || null, state || null, n])).rows;
       return rows.map((r) => comboView(r, undefined));
@@ -159,6 +159,26 @@ export function createAssembler({ pool, jobs, types, config }) {
       if (!r) throw err(NOT_FOUND, 'not_found');
       await recordEvent(pool, { actor, verb: 'combo.cancel', entity: 'combo', entityId: id, summary: 'planned' });
       return { id, state: 'canceled' };
+    },
+
+    /** «تم»: أحمد شاف الفيديو (من «بيستنى مشاهدة»). id واحدة أو كل تركيبات منتج (expect = كم شافها). */
+    async watched({ id, product: code, expect }, actor) {
+      if (id !== undefined) {
+        if (typeof id !== 'string' || !UUID.test(id)) throw err(NOT_FOUND, 'not_found');
+        const r = (await pool.query("UPDATE combo SET state = 'done' WHERE id = $1 AND state = 'review' RETURNING id", [id])).rows[0];
+        if (!r) throw err(NOT_FOUND, 'not_found');
+        await recordEvent(pool, { actor, verb: 'combo.watched', entity: 'combo', entityId: id, summary: 'done' });
+        return { id, state: 'done' };
+      }
+      if (!Number.isInteger(expect) || expect < 0) throw err(BAD_INPUT, 'expect_required');
+      return locked(async (c) => {
+        const p = await product(c, code);
+        const ids = (await c.query("SELECT id FROM combo WHERE product_id = $1 AND state = 'review' FOR UPDATE", [p.id])).rows.map((r) => r.id);
+        if (ids.length > expect) throw err(CONFLICT, 'changed');
+        if (ids.length) await c.query("UPDATE combo SET state = 'done' WHERE id = ANY($1)", [ids]);
+        if (ids.length) await recordEvent(c, { actor, verb: 'combo.watched', entity: 'combo', entityId: '', summary: `${ids.length} ${p.code}` });
+        return { watched: ids.length };
+      });
     },
 
     /** آخذ شغلة مونتاج شغّالة (assembles بـjobtypes.json) بيشوف قطع تركيبتها بالترتيب (روابط الدرايف). */

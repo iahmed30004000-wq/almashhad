@@ -112,10 +112,15 @@ describe.skipIf(!DB)('بنك القطع', () => {
     await expect(guard.query(await readFile(new URL('../server/migrations/down/009_piece.sql', import.meta.url), 'utf8'))).rejects.toThrow(/011/); // 009 بتحمي: لازم تراجع 011 أول
     await guard.query('ROLLBACK');
     guard.release();
+    const g2 = await pool.connect();
+    await expect(g2.query(await readFile(new URL('../server/migrations/down/011_combo.sql', import.meta.url), 'utf8'))).rejects.toThrow(/012/); // 011 بتحمي: لازم تراجع 012 أول
+    await g2.query('ROLLBACK');
+    g2.release();
+    await pool.query(await readFile(new URL('../server/migrations/down/012_gates.sql', import.meta.url), 'utf8'));
     await pool.query(await readFile(new URL('../server/migrations/down/011_combo.sql', import.meta.url), 'utf8'));
     await pool.query(await readFile(new URL('../server/migrations/down/009_piece.sql', import.meta.url), 'utf8'));
     expect((await pool.query("SELECT to_regclass('public.piece') AS p, to_regclass('public.job') AS j")).rows[0]).toEqual({ p: null, j: 'job' });
-    expect(await migrate(pool)).toEqual(['009_piece.sql', '010_piece_name.sql', '011_combo.sql']);
+    expect(await migrate(pool)).toEqual(['009_piece.sql', '010_piece_name.sql', '011_combo.sql', '012_gates.sql']);
     expect((await pool.query("SELECT to_regclass('public.piece') AS p")).rows[0].p).toBe('piece');
   });
 
