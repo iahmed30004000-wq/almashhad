@@ -58,7 +58,9 @@ const MISSING_PREFIX = 'missing:';
 async function call<R>(method: string, path: string, body?: unknown): Promise<{ status: number; body: R | null }> {
   try {
     const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? (method === 'GET' ? undefined : '{}') : JSON.stringify(body), credentials: 'same-origin' });
-    return { status: r.status, body: (await r.json().catch(() => null)) as R | null };
+    const json = (await r.json().catch(() => null)) as R | null;
+    // a read that failed carries an error sentence, not the data: the screen must never take it for the data (it would throw halfway through drawing)
+    return { status: r.status, body: method === 'GET' && !r.ok ? null : json };
   } catch {
     return { status: 0, body: null };
   }
@@ -109,7 +111,7 @@ const UNLINKED_SHOWN = 20; // عدد الإعلانات بلا فيديو الل
 
 export function buildConnectPanel(): ConnectPanel {
   const root = el('section', { class: 'g open connect' }, el('div', { class: 'g-head static' }, el('span', { text: T.connect.title })));
-  const body = el('div', { class: 'g-body' });
+  const body = el('div', { class: 'g-body' }, el('p', { class: 'hint', role: 'status', text: T.connect.loading })); // قبل أول رد: كلمة، مش صفحة فاضية
   root.append(body);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let active = false;
