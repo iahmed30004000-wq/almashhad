@@ -34,10 +34,10 @@ export function createBank({ pool, settings, jobs, types }) {
   }
   // إعدادات المجمّع: هدف المنتج، حجم السلسلة، وزن التنويع، الدرجة المحايدة، سقوف الأنواع
   const configAssembler = async () => {
-    const [target, series, weight, neutral] = await Promise.all([settings.get('bank.targetVideos'), settings.get('bank.seriesSize'), settings.get('bank.diversityWeight'), settings.get('bank.neutralScore')]);
+    const [target, series, weight, neutral, maxWithout] = await Promise.all([settings.get('bank.targetVideos'), settings.get('bank.seriesSize'), settings.get('bank.diversityWeight'), settings.get('bank.neutralScore'), settings.get('golden.maxBatchesWithout')]);
     const caps = {};
     for (const [k, t] of counted) caps[k] = t.capSetting ? await settings.get(t.capSetting) : t.cap;
-    return [target, series, weight, neutral, caps];
+    return [target, series, weight, neutral, caps, maxWithout];
   };
 
   /** الناقص لكل منتج. only = رمز منتج واحد (أو undefined = كل المنتجات). */
@@ -84,7 +84,7 @@ export function createBank({ pool, settings, jobs, types }) {
       let action = 'ok';
       if (have_ > 0 && sum.haveAi * PCT > cfg.aiShare * have_) action = 'pause_flow';
       else if (sum.toQueueAi > 0) action = 'queue_flow';
-      out.push({ product: p.code, combos: { planned: combos.get(`${p.id}|planned`) ?? 0, queued: combos.get(`${p.id}|queued`) ?? 0, review: combos.get(`${p.id}|review`) ?? 0, done: combos.get(`${p.id}|done`) ?? 0 }, ...(opts.names === false ? {} : { name: p.name }), types: rows, totals: { ...sum, credits: sum.toQueueAi * cfg.credits, aiSharePctNow: have_ ? Math.round((sum.haveAi * PCT) / have_) : null }, action });
+      out.push({ product: p.code, combos: { planned: combos.get(`${p.id}|planned`) ?? 0, queued: combos.get(`${p.id}|queued`) ?? 0, review: combos.get(`${p.id}|review`) ?? 0, done: combos.get(`${p.id}|done`) ?? 0, golden: combos.get(`${p.id}|golden`) ?? 0, closed: combos.get(`${p.id}|closed`) ?? 0 }, ...(opts.names === false ? {} : { name: p.name }), types: rows, totals: { ...sum, credits: sum.toQueueAi * cfg.credits, aiSharePctNow: have_ ? Math.round((sum.haveAi * PCT) / have_) : null }, action });
     }
     return { ...(opts.settings === false ? {} : { settings: { targetVideos: cfg.target, aiSharePct: cfg.aiShare, flowCreditsPerClip: cfg.credits, flowBatch: cfg.batch, seriesSize: cfg.series } }), truncated, products: out };
   }

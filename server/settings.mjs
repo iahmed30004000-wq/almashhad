@@ -28,6 +28,7 @@ export const DEFS = [
   { key: 'template.minCutMs', def: 2000, min: 200, max: 60000, sessionOnly: true }, // أقصر قطعة بالمونتاج (ميلي ثانية)
   { key: 'template.maxCutMs', def: 3000, min: 200, max: 60000, sessionOnly: true }, // أطول قطعة بالمونتاج (ميلي ثانية)
   { key: 'template.keywords', def: 1, min: 0, max: 10, sessionOnly: true }, // كم كلمة ملوّنة بتطلع بنص المونتاج العربي
+  { key: 'golden.maxBatchesWithout', def: 3, min: 1, max: 50, sessionOnly: true }, // كم دفعة محكومة بلا ولا ذهبية قبل ما التخطيط يوقف ويسألك
   { key: 'bank.clipRedoMax', def: 3, min: 0, max: 20, sessionOnly: true }, // كم مرة بتنطلب لقطة فلو بدال اللقطة الراسبة قبل ما نوقف
   { key: 'bank.capCta', def: 20, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للـCTA
   { key: 'sync.lookbackDays', def: 14, min: 1, max: 180, sessionOnly: true }, // كم يوم لورا بتسحب نتائج الإعلانات بكل مرة (الأرقام بتنضج بعد أيام فبنعيد سحب الأخيرة)

@@ -187,7 +187,7 @@ export async function route({ method, path, query, principal, body, settings, to
     if (path === '/api/pieces/combos/plan' && method === 'POST') {
       if (!sessionOnly || !bank) return fail(403, 'forbidden');
       const b = await body();
-      return run(() => bank.plan({ product: b?.product }, principal.name));
+      return run(() => bank.plan({ product: b?.product, acknowledge: b?.acknowledge === true }, principal.name));
     }
     if (path === '/api/pieces/combos/queue' && method === 'POST') {
       if (!sessionOnly || !bank) return fail(403, 'forbidden');
@@ -201,6 +201,14 @@ export async function route({ method, path, query, principal, body, settings, to
     }
     const cw = new RegExp(`^/api/pieces/combos/(${UUID})/watched$`, 'i').exec(path);
     if (cw && method === 'POST') return sessionOnly && bank ? run(() => bank.watched({ id: cw[1] }, principal.name)) : fail(403, 'forbidden');
+    const cv = new RegExp(`^/api/pieces/combos/(${UUID})/verdict$`, 'i').exec(path);
+    if (cv && method === 'POST') {
+      if (!sessionOnly || !bank) return fail(403, 'forbidden');
+      const b = await body();
+      return run(() => bank.verdict({ id: cv[1], verdict: b?.verdict }, principal.name));
+    }
+    const cg = new RegExp(`^/api/pieces/combos/(${UUID})$`, 'i').exec(path);
+    if (cg && method === 'GET') return canRead && bank ? run(() => bank.get(cg[1])) : fail(403, 'forbidden');
     const cc = new RegExp(`^/api/pieces/combos/(${UUID})/cancel$`, 'i').exec(path);
     if (cc && method === 'POST') return sessionOnly && bank ? run(() => bank.cancel(cc[1], principal.name)) : fail(403, 'forbidden');
     const sc = new RegExp(`^/api/pieces/(${UUID})/score$`, 'i').exec(path);

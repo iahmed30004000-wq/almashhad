@@ -240,6 +240,52 @@ describe.skipIf(!DB)('المجمّع على قاعدة', () => {
     expect(ids).toEqual(['ASM01h3', 'ASM01h4']);
   });
 
+  it('الحكم اليدوي: «مشي» ذهبية و«ما مشي» مسكّرة بمفتاحها محجوز، وبعد 3 دفعات مسكّرة بلا ذهبية التخطيط بيوقف ويسأل', async () => {
+    await reset();
+    await stock('ASM01', 12);
+    await set('bank.targetVideos', 4);
+    expect((await j('POST', '/api/pieces/combos/plan', { body: { product: 'ASM01' } })).body.planned).toBe(4);
+    const id = async (rank) => (await pool.query('SELECT id FROM combo WHERE rank = $1', [rank])).rows[0].id;
+    // رتبة 1-3 مسكّرة بدفعات 1،2،3؛ بس رتبة 4 (بنفس دفعة 3) لسا «تم» بلا حكم ← الدفعة 3 ما انحكمت كلها
+    await pool.query("UPDATE combo SET batch = rank, state = 'closed' WHERE rank <= 3");
+    await pool.query("UPDATE combo SET batch = 3, state = 'done' WHERE rank = 4");
+    await set('bank.targetVideos', 7);
+    expect((await j('POST', '/api/pieces/combos/plan', { body: { product: 'ASM01' } })).body.planned).toBe(3); // ما وقف: دفعتين محكومتين بس
+    await pool.query("UPDATE combo SET state = 'canceled' WHERE rank > 4"); // نرجّع الوضع قبل التخطيط
+    await pool.query("UPDATE combo SET state = 'closed' WHERE rank = 4"); // هلأ الدفعة 3 انحكمت كلها
+    await set('bank.targetVideos', 8);
+    const stop = (await j('POST', '/api/pieces/combos/plan', { body: { product: 'ASM01' } })).body;
+    expect(stop).toMatchObject({ planned: 0, reason: 'ask_owner', batchesWithout: 3 });
+    const before = (await pool.query('SELECT count(*)::int AS n FROM combo')).rows[0].n;
+    expect((await j('POST', '/api/pieces/combos/plan', { body: { product: 'ASM01', acknowledge: true } })).body.planned).toBeGreaterThan(0);
+    expect(before).toBeGreaterThan(0);
+    // نفرض انشافت رتبة 5 وبعدها الأحكام
+    const [g, planned2] = (await pool.query("SELECT rank FROM combo WHERE state = 'planned' ORDER BY rank LIMIT 2")).rows.map((r) => r.rank);
+    await pool.query("UPDATE combo SET state = 'done' WHERE rank = $1", [g]);
+    const verdict = (rank, v, token) => id(rank).then((i) => j('POST', `/api/pieces/combos/${i}/verdict`, { body: { verdict: v }, token }));
+    expect((await verdict(planned2, 'worked')).body.error).toBe('not_watched'); // لسا مخطّطة، ما انشافت
+    expect((await verdict(g, 'maybe')).status).toBe(422);
+    expect((await verdict(g, 'worked', claude)).status).toBe(403);
+    expect((await verdict(g, 'worked', reader)).status).toBe(403);
+    expect((await verdict(g, 'worked')).body).toMatchObject({ state: 'golden' });
+    expect((await verdict(g, 'failed')).body.error).toBe('already_judged'); // ما بيتغيّر الحكم
+    expect((await verdict(1, 'failed')).body.error).toBe('already_judged');
+    const key1 = (await pool.query('SELECT recipe_key FROM combo WHERE rank = 1')).rows[0].recipe_key;
+    // بعد الذهبية (رتبة 5) ما في دفعات محكومة جديدة: التخطيط بيكمّل بلا تأكيد، والمسكّرة ما بترجع
+    await set('bank.targetVideos', 12);
+    expect((await j('POST', '/api/pieces/combos/plan', { body: { product: 'ASM01' } })).body.planned).toBeGreaterThan(0);
+    expect((await pool.query('SELECT count(*)::int AS n FROM combo WHERE recipe_key = $1', [key1])).rows[0].n).toBe(1);
+    const card = (await j('GET', `/api/pieces/combos/${await id(g)}`, { token: reader })).body;
+    expect(card).toMatchObject({ state: 'golden', code: `V${String(g).padStart(3, '0')}` });
+    expect(card.pieces.length).toBe(10);
+    expect((await j('GET', `/api/pieces/combos/${await id(g)}`, { token: hermes })).status).toBe(403);
+    expect((await j('GET', '/api/pieces/combos/not-a-uuid', { token: reader })).status).not.toBe(200);
+    expect((await j('GET', '/api/pieces/combos/00000000-0000-4000-8000-000000000000', { token: reader })).status).toBe(404);
+    expect(card.pieces.every((p) => /^P\d+$/.test(p.code))).toBe(true);
+    const gap = (await j('GET', '/api/pieces/gap?product=ASM01')).body.products[0];
+    expect(gap.combos).toMatchObject({ golden: 1, closed: 4 });
+  });
+
   it('سلسلة المونتاج: شغلات مونتاج لـClaude بقد السلسلة، وget_combo بيعطي القطع بالترتيب، وتأكيد من الخادم', async () => {
     await reset();
     await stock('ASM01', 6);
@@ -338,7 +384,7 @@ describe.skipIf(!DB)('المجمّع على قاعدة', () => {
     await j('POST', '/api/pieces/combos/plan', { body: { product: 'ASM01' } }); // الهدف وصل: ما بيزيد
     const g = (await j('GET', '/api/pieces/gap?product=ASM01')).body;
     expect(g.settings.seriesSize).toBe(4);
-    expect(g.products[0].combos).toEqual({ planned: 0, queued: 4, review: 0, done: 0 });
+    expect(g.products[0].combos).toEqual({ planned: 0, queued: 4, review: 0, done: 0, golden: 0, closed: 0 });
     expect((await j('PUT', '/api/settings/bank.seriesSize', { token: claude, body: { value: 3 } })).status).toBe(403);
     expect((await set('bank.diversityWeight', 101)).status).toBe(422);
     expect((await set('bank.seriesSize', 0)).status).toBe(422);
