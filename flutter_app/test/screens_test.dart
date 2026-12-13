@@ -96,7 +96,7 @@ void main() {
       api.meResult = const Ok(Me(email: 'owner@example.test'));
       gate.complete(const Ok<void>(null));
       await tester.pumpAndSettle();
-      expect(find.text(S.phoneComing), findsOneWidget);
+      expect(find.text(S.phoneCatalogTabsProducts), findsOneWidget);
     });
 
     testWidgets('too many tries and no connection say their own sentences', (tester) async {
@@ -135,8 +135,7 @@ void main() {
       for (final label in [S.phoneTabsUniverse, S.phoneTabsBoard, S.phoneTabsBank, S.phoneTabsAssembler, S.phoneTabsMe]) {
         expect(find.descendant(of: find.byType(NavigationBar), matching: find.text(label)), findsOneWidget, reason: label);
       }
-      expect(find.text(S.phoneComing), findsOneWidget);
-      expect(find.text(S.phoneUntested), findsOneWidget);
+      expect(find.text(S.phoneCatalogTabsProducts), findsOneWidget);
     });
 
     testWidgets('each place opens on its own title', (tester) async {
