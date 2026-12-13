@@ -26,7 +26,7 @@ interface PieceSummary {
   sources: Record<string, string>;
 }
 interface GapRow { type: string; label: string; need: number; needReal: number; needAi: number; haveReal: number; haveAi: number; missingReal: number; missingAi: number; pendingAi: number; credits: number }
-interface GapProduct { product: string; name: string; combos?: { planned: number; queued: number; review?: number; done?: number }; types: GapRow[]; totals: { toQueueAi: number; credits: number; pendingAi: number }; action: string }
+interface GapProduct { product: string; name: string; combos?: { planned: number; queued: number; review?: number; done?: number; golden?: number; closed?: number }; types: GapRow[]; totals: { toQueueAi: number; credits: number; pendingAi: number }; action: string }
 interface DownloadState { counts: Record<string, number>; notDownloaded: { link: string; state: string; reason: string | null; attempts: number }[] }
 interface Card { id: string; code: string; batch: number; state: string; score: number }
 interface Counts { product: string; all: string; meaningful: string; noRepeat: string; limiting: { type: string; label: string; have: number }[] }
@@ -78,6 +78,7 @@ export function buildBoardPanel(): BoardPanel {
   let cards: { product: string; list: Card[]; counts: Counts | null } | null = null; // بطاقات الفيديوهات وأعدادها للمنتج المعروض
   let gapConfirm = false;
   let asmConfirm = false;
+  let askOwner = ''; // منتج وقف تخطيطه بسؤال «كمّل؟» (الضغطة الجاية بتكمّل)
   let gapPolls = 0;
   let failedLoad = false;
   let fresh: { role: string; token: string } | null = null; // المفتاح الجديد: بالذاكرة وبالشاشة لحد ما يتغيّر الدرج
@@ -258,14 +259,16 @@ export function buildBoardPanel(): BoardPanel {
     const planned = cur.combos?.planned ?? 0;
     const queued = cur.combos?.queued ?? 0;
     const review = cur.combos?.review ?? 0;
-    const box = el('div', { class: 'conn-src' }, el('h4', { text: A.title }), el('p', { class: 'hint', text: A.counts(planned, queued, review, cur.combos?.done ?? 0) }));
+    const box = el('div', { class: 'conn-src' }, el('h4', { text: A.title }), el('p', { class: 'hint', text: A.counts(planned, queued, review, cur.combos?.done ?? 0, cur.combos?.golden ?? 0, cur.combos?.closed ?? 0) }));
     const plan = el('button', { class: 'ghost', type: 'button', text: A.plan });
     plan.addEventListener('click', async () => {
       plan.disabled = true;
-      const r = await call<{ planned: number; total: number; reason?: string; error?: string }>('POST', '/api/pieces/combos/plan', { product: cur.product });
+      const r = await call<{ planned: number; total: number; reason?: string; error?: string }>('POST', '/api/pieces/combos/plan', { product: cur.product, acknowledge: askOwner === cur.product });
+      askOwner = r.body?.reason === 'ask_owner' || (askOwner === cur.product && r.body?.reason === 'call_limit') ? cur.product : ''; // وبعد التأكيد وحدّ الخطة الوحدة: التأكيد بيضل لحد ما تخلص
       notes.set('gap', r.status === 200 && r.body ? `${A.planned(r.body.planned, r.body.total)}${r.body.reason && A.reasons[r.body.reason] ? ` · ${A.reasons[r.body.reason]}` : ''}` : (A.errors[r.body?.error ?? ''] ?? A.failed));
       void load();
     });
+    plan.textContent = askOwner === cur.product ? A.continueAnyway : A.plan;
     box.append(plan);
     const mine = cards?.product === cur.product ? cards : null;
     if (mine?.counts) {
@@ -301,7 +304,22 @@ export function buildBoardPanel(): BoardPanel {
     }
     if (mine?.list.length) {
       const grid = el('div', { class: 'conn-cards' });
-      for (const c of mine.list) grid.append(el('div', { class: 'conn-src' }, el('b', { text: c.code }), el('span', { class: 'hint', text: ` ${A.series(c.batch)} · ${A.states[c.state] ?? c.state}` })));
+      for (const c of mine.list) {
+        const card = el('div', { class: 'conn-src' }, el('b', { text: c.code }), el('span', { class: 'hint', text: ` ${A.series(c.batch)} · ${A.states[c.state] ?? c.state}` }));
+        if (c.state === 'done') {
+          for (const [v, label] of [['worked', A.worked], ['failed', A.failedVerdict]] as const) {
+            const b = el('button', { class: 'ghost', type: 'button', text: label, 'aria-label': `${label} ${c.code}` });
+            b.addEventListener('click', async () => {
+              b.disabled = true;
+              const r = await call<{ error?: string }>('POST', `/api/pieces/combos/${c.id}/verdict`, { verdict: v });
+              notes.set('gap', r.status === 200 ? '' : (A.errors[r.body?.error ?? ''] ?? A.failed));
+              void load();
+            });
+            card.append(b);
+          }
+        }
+        grid.append(card);
+      }
       box.append(el('h4', { text: A.cardsTitle }), grid);
     }
     return box;

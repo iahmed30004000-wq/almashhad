@@ -139,14 +139,17 @@ export function createAssembler({ pool, jobs, types, config }) {
 
   return {
     /** خطّط تركيبات منتج لحد هدفه (bank.targetVideos) بقطعه الجاهزة. بيحفظها «مخطّطة»؛ ما بيعمل شغل. */
-    plan: ({ product: code }, actor) =>
+    plan: ({ product: code, acknowledge }, actor) =>
       locked(async (c) => {
         const p = await product(c, code);
-        const [target, seriesSize, weight, neutral, caps] = await config.assembler();
+        const [target, seriesSize, weight, neutral, caps, maxWithout] = await config.assembler();
         const have = (await c.query("SELECT count(*)::int AS n FROM combo WHERE product_id = $1 AND state <> 'canceled'", [p.id])).rows[0];
         const top = (await c.query('SELECT COALESCE(max(rank), 0)::int AS m FROM combo WHERE product_id = $1', [p.id])).rows[0].m;
         const missing = target - have.n;
         if (missing <= 0) return { planned: 0, total: have.n, target, reason: 'target_reached' };
+        // بعد عدد دفعات انحكمت كلها (مسكّرة) بلا ولا ذهبية (إعداد) بنوقف ونسأل أحمد؛ هو بيكمّل بـacknowledge. المقارنة بالترتيب (rank) مش برقم الدفعة: حجم السلسلة ممكن يتغيّر.
+        const decided = (await c.query("SELECT count(*)::int AS n FROM (SELECT batch FROM combo WHERE product_id = $1 AND rank > COALESCE((SELECT max(rank) FROM combo WHERE product_id = $1 AND state = 'golden'), 0) GROUP BY batch HAVING bool_and(state IN ('golden', 'closed', 'canceled')) AND bool_or(state = 'closed')) b", [p.id])).rows[0].n; // تقني: صفر = ما في ذهبية لسا
+        if (decided >= maxWithout && acknowledge !== true) return { planned: 0, total: have.n, target, reason: 'ask_owner', batchesWithout: decided };
         const want = Math.min(missing, MAX_PLAN_PER_CALL);
         const pools = {};
         for (const { type } of shape) pools[type] = [];
@@ -191,7 +194,7 @@ export function createAssembler({ pool, jobs, types, config }) {
 
     async list({ product: code, state, limit, newest } = {}) {
       if (code !== undefined && code !== null && code !== '' && (typeof code !== 'string' || !CODE_RE.test(code))) throw err(BAD_INPUT, 'bad_product');
-      if (state !== undefined && state !== null && state !== '' && !['planned', 'queued', 'review', 'done', 'canceled', 'live'].includes(state)) throw err(BAD_INPUT, 'bad_state');
+      if (state !== undefined && state !== null && state !== '' && !['planned', 'queued', 'review', 'done', 'golden', 'closed', 'canceled', 'live'].includes(state)) throw err(BAD_INPUT, 'bad_state');
       const n = Number.isFinite(limit) ? Math.min(Math.max(limit, 1), MAX_LIST) : 50; // تقني: العدد الافتراضي
       const rows = (await pool.query("SELECT cb.*, pr.code AS product_code FROM combo cb JOIN product pr ON pr.id = cb.product_id WHERE ($1::text IS NULL OR lower(pr.code) = lower($1)) AND ($2::text IS NULL OR cb.state = $2 OR ($2 = 'live' AND cb.state <> 'canceled')) ORDER BY pr.code, CASE WHEN $4 THEN -cb.rank ELSE cb.rank END LIMIT $3", [code || null, state || null, n, newest === true])).rows; // live = غير الملغية؛ newest = الأحدث أول
       return rows.map((r) => comboView(r, undefined));
@@ -219,6 +222,40 @@ export function createAssembler({ pool, jobs, types, config }) {
       } finally {
         c.release();
       }
+    },
+
+    /** حكم أحمد على فيديو شافه («تم»): worked ← ذهبية (بطاقتها فيها مسارها)، failed ← مسكّرة (مفتاحها محجوز فما بتنجرّب مرة تانية). */
+    async verdict({ id, verdict }, actor) {
+      if (typeof id !== 'string' || !UUID.test(id)) throw err(NOT_FOUND, 'not_found');
+      const to = verdict === 'worked' ? 'golden' : verdict === 'failed' ? 'closed' : null;
+      if (to === null) throw err(BAD_INPUT, 'bad_verdict');
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN'); // الحكم وسجلّه سوا
+        const r = (await client.query("UPDATE combo SET state = $2, verdict_at = now(), verdict_by = $3 WHERE id = $1 AND state = 'done' RETURNING id, product_id, rank", [id, to, actor])).rows[0];
+        if (!r) {
+          const cur = (await client.query('SELECT state FROM combo WHERE id = $1', [id])).rows[0];
+          if (!cur) throw err(NOT_FOUND, 'not_found');
+          throw err(CONFLICT, cur.state === 'golden' || cur.state === 'closed' ? 'already_judged' : 'not_watched'); // لازم يكون «تم» (انشاف) أول، والحكم مرة وحدة
+        }
+        await recordEvent(client, { actor, verb: `combo.${to}`, entity: 'combo', entityId: id, summary: `rank ${r.rank}` });
+        await client.query('COMMIT');
+        return { id, state: to };
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        client.release();
+      }
+    },
+
+    /** تركيبة وحدة بقطعها بالترتيب (مسار الذهبية مكتوب عليها). */
+    async get(id) {
+      if (typeof id !== 'string' || !UUID.test(id)) throw err(NOT_FOUND, 'not_found');
+      const cb = (await pool.query('SELECT cb.*, pr.code AS product_code FROM combo cb JOIN product pr ON pr.id = cb.product_id WHERE cb.id = $1', [id])).rows[0];
+      if (!cb) throw err(NOT_FOUND, 'not_found');
+      const pieces = (await pool.query('SELECT cp.pos, p.id, p.seq, p.type, p.source, p.name FROM combo_piece cp JOIN piece p ON p.id = cp.piece_id WHERE cp.combo_id = $1 ORDER BY cp.pos', [id])).rows;
+      return { ...comboView(cb, pieces.map((r) => ({ pos: r.pos, id: r.id, code: `P${r.seq}`, type: r.type, label: TYPES[r.type]?.label ?? r.type, source: r.source, sourceLabel: types.sources?.[r.source] ?? r.source, name: r.name ?? null }))), verdictAt: cb.verdict_at ?? null };
     },
 
     /** إلغاء تركيبة (بتتحرّر قطعها): المخطّطة، أو المنطلقة اللي شغلتها انلغت. */
