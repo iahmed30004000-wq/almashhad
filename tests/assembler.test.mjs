@@ -4,7 +4,7 @@ import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadConfig } from '../server/config.mjs';
-import { counts, plan, recipeKey } from '../server/assembler.mjs';
+import { counts, plan, recipeKey, sidecarText, videoCodeOf } from '../server/assembler.mjs';
 
 const mkPool = (type, n, score = null, prefix = type) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}-${String(i).padStart(3, '0')}`, score: score?.(i) ?? null }));
 const base = (over = {}) => ({
@@ -29,12 +29,29 @@ describe('counts (دالة نقية)', () => {
     expect(r.noRepeat).toBe('4');
     expect(r.limiting).toEqual(['hook']);
   });
+  it('لو القطع قليلة والسقوف كبيرة: بلا تكرار = اللي إلها معنى؛ وتعادل نوعين بيسمّيهم الاثنين؛ وشكل فاضي أصفار', () => {
+    const r = counts({ poolsAll: { hook: 2, body: 3 }, pools: { hook: 2, body: 3 }, shape, caps: { hook: 100, body: 100 } });
+    expect(r.meaningful).toBe('6');
+    expect(r.noRepeat).toBe('6');
+    const tie = counts({ poolsAll: { hook: 4, body: 4 }, pools: { hook: 4, body: 4 }, shape, caps: { hook: 1, body: 2 } });
+    expect(tie.limiting).toEqual(['hook', 'body']); // 4 و4
+    expect(counts({ poolsAll: {}, pools: {}, shape: [], caps: {} })).toMatchObject({ all: '0', noRepeat: '0', limiting: [] });
+  });
   it('نوع فاضي بيصفّر كل شي وبيتسمّى هو المحدِّد؛ والأعداد الكبيرة ما بتفيض', () => {
     const z = counts({ poolsAll: { hook: 0, body: 6 }, pools: { hook: 0, body: 6 }, shape, caps: { hook: 1, body: 2 } });
     expect(z).toMatchObject({ all: '0', meaningful: '0', noRepeat: '0', limiting: ['hook'] });
     const big = counts({ poolsAll: { hook: 5000, body: 5000 }, pools: { hook: 5000, body: 5000 }, shape: [{ type: 'hook', n: 1 }, { type: 'body', n: 4 }], caps: { hook: 1, body: 2 } });
     expect(BigInt(big.meaningful) > BigInt(Number.MAX_SAFE_INTEGER)).toBe(true);
     expect(big.noRepeat).toBe('2500'); // body: 5000×2÷4
+  });
+});
+
+describe('رقم الفيديو وملفه النصي (دالة نقية)', () => {
+  it('الرقم بخانات ثابتة، والاسم ما بيزوّر سطر جديد', () => {
+    expect(videoCodeOf(7, { prefix: 'V', digits: 3 })).toBe('V007');
+    expect(videoCodeOf(1234, { prefix: 'V', digits: 3 })).toBe('V1234');
+    const t = sidecarText({ code: 'V001', product: 'X', batch: 2, pieces: [{ pos: 1, code: 'P5', label: 'هوك', source: 'real', sourceLabel: 'منزّلة', name: 'سطر\nمزوّر' }] }, { seriesLabel: 'سلسلة' });
+    expect(t.split('\n')).toEqual(['V001 · X · سلسلة 2', '1. P5 هوك (منزّلة) — سطر مزوّر']);
   });
 });
 

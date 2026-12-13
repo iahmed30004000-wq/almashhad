@@ -98,7 +98,7 @@
       "raw": true
     }
   },
-  "video": { "prefix": "V", "digits": 3 },
+  "video": { "prefix": "V", "digits": 3, "seriesLabel": "سلسلة" },
   "sources": {
     "real": "منزّلة من النت",
     "ai": "مصنوعة بالذكاء",

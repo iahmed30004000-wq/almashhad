@@ -19,12 +19,6 @@ const err = (status, error) => Object.assign(new Error(error), { status });
 
 export const recipeKey = (ids) => createHash('sha256').update([...ids].sort().join(',')).digest('hex');
 
-/**
- * pools: { type: [{ id, score|null }] }  ·  shape: [{ type, n }] بترتيب ظهورها بالفيديو  ·  caps: { type: أقصى استخدام للقطعة }
- * usage: Map(pieceId → كم تركيبة فعّالة بتستعملها)  ·  existingKeys: Set(recipe_key)  ·  count: كم تركيبة بدنا
- * الاختيار: لكل مكان بالتركيبة أعلى (درجة − وزن التنويع × مرات الاستخدام)؛ القطعة اللي وصلت سقفها ما بتنختار (الهوك سقفه 1).
- * تركيبة مكرّرة ← بنزحزح الاختيار بمكان ثاني. بيرجّع [{ pieceIds, score }] بالترتيب (الأفضل أول).
- */
 /** عدد توليفات k من n بلا ترتيب (BigInt عشان ما يفيض). */
 const choose = (n, k) => {
   if (k < 0 || n < k) return 0n; // تقني: عدّ توليفات (صفر وواحد BigInt)
@@ -40,17 +34,29 @@ const choose = (n, k) => {
  * poolsAll/pools: { type: عدد القطع } · shape: [{ type, n }] · caps: { type: سقف استخدام القطعة }
  */
 export function counts({ poolsAll, pools, shape, caps }) {
+  if (!shape.length) return { all: '0', meaningful: '0', noRepeat: '0', limiting: [], capacity: [] };
   let all = 1n; // تقني: عدّ توليفات (صفر وواحد BigInt)
   let meaningful = 1n; // تقني: عدّ توليفات (صفر وواحد BigInt)
   for (const { type, n } of shape) {
     all *= choose(poolsAll[type] ?? 0, n);
     meaningful *= choose(pools[type] ?? 0, n);
   }
-  const capacity = shape.map(({ type, n }) => ({ type, capacity: Math.floor(((pools[type] ?? 0) * caps[type]) / n) }));
+  const capacity = shape.map(({ type, n }) => ({ type, capacity: Math.floor(((pools[type] ?? 0) * (caps[type] ?? 0)) / n) }));
   const low = capacity.reduce((a, c) => Math.min(a, c.capacity), Number.MAX_SAFE_INTEGER);
   const noRepeat = meaningful < BigInt(low) ? meaningful : BigInt(low);
   return { all: String(all), meaningful: String(meaningful), noRepeat: String(noRepeat), limiting: capacity.filter((c) => c.capacity === low).map((c) => c.type), capacity };
 }
+
+/**
+ * pools: { type: [{ id, score|null }] }  ·  shape: [{ type, n }] بترتيب ظهورها بالفيديو  ·  caps: { type: أقصى استخدام للقطعة }
+ * usage: Map(pieceId → كم تركيبة فعّالة بتستعملها)  ·  existingKeys: Set(recipe_key)  ·  count: كم تركيبة بدنا
+ * الاختيار: لكل مكان بالتركيبة أعلى (درجة − وزن التنويع × مرات الاستخدام)؛ القطعة اللي وصلت سقفها ما بتنختار (الهوك سقفه 1).
+ * تركيبة مكرّرة ← بنزحزح الاختيار بمكان ثاني. بيرجّع [{ pieceIds, score }] بالترتيب (الأفضل أول).
+ */
+export const videoCodeOf = (rank, video) => `${video.prefix}${String(rank).padStart(video.digits, '0')}`;
+
+/** نص الملف الصغير جنب الفيديو: سطر للفيديو وسطر لكل قطعة؛ الاسم بيتنضّف من الأسطر عشان ما حدا يزوّر سطر. */
+export const sidecarText = (v, video) => [`${v.code} · ${v.product} · ${video.seriesLabel} ${v.batch}`, ...v.pieces.map((p) => `${p.pos}. ${p.code} ${p.label} (${p.sourceLabel ?? p.source})${p.name ? ` — ${String(p.name).replace(/\s+/g, ' ')}` : ''}`)].join('\n');
 
 export function plan({ pools, shape, caps, usage, existingKeys, count, neutral, weight }) {
   const used = new Map(usage);
@@ -94,12 +100,13 @@ export function createAssembler({ pool, jobs, types, config }) {
   const TYPES = types.types;
   const shape = Object.entries(TYPES).filter(([, t]) => !t.raw && Number.isInteger(t.perVideo) && t.perVideo > 0).map(([type, t]) => ({ type, n: t.perVideo }));
 
-  const VIDEO = types.video ?? { prefix: 'V', digits: 3 }; // تقني: قيمة احتياطية لو غاب video من piecetypes.json
-  /** رقم الفيديو بالمنتج: هو ترتيبه (rank)، من الموقع، ما بيتكرر ولا بينعطى مرة تانية (تقني: فهرس فريد على المنتج والترتيب) */
-  const videoCode = (rank) => `${VIDEO.prefix}${String(rank).padStart(VIDEO.digits, '0')}`;
+  const VIDEO = types.video; // شكل الرقم والكلمات من piecetypes.json (video)
+  if (!VIDEO || typeof VIDEO.prefix !== 'string' || !Number.isInteger(VIDEO.digits) || typeof VIDEO.seriesLabel !== 'string') throw new Error('piecetypes.json: video ناقص (prefix, digits, seriesLabel)');
+  /** رقم الفيديو بالمنتج: هو ترتيبه (rank)، من الموقع، ما بيتكرر ولا بينعطى مرة تانية (فهرس فريد على المنتج والترتيب) */
+  const videoCode = (rank) => videoCodeOf(rank, VIDEO);
   const comboView = (r, pieces) => ({ id: r.id, product: r.product_code, rank: r.rank, videoNo: r.rank, code: videoCode(r.rank), batch: r.batch, score: r.score, state: r.state, jobId: r.job_id, pieces });
   /** ملف نصي صغير جنب الفيديو: رقمه وسلسلته وكل قطعة بترتيبها ونوعها (نفس الكلام اللي على بطاقته). */
-  const sidecarOf = (v) => [`${v.code} · ${v.product} · سلسلة ${v.batch}`, ...v.pieces.map((p) => `${p.pos}. ${p.code ?? ''} ${p.label} (${p.sourceLabel ?? p.source})${p.name ? ` — ${p.name}` : ''}`)].join('\n');
+  const sidecarOf = (v) => sidecarText(v, VIDEO);
 
   /** الأنواع اللي بتوقف عدد الفيديوهات (قدرتها الأقل) بأسمائها بالواجهة */
   const limitingOf = (pools, shape, caps, defs) => {
@@ -182,11 +189,11 @@ export function createAssembler({ pool, jobs, types, config }) {
       });
     },
 
-    async list({ product: code, state, limit } = {}) {
+    async list({ product: code, state, limit, newest } = {}) {
       if (code !== undefined && code !== null && code !== '' && (typeof code !== 'string' || !CODE_RE.test(code))) throw err(BAD_INPUT, 'bad_product');
-      if (state !== undefined && state !== null && state !== '' && !['planned', 'queued', 'review', 'done', 'canceled'].includes(state)) throw err(BAD_INPUT, 'bad_state');
+      if (state !== undefined && state !== null && state !== '' && !['planned', 'queued', 'review', 'done', 'canceled', 'live'].includes(state)) throw err(BAD_INPUT, 'bad_state');
       const n = Number.isFinite(limit) ? Math.min(Math.max(limit, 1), MAX_LIST) : 50; // تقني: العدد الافتراضي
-      const rows = (await pool.query('SELECT cb.*, pr.code AS product_code FROM combo cb JOIN product pr ON pr.id = cb.product_id WHERE ($1::text IS NULL OR lower(pr.code) = lower($1)) AND ($2::text IS NULL OR cb.state = $2) ORDER BY pr.code, cb.rank LIMIT $3', [code || null, state || null, n])).rows;
+      const rows = (await pool.query("SELECT cb.*, pr.code AS product_code FROM combo cb JOIN product pr ON pr.id = cb.product_id WHERE ($1::text IS NULL OR lower(pr.code) = lower($1)) AND ($2::text IS NULL OR cb.state = $2 OR ($2 = 'live' AND cb.state <> 'canceled')) ORDER BY pr.code, CASE WHEN $4 THEN -cb.rank ELSE cb.rank END LIMIT $3", [code || null, state || null, n, newest === true])).rows; // live = غير الملغية؛ newest = الأحدث أول
       return rows.map((r) => comboView(r, undefined));
     },
 

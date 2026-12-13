@@ -39,10 +39,12 @@ interface RoleKey {
 const POLL_MS = 15000; // تقني: كل كم ثانية نحدّث اللوحة والدرج مفتوح (حدث واجهة)
 const RECENT = 10; // تقني: كم شغلة بنعرض بالقائمة الأخيرة
 const GAP_FULL_EVERY = 8; // تقني: كل كم تحديث نجيب «الناقص» لكل المنتجات (بين هيك المنتج المعروض بس)
-const CARDS_SHOWN = 60; // تقني: كم تركيبة بنجيب لبطاقات الفيديوهات (الملغية بتنشال بعد الجلب)
+const CARDS_SHOWN = 60; // تقني: كم بطاقة فيديو بنعرض (الأحدث أول، بلا الملغية)
 const HAND_SHOWN = 30; // تقني: كم شغلة «بدّها إيد» بنعرض
 
-async function call<R>(method: string, path: string, body?: unknown): Promise<{ status: number; body: R | null }> {
+const thousands = (v: string): string => v.replace(/\B(?=(\d{3})+(?!\d))/g, ','); // أرقام غربية بفواصل الآلاف (نص BigInt)
+type ApiRes<R> = { status: number; body: R | null };
+async function call<R>(method: string, path: string, body?: unknown): Promise<ApiRes<R>> {
   try {
     const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}), credentials: 'same-origin' });
     return { status: r.status, body: (await r.json().catch(() => null)) as R | null };
@@ -83,16 +85,25 @@ export function buildBoardPanel(): BoardPanel {
     return !!a && body.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT');
   };
 
+  const cardsFor = (p: string) => Promise.all([call<{ combos: Card[] }>('GET', `/api/pieces/combos?product=${encodeURIComponent(p)}&state=live&newest=1&limit=${CARDS_SHOWN}`), call<Counts>('GET', `/api/pieces/combos/counts?product=${encodeURIComponent(p)}`)]);
+  /** رد قديم لمنتج تاني (تبديل المنتج بنص التحميل) بيتجاهل؛ والفشل بيخلّي القديم لنفس المنتج مكانه */
+  function applyCards(p: string, cl: ApiRes<{ combos: Card[] }>, cn: ApiRes<Counts>): void {
+    if (p !== (gapProduct || gap?.products[0]?.product || '')) return;
+    if (cl.body) cards = { product: p, list: cl.body.combos, counts: cn.body ?? (cards?.product === p ? cards.counts : null) };
+  }
+
   async function load(): Promise<void> {
     const single = gap !== null && gapProduct !== '' && gapPolls % GAP_FULL_EVERY !== 0; // كل كم تحديث نجيب كل المنتجات (منتج جديد أو انحذف)
     gapPolls += 1;
-    const [s, h, r, k, pc, gp] = await Promise.all([
+    const guess = gapProduct || gap?.products[0]?.product || '';
+    const [s, h, r, k, pc, gp, cd] = await Promise.all([
       call<{ summary: Record<string, number> }>('GET', '/api/jobs/summary'),
       call<{ jobs: Job[] }>('GET', `/api/jobs?status=needs_hand&limit=${HAND_SHOWN}`),
       call<{ jobs: Job[] }>('GET', `/api/jobs?limit=${RECENT}`),
       call<{ keys: RoleKey[] }>('GET', '/api/jobs/keys'),
       call<PieceSummary>('GET', '/api/pieces/summary'),
       call<Gap>('GET', single ? `/api/pieces/gap?product=${encodeURIComponent(gapProduct)}` : '/api/pieces/gap'), // أول مرة كل المنتجات، وبعدها المنتج المعروض بس
+      guess ? cardsFor(guess) : Promise.resolve(null), // البطاقات والأعداد بنفس الدفعة (مش بعدها)
     ]);
     failedLoad = !(s.body && h.body && r.body && k.body && pc.body && gp.body);
     if (s.body) summary = s.body.summary;
@@ -108,9 +119,10 @@ export function buildBoardPanel(): BoardPanel {
       } else gap = gp.body;
     }
     const shown = gapProduct || gap?.products[0]?.product || '';
-    if (shown) {
-      const [cl, cn] = await Promise.all([call<{ combos: Card[] }>('GET', `/api/pieces/combos?product=${encodeURIComponent(shown)}&limit=${CARDS_SHOWN}`), call<Counts>('GET', `/api/pieces/combos/counts?product=${encodeURIComponent(shown)}`)]);
-      cards = cl.body ? { product: shown, list: cl.body.combos.filter((c) => c.state !== 'canceled'), counts: cn.body ?? null } : null;
+    if (cd) applyCards(guess, cd[0], cd[1]);
+    else if (shown) {
+      const [cl, cn] = await cardsFor(shown); // أول تحميل بس: المنتج ما كان معروف قبل الجلب
+      applyCards(shown, cl, cn);
     }
     gapConfirm = false; // التأكيد بينتهي مع أول تحديث: ما بيضل جاهز لضغطة غلط
     render();
@@ -233,8 +245,7 @@ export function buildBoardPanel(): BoardPanel {
     box.append(plan);
     const mine = cards?.product === cur.product ? cards : null;
     if (mine?.counts) {
-      const n = (v: string): string => v.replace(/\B(?=(\d{3})+(?!\d))/g, ','); // أرقام غربية بفواصل الآلاف (نص BigInt)
-      box.append(el('p', { class: 'hint', text: A.threeCounts(n(mine.counts.all), n(mine.counts.meaningful), n(mine.counts.noRepeat)) }));
+      box.append(el('p', { class: 'hint', text: A.threeCounts(thousands(mine.counts.all), thousands(mine.counts.meaningful), thousands(mine.counts.noRepeat)) }));
       if (mine.counts.limiting.length) box.append(el('p', { class: 'hint', text: A.limiting(mine.counts.limiting.map((l) => `${l.label} (${l.have})`).join('، ')) }));
     }
     if (review > 0) {
