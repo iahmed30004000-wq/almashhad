@@ -78,7 +78,7 @@ class FeedView<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final data = feed.data;
     if (data == null) {
-      if (feed.loading) return const LoadingView();
+      if (feed.loading) return const SkeletonView();
       return ErrorView(message: feed.error ?? S.phoneNetUnreadable, onRetry: onRefresh);
     }
     return LivePoll(

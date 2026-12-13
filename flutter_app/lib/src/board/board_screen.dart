@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../i18n/strings.g.dart';
 import '../theme/mashhad_theme.dart';
 import '../theme/palette.g.dart';
+import '../ui/card_surface.dart';
 import '../ui/feed_view.dart';
 import '../ui/format.dart';
 import '../ui/state_views.dart';
@@ -145,10 +146,8 @@ class _HandCardState extends ConsumerState<_HandCard> {
   Widget build(BuildContext context) {
     final job = widget.job;
     final reason = job.stuck ? S.boardReasonsStuck : job.handReason;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: MashhadSurface.card, border: Border.all(color: MashhadColors.gold.withValues(alpha: 0.5)), borderRadius: BorderRadius.circular(14)),
+    return CardSurface(
+      borderColor: MashhadColors.gold.withValues(alpha: 0.5),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         InkWell(
           onTap: () => showJobSheet(context, job, DateTime.now()),

@@ -7,6 +7,7 @@ import '../i18n/strings.g.dart';
 import '../net/doors.dart' show Reader;
 import '../theme/mashhad_theme.dart';
 import '../theme/palette.g.dart';
+import '../ui/card_surface.dart';
 import '../ui/feed_view.dart';
 import '../ui/format.dart';
 import '../ui/state_views.dart';
@@ -198,14 +199,8 @@ class _CardTileState extends ConsumerState<_CardTile> {
     final card = widget.card;
     final id = card.id;
     final product = widget.product;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: MashhadSurface.card,
-        border: Border.all(color: card.state == 'golden' ? MashhadColors.gold : MashhadColors.line),
-        borderRadius: BorderRadius.circular(14),
-      ),
+    return CardSurface(
+      borderColor: card.state == 'golden' ? MashhadColors.gold : MashhadColors.line,
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         InkWell(
           onTap: () => showComboSheet(context, card),
