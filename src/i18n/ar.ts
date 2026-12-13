@@ -414,6 +414,8 @@ export const T = {
       },
     },
     yes: 'أكيد',
+    comma: '،',
+    qmark: '؟',
     asm: {
       series: 'سلسلة',
       allPossible: 'كل الاحتمالات',

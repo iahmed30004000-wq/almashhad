@@ -77,7 +77,7 @@ class _ProductBody extends ConsumerWidget {
               if (c.limiting.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
-                  child: Text('${S.phoneAsmLimiting}: ${c.limiting.map((l) => '${l.label} (${l.have})').join('، ')}', style: const TextStyle(color: MashhadColors.gold, fontSize: 13)),
+                  child: Text('${S.phoneAsmLimiting}: ${c.limiting.map((l) => '${l.label} (${l.have})').join('${S.phoneComma} ')}', style: const TextStyle(color: MashhadColors.gold, fontSize: 13)),
                 ),
             ]),
           ),
@@ -205,7 +205,7 @@ class _CardTileState extends ConsumerState<_CardTile> {
             Expanded(
               child: FilledButton(
                 style: FilledButton.styleFrom(minimumSize: const Size(0, 44), backgroundColor: MashhadColors.gold, foregroundColor: MashhadColors.bg),
-                onPressed: _busy ? null : () => _run('${S.phoneAsmJudgeAsk}: ${S.boardAssemblerWorked}؟', (read) => judge(read, product, id, Verdict.worked)),
+                onPressed: _busy ? null : () => _run('${S.phoneAsmJudgeAsk}: ${S.boardAssemblerWorked}${S.phoneQmark}', (read) => judge(read, product, id, Verdict.worked)),
                 child: Text(S.boardAssemblerWorked),
               ),
             ),
@@ -213,7 +213,7 @@ class _CardTileState extends ConsumerState<_CardTile> {
             Expanded(
               child: OutlinedButton(
                 style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44), foregroundColor: MashhadColors.red),
-                onPressed: _busy ? null : () => _run('${S.phoneAsmJudgeAsk}: ${S.boardAssemblerFailedVerdict}؟', (read) => judge(read, product, id, Verdict.failed)),
+                onPressed: _busy ? null : () => _run('${S.phoneAsmJudgeAsk}: ${S.boardAssemblerFailedVerdict}${S.phoneQmark}', (read) => judge(read, product, id, Verdict.failed)),
                 child: Text(S.boardAssemblerFailedVerdict),
               ),
             ),

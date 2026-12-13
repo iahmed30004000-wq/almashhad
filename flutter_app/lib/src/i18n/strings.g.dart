@@ -504,6 +504,8 @@ abstract final class S {
   static const String phoneBankPieceDrive = 'رابط الدرايف';
   static const String phoneBankPieceAdded = 'انضافت';
   static const String phoneYes = 'أكيد';
+  static const String phoneComma = '،';
+  static const String phoneQmark = '؟';
   static const String phoneAsmSeries = 'سلسلة';
   static const String phoneAsmAllPossible = 'كل الاحتمالات';
   static const String phoneAsmMeaningful = 'اللي إلها معنى';
