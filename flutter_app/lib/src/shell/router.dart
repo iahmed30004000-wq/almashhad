@@ -31,11 +31,16 @@ String? gateRedirect(Gate gate, String location) {
 /// The router follows the session: every change of the gate re-decides the address.
 final routerProvider = Provider<GoRouter>((ref) {
   final changes = ValueNotifier<int>(0);
+  late final GoRouter router;
   ref.listen<SessionState>(sessionProvider, (previous, next) {
-    if (previous?.gate != next.gate) changes.value++;
+    if (previous?.gate != next.gate) {
+      changes.value++;
+      // a sheet or dialog open over a screen (a link, a video, a question) must not stay over the sign-in page: close what is not a page of the router
+      if (next.gate != Gate.inside) router.routerDelegate.navigatorKey.currentState?.popUntil((r) => r.settings is Page<Object?>);
+    }
   });
   ref.onDispose(changes.dispose);
-  final router = GoRouter(
+  router = GoRouter(
     initialLocation: splashPath,
     refreshListenable: changes,
     redirect: (context, state) => gateRedirect(ref.read(sessionProvider).gate, state.uri.path),

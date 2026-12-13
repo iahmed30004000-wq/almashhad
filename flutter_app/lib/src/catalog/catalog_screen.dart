@@ -43,8 +43,8 @@ class _ProductsTab extends ConsumerWidget {
         feed: ref.watch(catalogProvider),
         staleLine: S.boardLoadFailed,
         onRefresh: () => ref.read(catalogProvider.notifier).load(),
-        // products hardly move: the 15 s round belongs to the links tab (downloads change); here a pull asks again
-        onTick: () async {},
+        // the 15 s round asks links and downloads only (products hardly move); a pull asks for everything
+        onTick: () => ref.read(catalogProvider.notifier).loadLight(),
         builder: (context, data) {
           if (data.products.isEmpty) return [EmptyView(message: S.phoneCatalogNoProducts, icon: Icons.category_outlined)];
           return [
@@ -89,11 +89,11 @@ class _LinksTab extends ConsumerStatefulWidget {
 class _LinksTabState extends ConsumerState<_LinksTab> {
   String _filter = _all;
 
-  bool _keeps(CatalogData data, LinkView l) {
-    if (_filter == _all) return true;
+  bool _keeps(CatalogData data, LinkView l, String filter) {
+    if (filter == _all) return true;
     final d = data.downloadOf(l.code);
-    if (_filter == _missing) return d != null && d.notDownloaded;
-    return d?.state == _filter;
+    if (filter == _missing) return d != null && d.notDownloaded;
+    return d?.state == filter;
   }
 
   @override
@@ -101,13 +101,23 @@ class _LinksTabState extends ConsumerState<_LinksTab> {
         feed: ref.watch(catalogProvider),
         staleLine: S.boardLoadFailed,
         onRefresh: () => ref.read(catalogProvider.notifier).load(),
+        onTick: () => ref.read(catalogProvider.notifier).loadLight(),
         builder: (context, data) {
           if (data.links.isEmpty) return [EmptyView(message: S.phoneCatalogNoLinks, icon: Icons.link_outlined)];
-          final missing = data.notDownloadedCount;
-          // a filter whose links are gone after a refresh falls back to all, never to an empty list under a stale name
-          final shown = data.links.where((l) => _keeps(data, l)).toList();
-          final filter = shown.isEmpty && _filter != _all && _filter != _missing ? _all : _filter;
-          final list = filter == _filter ? shown : data.links;
+          // the chips count the links that are on the list (the newest ones), so a chip never promises what a tap cannot show
+          final byState = <String, int>{};
+          var missing = 0;
+          for (final l in data.links) {
+            final d = data.downloadOf(l.code);
+            if (d == null) continue;
+            byState[d.state] = (byState[d.state] ?? 0) + 1;
+            if (d.notDownloaded) missing++;
+          }
+          // a filter whose chip is gone (nothing left in it, or no download state at all) falls back to all, for good, never an empty list under a stale name
+          final available = data.downloadsOk && (_filter == _all || (_filter == _missing ? missing > 0 : (byState[_filter] ?? 0) > 0));
+          if (!available) _filter = _all;
+          final filter = _filter;
+          final list = data.links.where((l) => _keeps(data, l, filter)).toList();
           final now = DateTime.now();
           return [
             if (!data.downloadsOk)
@@ -121,7 +131,7 @@ class _LinksTabState extends ConsumerState<_LinksTab> {
                     _chip(S.phoneCatalogAll, filter == _all, () => setState(() => _filter = _all)),
                     if (missing > 0) _chip('${S.phoneCatalogNotDownloaded} ($missing)', filter == _missing, () => setState(() => _filter = _missing), color: MashhadColors.red),
                     for (final s in downloadStates)
-                      if ((data.counts[s] ?? 0) > 0) _chip('${downloadWord(s)} ${data.counts[s]}', filter == s, () => setState(() => _filter = s)),
+                      if ((byState[s] ?? 0) > 0) _chip('${downloadWord(s)} ${byState[s]}', filter == s, () => setState(() => _filter = s)),
                   ]),
                 ),
               ),
@@ -134,7 +144,7 @@ class _LinksTabState extends ConsumerState<_LinksTab> {
 
   Widget _chip(String text, bool selected, VoidCallback onTap, {Color? color}) => Padding(
         padding: const EdgeInsetsDirectional.only(end: 8),
-        child: ChoiceChip(label: Text(text, style: color == null ? null : TextStyle(color: color)), selected: selected, onSelected: (_) => onTap()),
+        child: ChoiceChip(label: Text(text, style: color == null || selected ? null : TextStyle(color: color)), selected: selected, onSelected: (_) => onTap()),
       );
 }
 
@@ -166,7 +176,7 @@ class _LinkTile extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(link.code, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700, color: MashhadColors.cyan)),
                 Text(who, style: const TextStyle(color: MashhadColors.dim, fontSize: 13)),
-                Text(link.productCode ?? S.phoneCatalogNoProduct, style: const TextStyle(color: MashhadColors.faint, fontSize: 12)),
+                Text(link.productCode ?? S.general, style: const TextStyle(color: MashhadColors.faint, fontSize: 12)),
               ]),
             ),
             if (download != null) Flexible(child: StatusChip(text: downloadWord(download!.state), color: downloadColor(download!.state))),

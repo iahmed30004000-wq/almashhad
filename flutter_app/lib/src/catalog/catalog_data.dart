@@ -63,37 +63,31 @@ class DownloadView {
 const List<String> downloadStates = ['queued', 'running', 'done', 'failed', 'stuck', 'canceled'];
 
 class CatalogData {
-  const CatalogData({required this.products, required this.links, required this.downloads, required this.counts, required this.downloadsOk});
+  const CatalogData({required this.products, required this.links, required this.downloads, required this.downloadsOk});
 
   final List<ProductView> products;
   final List<LinkView> links;
 
   /// By link code.
   final Map<String, DownloadView> downloads;
-  final Map<String, int> counts;
 
   /// false when the downloads door failed (a missing right, say): the links stay readable, without a state.
   final bool downloadsOk;
 
   bool get maybeMore => links.length >= linkLimit;
 
-  int get notDownloadedCount => downloads.values.where((d) => d.notDownloaded).length;
-
   DownloadView? downloadOf(String code) => downloads[code];
 
   List<LinkView> linksOf(String productCode) => links.where((l) => l.productCode == productCode).toList();
 }
 
-Map<String, int> _countsOf(Object? v) {
-  final m = mapOf(v);
-  return {for (final s in downloadStates) s: intOf(m[s])};
-}
-
-Future<ApiResult<CatalogData>> fetchCatalog(Reader read) async {
+/// [known] is the product list of the last full read: the 15 s round asks for the links and their downloads only (products hardly move).
+Future<ApiResult<CatalogData>> fetchCatalog(Reader read, {List<ProductView>? known}) async {
   final results = await Future.wait([
-    askDoor(read, '/api/products'),
+    if (known == null) askDoor(read, '/api/products') else Future.value(const Ok<Map<String, dynamic>>(<String, dynamic>{})),
     askDoor(read, '/api/links', query: {'limit': '$linkLimit'}),
-    askDoor(read, '/api/jobs/downloads'),
+    // the same cut as the links: the server puts the ones that did not download first, and the counts come from its database
+    askDoor(read, '/api/jobs/downloads', query: {'limit': '$linkLimit'}),
   ]);
   // products and links are the catalog; the download state is an addition: a refusal there (a 401 is the exception, it ends the session) leaves them readable
   for (final i in [0, 1]) {
@@ -101,7 +95,8 @@ Future<ApiResult<CatalogData>> fetchCatalog(Reader read) async {
     if (r is Err<Map<String, dynamic>>) return Err<CatalogData>(r.failure);
   }
   final d = results[2];
-  if (d is Err<Map<String, dynamic>> && d.failure.signedOut) return Err<CatalogData>(d.failure);
+  // only a refusal (a missing right) is tolerated; a slow line or a server fault is a failed refresh: the old data stays under the stale line
+  if (d is Err<Map<String, dynamic>> && d.failure.kind != FailureKind.forbidden) return Err<CatalogData>(d.failure);
   final products = (results[0] as Ok<Map<String, dynamic>>).value;
   final links = (results[1] as Ok<Map<String, dynamic>>).value;
   final dl = d is Ok<Map<String, dynamic>> ? d.value : const <String, dynamic>{};
@@ -111,15 +106,26 @@ Future<ApiResult<CatalogData>> fetchCatalog(Reader read) async {
     if (v.link.isNotEmpty) downloads[v.link] = v;
   }
   return Ok(CatalogData(
-    products: listOf(products['products']).map(ProductView.fromJson).where((p) => p.code.isNotEmpty).toList(),
+    products: known ?? listOf(products['products']).map(ProductView.fromJson).where((p) => p.code.isNotEmpty).toList(),
     links: listOf(links['links']).map(LinkView.fromJson).where((l) => l.code.isNotEmpty).toList(),
     downloads: downloads,
-    counts: _countsOf(dl['counts']),
     downloadsOk: d is Ok<Map<String, dynamic>>,
   ));
 }
 
 class CatalogNotifier extends FeedNotifier<CatalogData> {
+  bool _light = false;
+
+  /// The 15 s round: links and downloads again, products kept. A pull (or the first read) asks for everything.
+  Future<void> loadLight() {
+    _light = state.data != null;
+    return load();
+  }
+
   @override
-  Future<ApiResult<CatalogData>> fetch() => fetchCatalog(ref.read);
+  Future<ApiResult<CatalogData>> fetch() {
+    final known = _light ? state.data?.products : null;
+    _light = false;
+    return fetchCatalog(ref.read, known: known);
+  }
 }

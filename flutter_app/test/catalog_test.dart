@@ -29,7 +29,7 @@ FakeApi catalogApi() {
       ],
     }
     ..doors[linksKey] = {'links': [link('L4', platform: 'snapchat', product: null), link('L3', account: 'someone'), link('L2'), link('L1', platform: 'weird', product: 'P2')]}
-    ..doors['/api/jobs/downloads'] = {
+    ..doors['/api/jobs/downloads?limit=200'] = {
       'counts': {'queued': 0, 'running': 0, 'done': 1, 'failed': 1, 'stuck': 1, 'canceled': 0},
       'notDownloaded': [dls[1], dls[2]],
       'links': [dls[1], dls[2], dls[0]],
@@ -87,6 +87,13 @@ void main() {
     expect(find.text('L1'), findsOneWidget);
     expect(find.text('L4'), findsOneWidget);
     expect(find.text('${S.phoneCatalogNotDownloaded} (2)'), findsOneWidget);
+    Finder tile(String code) => find.ancestor(of: find.text(code), matching: find.byType(InkWell)).first;
+    expect(find.descendant(of: tile('L1'), matching: find.text(S.boardDownloadsStatesDone)), findsOneWidget);
+    expect(find.descendant(of: tile('L2'), matching: find.text(S.boardDownloadsStatesFailed)), findsOneWidget);
+    expect(find.descendant(of: tile('L3'), matching: find.text(S.boardDownloadsStatesStuck)), findsOneWidget);
+    for (final w in [S.boardDownloadsStatesDone, S.boardDownloadsStatesFailed, S.boardDownloadsStatesStuck, S.boardDownloadsStatesQueued, S.boardDownloadsStatesRunning, S.boardDownloadsStatesCanceled]) {
+      expect(find.descendant(of: tile('L4'), matching: find.text(w)), findsNothing, reason: 'L4 has no download: it shows no state');
+    }
     expect(find.text(S.ownPagesPlatformsSnapchat), findsOneWidget);
     expect(find.text('weird'), findsOneWidget, reason: 'a platform the site does not name shows as the server wrote it');
     await tester.tap(find.text('${S.phoneCatalogNotDownloaded} (2)'));
@@ -112,7 +119,7 @@ void main() {
 
   testWidgets('a refused downloads door leaves the links readable and says the state is missing', (tester) async {
     final api = catalogApi();
-    api.doors['/api/jobs/downloads'] = Err<Map<String, dynamic>>(const ApiFailure(FailureKind.forbidden, 'x', status: 403, code: 'forbidden'));
+    api.doors['/api/jobs/downloads?limit=200'] = Err<Map<String, dynamic>>(const ApiFailure(FailureKind.forbidden, 'x', status: 403, code: 'forbidden'));
     await openLinks(tester, api);
     expect(find.text('L1'), findsOneWidget);
     expect(find.text(S.phoneCatalogDownloadsMissing), findsOneWidget);
@@ -121,7 +128,7 @@ void main() {
 
   testWidgets('a 401 on the downloads door ends the session', (tester) async {
     final api = catalogApi();
-    api.doors['/api/jobs/downloads'] = Err<Map<String, dynamic>>(failure(FailureKind.signedOut, S.phoneSessionEnded));
+    api.doors['/api/jobs/downloads?limit=200'] = Err<Map<String, dynamic>>(failure(FailureKind.signedOut, S.phoneSessionEnded));
     await openCatalog(tester, api);
     expect(find.text(S.loginSubmit), findsOneWidget);
   });
@@ -143,7 +150,7 @@ void main() {
     final api = FakeApi()
       ..doors['/api/products'] = {'products': <Object>[]}
       ..doors[linksKey] = {'links': <Object>[]}
-      ..doors['/api/jobs/downloads'] = {'counts': <String, Object>{}, 'notDownloaded': <Object>[], 'links': <Object>[]};
+      ..doors['/api/jobs/downloads?limit=200'] = {'counts': <String, Object>{}, 'notDownloaded': <Object>[], 'links': <Object>[]};
     await openCatalog(tester, api);
     expect(find.text(S.phoneCatalogNoProducts), findsOneWidget);
     await tester.tap(find.text(S.phoneCatalogTabsLinks));
@@ -172,5 +179,117 @@ void main() {
     expect(find.text(S.loginSubmit), findsOneWidget);
     // ignore: deprecated_member_use
     expect(container.exists(catalogProvider), isFalse);
+  });
+
+  Future<ProviderContainer> openLinksWithContainer(WidgetTester tester, FakeApi api) async {
+    await openLinks(tester, api);
+    return ProviderScope.containerOf(tester.element(find.byType(NavigationBar)));
+  }
+
+  testWidgets('a state filter whose links are gone after a refresh falls back to all, and stays there', (tester) async {
+    final api = catalogApi();
+    final container = await openLinksWithContainer(tester, api);
+    await tester.ensureVisible(find.text('${S.boardDownloadsStatesStuck} 1'));
+    await tester.tap(find.text('${S.boardDownloadsStatesStuck} 1'));
+    await tester.pumpAndSettle();
+    expect(find.text('L1'), findsNothing);
+    api.doors['/api/jobs/downloads?limit=200'] = {'notDownloaded': [dl('L2', 'failed')], 'links': [dl('L2', 'failed'), dl('L1', 'done'), dl('L3', 'done')]};
+    await container.read(catalogProvider.notifier).load();
+    await tester.pumpAndSettle();
+    expect(find.text('L1'), findsOneWidget, reason: 'back to the whole list, not an empty list under «علق»');
+    expect(find.text('L4'), findsOneWidget);
+    // «علق» comes back later: the filter does not silently apply again
+    api.doors['/api/jobs/downloads?limit=200'] = {'notDownloaded': [dl('L3', 'stuck')], 'links': [dl('L3', 'stuck'), dl('L1', 'done')]};
+    await container.read(catalogProvider.notifier).load();
+    await tester.pumpAndSettle();
+    expect(find.text('L1'), findsOneWidget);
+  });
+
+  testWidgets('«ما نزلوا» with nothing left to show goes back to all', (tester) async {
+    final api = catalogApi();
+    final container = await openLinksWithContainer(tester, api);
+    await tester.tap(find.text('${S.phoneCatalogNotDownloaded} (2)'));
+    await tester.pumpAndSettle();
+    api.doors['/api/jobs/downloads?limit=200'] = {'notDownloaded': <Object>[], 'links': [dl('L1', 'done'), dl('L2', 'done'), dl('L3', 'done')]};
+    await container.read(catalogProvider.notifier).load();
+    await tester.pumpAndSettle();
+    expect(find.text(S.phoneCatalogNoneInFilter), findsNothing);
+    expect(find.text('L4'), findsOneWidget);
+  });
+
+  testWidgets('a failed refresh keeps the old data under the stale line (a slow downloads door too)', (tester) async {
+    final api = catalogApi();
+    final container = await openLinksWithContainer(tester, api);
+    api.doors['/api/jobs/downloads?limit=200'] = Err<Map<String, dynamic>>(failure(FailureKind.slow, S.phoneNetSlow));
+    await container.read(catalogProvider.notifier).load();
+    await tester.pumpAndSettle();
+    expect(find.text(S.boardLoadFailed), findsOneWidget);
+    expect(find.text('L2'), findsOneWidget);
+    expect(find.descendant(of: find.ancestor(of: find.text('L2'), matching: find.byType(InkWell)).first, matching: find.text(S.boardDownloadsStatesFailed)), findsOneWidget, reason: 'the states stay');
+    api.doors[linksKey] = Err<Map<String, dynamic>>(failure(FailureKind.offline, S.phoneNetOffline));
+    api.doors['/api/jobs/downloads?limit=200'] = {'notDownloaded': <Object>[], 'links': <Object>[]};
+    await container.read(catalogProvider.notifier).load();
+    await tester.pumpAndSettle();
+    expect(find.text('L2'), findsOneWidget);
+  });
+
+  testWidgets('a 401 on the links door ends the session', (tester) async {
+    final api = catalogApi();
+    api.doors[linksKey] = Err<Map<String, dynamic>>(failure(FailureKind.signedOut, S.phoneSessionEnded));
+    await openCatalog(tester, api);
+    expect(find.text(S.loginSubmit), findsOneWidget);
+  });
+
+  testWidgets('the 15 s round asks links and downloads only; a pull asks products too', (tester) async {
+    final api = catalogApi();
+    final container = await openLinksWithContainer(tester, api);
+    final products = api.asked.where((a) => a == '/api/products').length;
+    final links = api.asked.where((a) => a == linksKey).length;
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pumpAndSettle();
+    expect(api.asked.where((a) => a == linksKey).length, greaterThan(links));
+    expect(api.asked.where((a) => a == '/api/products').length, products);
+    await container.read(catalogProvider.notifier).load();
+    expect(api.asked.where((a) => a == '/api/products').length, products + 1);
+  });
+
+  testWidgets('200 links: the list says it shows the newest only, and a product count says «+»', (tester) async {
+    final api = catalogApi();
+    api.doors[linksKey] = {'links': [for (var i = 1; i <= 200; i++) link('L$i')]};
+    await openCatalog(tester, api);
+    expect(find.text('200+ ${S.phoneCatalogLinksOf}'), findsOneWidget);
+    await tester.tap(find.text(S.phoneCatalogTabsLinks));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(1080, 60000); // tall enough that the whole list is built
+    await tester.pumpAndSettle();
+    expect(find.text(S.phoneBankNewestOnly), findsOneWidget);
+  });
+
+  testWidgets('a link with a long account and a long reason does not overflow at twice the text size', (tester) async {
+    final api = catalogApi();
+    final long = 'حساب_طويل_جدا_' * 6;
+    api.doors[linksKey] = {'links': [link('L2', account: long)]};
+    api.doors['/api/jobs/downloads?limit=200'] = {'notDownloaded': [dl('L2', 'failed', reason: 'سبب طويل ' * 20)], 'links': [dl('L2', 'failed', reason: 'سبب طويل ' * 20)]};
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await openLinks(tester, api);
+    await tester.tap(find.text('L2'));
+    await tester.pumpAndSettle();
+    tester.view.physicalSize = const Size(1080, 12000); // tall enough that the whole sheet is built
+    await tester.pumpAndSettle();
+    expect(find.text(S.phoneCatalogWhy), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an open sheet closes when the session ends', (tester) async {
+    await openLinks(tester, catalogApi());
+    await tester.tap(find.text('L2'));
+    await tester.pumpAndSettle();
+    expect(find.text(S.phoneCatalogUrl), findsOneWidget);
+    final container = ProviderScope.containerOf(tester.element(find.byType(NavigationBar)));
+    await container.read(sessionProvider.notifier).signOut();
+    await tester.pumpAndSettle();
+    expect(find.text(S.loginSubmit), findsOneWidget);
+    expect(find.text(S.phoneCatalogUrl), findsNothing);
   });
 }

@@ -524,7 +524,8 @@ abstract final class S {
   static const String phoneCatalogNoProducts = 'ما في منتجات لسا';
   static const String phoneCatalogNoLinks = 'ما في روابط لسا';
   static const String phoneCatalogLinksOf = 'روابط';
-  static const String phoneCatalogNoProduct = 'بلا منتج';
+  static const String phoneCatalogUpdated = 'آخر تحديث';
+  static const String phoneCatalogNoDownload = 'ما انطلب تنزيل لهالرابط لسا';
   static const String phoneCatalogAccount = 'الحساب';
   static const String phoneCatalogUrl = 'الرابط';
   static const String phoneCatalogFoundBy = 'جابه';
