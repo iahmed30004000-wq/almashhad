@@ -333,16 +333,13 @@ export function createJobs({ pool, settings, types, notify = null }) {
      */
     async downloads({ limit } = {}) {
       const n = Number.isFinite(limit) ? Math.min(Math.max(limit, 1), MAX_LIST) : MAX_LIST;
-      const rows = (
-        await pool.query(
-          "SELECT * FROM (SELECT DISTINCT ON (payload->>'source') payload->>'source' AS link, id, status, hand_kind, hand_reason, attempts, put_at, finished_at FROM job WHERE type = 'download' AND payload ? 'source' ORDER BY payload->>'source', put_at DESC, id) l ORDER BY put_at DESC LIMIT $1",
-          [n],
-        )
-      ).rows;
-      const stateOf = (r) => (r.status === 'done' ? 'done' : r.status === 'running' ? 'running' : r.status === 'queued' ? 'queued' : r.status === 'canceled' ? 'canceled' : r.hand_kind === 'stuck' ? 'stuck' : 'failed');
-      const links = rows.map((r) => ({ link: r.link, state: stateOf(r), reason: r.status === 'needs_hand' && r.hand_kind === 'failed' ? (r.hand_reason ?? null) : null, attempts: r.attempts, jobId: r.id, at: r.finished_at ?? r.put_at }));
+      // آخر شغلة لكل رابط (الفهرس job_download_src_idx)، والحالة بالقاعدة عشان العدّ يشمل كل الروابط مش بس الأحدث
+      const LATEST = "SELECT DISTINCT ON (payload->>'source') payload->>'source' AS link, id, status, hand_kind, hand_reason, attempts, put_at, finished_at, CASE WHEN status = 'needs_hand' AND hand_kind = 'stuck' THEN 'stuck' WHEN status = 'needs_hand' THEN 'failed' ELSE status END AS state FROM job WHERE type = 'download' AND payload ? 'source' ORDER BY payload->>'source', put_at DESC, id DESC";
       const counts = { queued: 0, running: 0, done: 0, failed: 0, stuck: 0, canceled: 0 };
-      for (const l of links) counts[l.state] += 1;
+      for (const r of (await pool.query(`WITH l AS (${LATEST}) SELECT state, count(*)::int AS n FROM l GROUP BY state`)).rows) counts[r.state] = r.n;
+      // اللي ما نزل أول (ما بيطيح برّا الحدّ مهما كثرت الروابط)، وبعدها الأحدث
+      const rows = (await pool.query(`WITH l AS (${LATEST}) SELECT * FROM l ORDER BY (state IN ('failed', 'stuck', 'canceled')) DESC, put_at DESC LIMIT $1`, [n])).rows;
+      const links = rows.map((r) => ({ link: r.link, state: r.state, reason: r.state === 'failed' ? (r.hand_reason ?? null) : null, attempts: r.attempts, jobId: r.id, at: r.finished_at ?? r.put_at }));
       return { counts, notDownloaded: links.filter((l) => l.state === 'failed' || l.state === 'stuck' || l.state === 'canceled'), links };
     },
 

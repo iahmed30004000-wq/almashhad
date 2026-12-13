@@ -82,6 +82,7 @@ export const T = {
       none: 'ما وصلت حالة التنزيل',
       states: { queued: 'بالطابور', running: 'عم ينزل', done: 'نزل', failed: 'فشل', stuck: 'علق', canceled: 'انلغى' } as Record<string, string>,
       failedTitle: (n: number) => `ما نزلوا (${n})`,
+      more: (n: number) => `وكمان ${n}`,
     },
     handTitle: 'بدّها إيد',
     noHand: 'ما في شغلة بدّها إيد',

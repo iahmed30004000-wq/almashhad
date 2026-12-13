@@ -109,7 +109,7 @@ export function buildBoardPanel(): BoardPanel {
       guess ? cardsFor(guess) : Promise.resolve(null), // البطاقات والأعداد بنفس الدفعة (مش بعدها)
       call<DownloadState>('GET', '/api/jobs/downloads'),
     ]);
-    failedLoad = !(s.body && h.body && r.body && k.body && pc.body && gp.body);
+    failedLoad = !(s.body && h.body && r.body && k.body && pc.body && gp.body && dw.body);
     if (s.body) summary = s.body.summary;
     if (h.body) hand = h.body.jobs;
     if (dw.body) dl = dw.body;
@@ -158,7 +158,8 @@ export function buildBoardPanel(): BoardPanel {
     if (dl.notDownloaded.length) {
       box.append(el('p', { class: 'hint warn', text: D.failedTitle(dl.notDownloaded.length) }));
       const ul = el('ul', { class: 'conn-unlinked' });
-      for (const l of dl.notDownloaded.slice(0, DL_SHOWN)) ul.append(el('li', { text: `${l.link} — ${D.states[l.state] ?? l.state}${l.reason ? `: ${l.reason}` : ''}` }));
+      for (const l of dl.notDownloaded.slice(0, DL_SHOWN)) ul.append(el('li', { dir: 'auto', text: `${l.link} — ${D.states[l.state] ?? l.state}${l.reason ? `: ${l.reason}` : ''}` }));
+      if (dl.notDownloaded.length > DL_SHOWN) ul.append(el('li', { text: D.more(dl.notDownloaded.length - DL_SHOWN) }));
       box.append(ul);
     }
     return box;
