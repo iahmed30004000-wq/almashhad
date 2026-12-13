@@ -1,0 +1,41 @@
+{
+  "_": "باب «جاهز» (mashhad-ready.v1، docs/MASHHAD_READY.md): شو خلّصو المنفّذين. بيانات مش كود. doers: اسم المنفّذ بالباب ← أسماء المفاتيح (tokens) اللي بتشتغل باسمه (اسم المفتاح بدون #المعرّف)؛ ميوز ما إلو قناة لسا فبيرجّع فاضي. kinds: نوع العنصر ← أنواع القطع من piecetypes.json. القطعة رقمها P + رقمها بالمشهد؛ الفيديو النهائي رقمه رمز المنتج + _ + رمز الفيديو (V001)؛ السيناريو رقمه مرجع شغلته. videoStates: حالات التركيبة اللي مونتاجها خلص (بتصير فيديو نهائي). pageSize: عدد الصفوف بالصفحة (حد تقني، الحد الأقصى للرد بالعقد 20000).",
+  "doers": {
+    "hermes": {
+      "tokens": [
+        "hermes"
+      ]
+    },
+    "claude": {
+      "tokens": [
+        "claude-board"
+      ]
+    },
+    "muse": {
+      "tokens": [
+        "muse"
+      ]
+    }
+  },
+  "kinds": {
+    "clip": [
+      "product_clip",
+      "explain_scene",
+      "intrusive_related"
+    ],
+    "hook": [
+      "hook_related",
+      "hook_unrelated"
+    ],
+    "voice": [
+      "voiceover"
+    ]
+  },
+  "pageSize": 500,
+  "videoStates": [
+    "review",
+    "done",
+    "golden",
+    "closed"
+  ]
+}

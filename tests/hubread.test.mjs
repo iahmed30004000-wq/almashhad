@@ -91,6 +91,7 @@ describe('قارئ الميديا باير (hub-read.v1)', () => {
 
   it('الباب اللي ما نزل (404) مش عطل؛ والرفض والحد والتحويل والرد الغلط أخطاء واضحة', async () => {
     expect(await make({ answer: reply(404, '') }).hub.videos({})).toEqual({ linked: true, available: false, reason: 'not_ready' });
+    expect(await make({ answer: reply(501, '') }).hub.testResults({})).toEqual({ linked: true, available: false, reason: 'not_built' }); // 501 = لسا ما انبنى، مش عطل
     const err = async (answer) => make({ answer }).hub.videos({}).catch((e) => [e.status, e.message]);
     expect(await err(reply(401, ''))).toEqual([502, 'hub_denied']);
     expect(await err(reply(403, ''))).toEqual([502, 'hub_denied']);

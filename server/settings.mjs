@@ -31,6 +31,7 @@ export const DEFS = [
   { key: 'golden.maxBatchesWithout', def: 3, min: 1, max: 50, sessionOnly: true }, // كم دفعة محكومة بلا ولا ذهبية قبل ما التخطيط يوقف ويسألك
   { key: 'bank.clipRedoMax', def: 3, min: 0, max: 20, sessionOnly: true }, // كم مرة بتنطلب لقطة فلو بدال اللقطة الراسبة قبل ما نوقف
   { key: 'bank.capCta', def: 20, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للـCTA
+  { key: 'ready.callsPerMinute', def: 30, min: 1, max: 600, sessionOnly: true }, // حد نداءات باب «جاهز» بالدقيقة لكل مفتاح (العقد: 30)
   { key: 'sync.lookbackDays', def: 14, min: 1, max: 180, sessionOnly: true }, // كم يوم لورا بتسحب نتائج الإعلانات بكل مرة (الأرقام بتنضج بعد أيام فبنعيد سحب الأخيرة)
   { key: 'hub.cacheSeconds', def: 300, min: 0, max: 3600, sessionOnly: true }, // كم ثانية بنخزّن رد الميديا باير (بنك الفيديو والنتائج) قبل ما نسأل من جديد؛ 0 = كل مرة
 ];

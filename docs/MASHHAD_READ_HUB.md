@@ -21,7 +21,7 @@
 ## شو بيرجع
 - الصفوف بتنتقّى بقايمة حقول صريحة (حقل غريب بيطلع برّا). الصف التالف بيتشال وبيتعدّ بـ`skipped` (بيجمع عدّهم وعدّنا).
 - الناقص `null` مش صفر (`confirmedOrders` · `verdict` · `decidedOn` · `basis` · التواريخ).
-- الباب اللي ما نزل عندهم (404) = `{ linked: true, available: false, reason: "not_ready" }` مش عطل.
+- الباب اللي ما نزل عندهم (404) = `reason: "not_ready"`، والباب الموجود بس لسا ما انبنى (501، مثل نتائج التيست قبل جدول الحكم) = `reason: "not_built"`؛ الاتنين `available:false` مش عطل. 404 = `{ linked: true, available: false, reason: "not_ready" }` مش عطل.
 - أخطاء (502): `hub_denied` (401/403) · `hub_throttled` (429) · `hub_error` (غير 200، وشامل التحويل: ما بنتبعه) · `hub_unreachable` · `hub_private_address` · `hub_too_big` · `hub_bad_answer` (مش JSON أو نسخة مش `hub-read.v1`) · `hub_bad_url` (العنوان المخزّن مش https).
 
 ## الأمان

@@ -19,6 +19,7 @@ import { createMcp } from './mcp.mjs';
 import { createPieces } from './pieces.mjs';
 import { createBank } from './bank.mjs';
 import { createHubRead } from './hubread.mjs';
+import { createReady } from './ready.mjs';
 import { createNotify } from './notify.mjs';
 import { API_PREFIXES, principalOfSession, route } from './api.mjs';
 
@@ -119,7 +120,7 @@ const sameOriginJson = (req) => isJson(req) && sameOrigin(req);
  * options.auth: مخرجات createAuth أو null (بدون دخول: تطوير وفحص المتصفح). options.pool: للـ health.
  * بدون auth الموقع مفتوح؛ وبالإنتاج loadConfig بيمنع هالحالة إلا بـ ALLOW_OPEN=1.
  */
-export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null, adsync = null, google = null, jobs = null, mcp = null, pieces = null, bank = null, hub = null } = {}) {
+export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null, adsync = null, google = null, jobs = null, mcp = null, pieces = null, bank = null, ready = null, hub = null } = {}) {
   let dbCache = { at: 0, v: 'off' };
   const dbState = async () => {
     if (!pool) return 'off';
@@ -223,6 +224,7 @@ export function createApp({ auth = null, pool = null, trustProxy = false, settin
             mcp,
             pieces,
             bank,
+            ready,
             hub,
             body: async (limit) => {
               try {
@@ -324,6 +326,15 @@ export async function startFromEnv(env = process.env) {
   }
   const pieces = createPieces({ pool, jobs, types: pieceTypes });
   const bank = createBank({ pool, settings, jobs, types: pieceTypes });
+  const readyTypes = JSON.parse(await readFile(join(here, 'readytypes.json'), 'utf8'));
+  for (const [kind, list] of Object.entries(readyTypes.kinds)) {
+    if (!['clip', 'hook', 'voice'].includes(kind) || !list.every((t) => Object.hasOwn(pieceTypes.types, t))) throw new Error(`readytypes.json: نوع قطعة مش معروف بـ${kind}`);
+  }
+  if (!Number.isInteger(readyTypes.pageSize) || readyTypes.pageSize < 1 || !Array.isArray(readyTypes.videoStates) || !readyTypes.videoStates.every((x) => typeof x === 'string') || !pieceTypes.video || typeof pieceTypes.video.prefix !== 'string' || !Number.isInteger(pieceTypes.video.digits)) throw new Error('readytypes.json: حجم الصفحة أو حالات الفيديو أو ترقيم الفيديو غلط');
+  for (const [name, d] of Object.entries(readyTypes.doers)) {
+    if (!Array.isArray(d.tokens) || !d.tokens.every((n) => typeof n === 'string' && n)) throw new Error(`readytypes.json: المنفّذ ${name} بدون أسماء مفاتيح`);
+  }
+  const ready = createReady({ pool, types: readyTypes, pieceTypes, settings });
   const hub = createHubRead({ vault, settings });
   const mcp = createMcp({ jobs, pieces, bank, version, roles: types.roles });
   for (const r of Object.values(types.roles)) {
@@ -343,7 +354,7 @@ export async function startFromEnv(env = process.env) {
     });
   }, SWEEP_MS);
   sweeper.unref();
-  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync, google, jobs, mcp, pieces, bank, hub }), pool, auth, config, settings, tokens, links, vault, google, importer, adsync, jobs, mcp, pieces, hub, sweeper };
+  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync, google, jobs, mcp, pieces, bank, ready, hub }), pool, auth, config, settings, tokens, links, vault, google, importer, adsync, jobs, mcp, pieces, ready, hub, sweeper };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

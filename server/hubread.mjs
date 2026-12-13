@@ -127,8 +127,8 @@ export function createHubRead({ vault, settings, get = httpsGet, now = () => Dat
     } catch (e) {
       throw upstream(e?.code === 'mediabuyer_private_address' ? 'hub_private_address' : e?.code === 'mediabuyer_too_big' ? 'hub_too_big' : 'hub_unreachable');
     }
-    if (res.status === 404) {
-      const body = { linked: true, available: false, reason: 'not_ready' }; // الباب (H4) لسا ما نزل عندهم: بنخزّنها كمان حتى شاشة بتسأل كتير ما تتعدّى حدّهم
+    if (res.status === 404 || res.status === 501) {
+      const body = { linked: true, available: false, reason: res.status === 501 ? 'not_built' : 'not_ready' }; // 501 = الباب موجود بس لسا ما انبنى (مثل نتائج التيست قبل جدول الحكم) // الباب (H4) لسا ما نزل عندهم: بنخزّنها كمان حتى شاشة بتسأل كتير ما تتعدّى حدّهم
       store(key, body);
       return body;
     }
