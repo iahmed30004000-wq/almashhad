@@ -6,6 +6,7 @@ import { T } from '../i18n/ar';
 import { clear, el } from './dom';
 import { buildConnectPanel, type ConnectPanel } from './connectPanel';
 import { buildBoardPanel, type BoardPanel } from './boardPanel';
+import { buildHubPanel, type HubPanel } from './hubPanel';
 
 export interface ServerSetting {
   key: string;
@@ -40,6 +41,7 @@ export class SettingsPanel {
   private ownApi: OwnPagesApi | null = null;
   private connect: ConnectPanel | null = null;
   private board: BoardPanel | null = null;
+  private hub: HubPanel | null = null;
   private server: ServerSetting[] | null = null;
   private saveServer: ((key: string, value: number) => Promise<boolean>) | null = null;
   onClose: () => void = () => {};
@@ -64,6 +66,7 @@ export class SettingsPanel {
     this.sync();
     this.connect?.start();
     this.board?.start();
+    this.hub?.start();
   }
   hide(): void {
     this.root.classList.remove('open');
@@ -71,6 +74,7 @@ export class SettingsPanel {
     this.root.setAttribute('aria-hidden', 'true');
     this.connect?.stop();
     this.board?.stop();
+    this.hub?.stop();
   }
   get open(): boolean {
     return this.root.classList.contains('open');
@@ -115,6 +119,7 @@ export class SettingsPanel {
     if (this.ownPages && this.ownApi) this.body.append(this.ownBox(this.ownPages, this.ownApi));
     if (this.connect) this.body.append(this.connect.root);
     if (this.board) this.body.append(this.board.root);
+    if (this.hub) this.body.append(this.hub.root);
     if (this.server && this.saveServer) this.body.append(this.serverBox(this.server, this.saveServer));
     if (this.account) this.body.append(this.accountBox(this.account));
   }
@@ -131,12 +136,15 @@ export class SettingsPanel {
     if (!on) {
       this.connect?.stop();
       this.board?.stop();
+      this.hub?.stop();
     }
     this.connect = on ? (this.connect ?? buildConnectPanel()) : null;
     this.board = on ? (this.board ?? buildBoardPanel()) : null;
+    this.hub = on ? (this.hub ?? buildHubPanel()) : null;
     if (on && this.open) {
       this.connect?.start();
       this.board?.start();
+      this.hub?.start();
     }
     if (!this.root.contains(document.activeElement)) this.sync();
   }
