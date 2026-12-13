@@ -6,6 +6,7 @@ import { recordEvent } from './events.mjs';
 const BAD_INPUT = 422; // تقني: رموز HTTP للأخطاء المعروفة
 const NOT_FOUND = 404; // تقني: رمز HTTP
 const CONFLICT = 409; // تقني: رمز HTTP
+const INTERNAL = 500; // تقني: رمز HTTP
 const FORBIDDEN = 403; // تقني: رمز HTTP
 const REF_RE = /^[A-Za-z0-9._-]{1,100}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -237,7 +238,10 @@ export function createJobs({ pool, settings, types, notify = null }) {
         const open = cur.status === 'running' || (cur.status === 'needs_hand' && cur.hand_kind === 'stuck');
         if (cur.taken_by !== actor || !open) throw err(CONFLICT, 'not_yours');
         if (!url && def(cur.type)?.driveRequired) throw err(BAD_INPUT, 'drive_url_required');
-        if (gate && def(cur.type)?.gate) await gate.before(c, { id, type: cur.type });
+        if (def(cur.type)?.gate) {
+          if (!gate) throw err(INTERNAL, 'gate_missing'); // ما بنفتح البوابة بصمت لو انقطع تركيبها
+          await gate.before(c, { id, type: cur.type });
+        }
         const r = (await c.query("UPDATE job SET status = 'done', finished_at = now(), drive_url = $2, result = $3, progress = NULL, hand_kind = NULL, hand_reason = NULL, hand_at = NULL WHERE id = $1 RETURNING *", [id, url || null, clip(result ?? '', MAX_RESULT) || null])).rows[0];
         await recordEvent(c, { actor, verb: 'job.finish', entity: 'job', entityId: id, summary: `${r.type}${r.ref ? ` ${r.ref}` : ''}` });
         if (gate && def(r.type)?.gate && gate.after) await gate.after(c, { id, type: r.type });
@@ -312,6 +316,7 @@ export function createJobs({ pool, settings, types, notify = null }) {
         const r = (await c.query("UPDATE job SET status = 'done', finished_at = now(), drive_url = $2, result = $3, taken_by = NULL, hand_kind = NULL, hand_reason = NULL, hand_at = NULL WHERE id = $1 AND status = 'needs_hand' RETURNING *", [id, url || null, clip(result ?? '', MAX_RESULT) || null])).rows[0];
         if (!r) throw err(NOT_FOUND, 'not_found');
         await recordEvent(c, { actor, verb: 'job.done_by_hand', entity: 'job', entityId: id, summary: r.type });
+        if (gate && def(r.type)?.gate && gate.after) await gate.after(c, { id, type: r.type }); // أحمد سكّرها بإيده: بتتخطى الفحص بس التركيبة بتتقدّم لـ«بيستنى مشاهدة»
         return view(r, { full: true });
       });
     },

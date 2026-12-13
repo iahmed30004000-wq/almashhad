@@ -15,6 +15,8 @@ export const principalOfSession = (email) => ({ kind: 'session', name: email, sc
 const fail = (status, error) => ({ status, body: { error } });
 
 /** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
+const MCP_BODY = 40960; // تقني: حد جسم طلب MCP بالبايت (نص سيناريو 6000 حرف عربي، حتى 6 بايت للحرف لو انهرب)؛ باقي الطلبات 4096
+
 export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp, pieces, bank }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
@@ -151,7 +153,7 @@ export async function route({ method, path, query, principal, body, settings, to
     if (sessionOnly) return fail(403, 'forbidden'); // البوابة للوكلاء بمفاتيحهم، مش لجلسة المتصفح
     let msg;
     try {
-      msg = await body();
+      msg = await body(MCP_BODY);
     } catch (e) {
       return mcp.parseError(e.status === 413); // JSON-RPC بكل الحالات
     }

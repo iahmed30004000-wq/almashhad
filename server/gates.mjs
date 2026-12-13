@@ -97,7 +97,8 @@ export function createGates({ pool, settings, jobs }) {
       async before(c, { id, type }) {
         const kind = GATE_KIND[type];
         if (!kind || !jobs.gate(type)) return;
-        const ok = (await c.query('SELECT ok FROM job_check WHERE job_id = $1 AND kind = $2', [id, kind])).rows[0]?.ok;
+        // الفحص لازم يكون من أخذة الشغلة الحالية (بعد إعادة للطابور أو تحويل لبديل بيلزم فحص جديد)
+        const ok = (await c.query('SELECT jc.ok FROM job_check jc JOIN job j ON j.id = jc.job_id WHERE jc.job_id = $1 AND jc.kind = $2 AND jc.at >= j.taken_at', [id, kind])).rows[0]?.ok;
         if (ok !== true) throw err(CONFLICT, `${kind}_unchecked`);
       },
       async after(c, { id, type }) {
@@ -113,18 +114,22 @@ export function createGates({ pool, settings, jobs }) {
         const body = text.normalize('NFKC').trim();
         if (body.length < BODY_MIN || body.length > BODY_MAX) throw err(BAD_INPUT, 'bad_text');
         if (looksPhone(body)) throw err(BAD_INPUT, 'customer_data');
-        const max = await settings.get('scenario.maxSimilarityPct');
+        const [max, maxChecks] = await Promise.all([settings.get('scenario.maxSimilarityPct'), settings.get('scenario.maxChecks')]);
+        const tries = Number((await c.query("SELECT detail->>'attempts' AS n FROM job_check WHERE job_id = $1", [jobId])).rows[0]?.n ?? 0) + 1;
+        if (tries > maxChecks) throw err(CONFLICT, 'too_many_checks'); // حلقة فحص: بتوقف وبتصير «بدّه إيد» بالعلوق
         const code = j.payload?.product ?? null;
         const pid = code ? (await c.query('SELECT id FROM product WHERE lower(code) = lower($1)', [String(code)])).rows[0]?.id ?? null : null;
+        if (code && !pid) throw err(BAD_INPUT, 'bad_product');
+        await c.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`scenario:${pid ?? 'general'}`]); // فحصين بنفس اللحظة لنفس المنتج: واحد ورا التاني
         const mine = shingles(body);
         let top = { pct: 0, ref: null };
-        const prev = (await c.query('SELECT st.body, j.ref FROM scenario_text st JOIN job j ON j.id = st.job_id WHERE st.job_id <> $1 AND st.product_id IS NOT DISTINCT FROM $2 ORDER BY st.created_at DESC LIMIT $3', [jobId, pid, COMPARE_LAST])).rows;
+        const prev = (await c.query(`SELECT st.body, j.ref FROM scenario_text st JOIN job j ON j.id = st.job_id WHERE st.job_id <> $1 AND j.status <> 'canceled' AND ${pid ? 'st.product_id = $2' : 'st.product_id IS NULL AND $2::uuid IS NULL'} ORDER BY st.created_at DESC LIMIT $3`, [jobId, pid, COMPARE_LAST])).rows; // تقني: رقم $3 معامل SQL
         for (const r of prev) {
           const pct = similarity(mine, shingles(r.body));
           if (pct > top.pct) top = { pct, ref: r.ref };
         }
         const ok = top.pct <= max; // «أعلى تشابه مسموح»: المساواة مسموحة
-        await saveCheck(c, jobId, 'scenario', ok, { similarityPct: top.pct, max });
+        await saveCheck(c, jobId, 'scenario', ok, { similarityPct: top.pct, max, attempts: tries });
         if (ok) await c.query('INSERT INTO scenario_text (job_id, product_id, body) VALUES ($1, $2, $3) ON CONFLICT (job_id) DO UPDATE SET body = EXCLUDED.body, product_id = EXCLUDED.product_id, created_at = now()', [jobId, pid, body]);
         else await c.query('DELETE FROM scenario_text WHERE job_id = $1', [jobId]);
         await recordEvent(c, { actor, verb: 'gate.scenario', entity: 'job', entityId: jobId, summary: `${ok ? 'ok' : 'similar'} ${top.pct}%` });
@@ -147,12 +152,14 @@ export function createGates({ pool, settings, jobs }) {
     /** فحص لقطة فلو: pass بيسمح بإنهاء الشغلة؛ fail بيسحب اللقطة وبيطلب بدالها (حد أعلى bank.clipRedoMax، بعده «بدّه إيد»). */
     checkClip: ({ jobId, pieceId, verdict, reason }, actor) =>
       tx(async (c) => {
-        await owned(c, jobId, actor, 'clip');
+        const job = await owned(c, jobId, actor, 'clip');
+        if ((await c.query('SELECT 1 FROM job_check WHERE job_id = $1', [jobId])).rowCount) throw err(CONFLICT, 'already_checked'); // حكم واحد لكل شغلة فحص
         if (verdict !== 'pass' && verdict !== 'fail') throw err(BAD_INPUT, 'bad_verdict');
         if (typeof pieceId !== 'string' || !UUID.test(pieceId)) throw err(NOT_FOUND, 'not_found');
-        const pc = (await c.query("SELECT p.id, p.type, p.source, p.state, pr.code, COALESCE((SELECT (j.payload->>'redo')::int FROM job j WHERE j.id = p.job_id), 0) AS redo FROM piece p LEFT JOIN product pr ON pr.id = p.product_id WHERE p.id = $1 FOR UPDATE OF p", [pieceId])).rows[0];
+        const pc = (await c.query("SELECT p.id, p.type, p.source, p.state, pr.code, p.job_id IS NULL AS orphan, COALESCE((SELECT (j.payload->>'redo')::int FROM job j WHERE j.id = p.job_id), 0) AS redo FROM piece p LEFT JOIN product pr ON pr.id = p.product_id WHERE p.id = $1 FOR UPDATE OF p", [pieceId])).rows[0];
         if (!pc || pc.state !== 'ready') throw err(NOT_FOUND, 'not_found');
         if (pc.source !== 'ai') throw err(BAD_INPUT, 'not_an_ai_piece');
+        if (!job.payload?.product || String(job.payload.product).toLowerCase() !== String(pc.code ?? '').toLowerCase()) throw err(BAD_INPUT, 'product_mismatch'); // شغلة الفحص لازم تحمل منتجها (payload.product) واللقطة من نفس المنتج
         if (verdict === 'pass') {
           await saveCheck(c, jobId, 'clip', true, { verdict });
           await recordEvent(c, { actor, verb: 'gate.clip', entity: 'piece', entityId: pieceId, summary: 'pass' });
@@ -163,15 +170,22 @@ export function createGates({ pool, settings, jobs }) {
         const max = await settings.get('bank.clipRedoMax');
         await c.query("UPDATE piece SET state = 'retired' WHERE id = $1", [pieceId]);
         await c.query("UPDATE combo SET state = 'canceled' WHERE state = 'planned' AND id IN (SELECT combo_id FROM combo_piece WHERE piece_id = $1)", [pieceId]); // خطط مخطّطة فيها اللقطة بتنلغى
-        if (pc.redo + 1 > max) {
+        const used = (await c.query("SELECT count(*)::int AS n FROM combo WHERE state IN ('queued', 'review') AND id IN (SELECT combo_id FROM combo_piece WHERE piece_id = $1)", [pieceId])).rows[0].n; // منطلقة أو بيستنى مشاهدة: بتنخبّر أحمد
+        if (pc.orphan || pc.redo + 1 > max) { // قطعة بلا شغلة أصل: ما منعرف عدّاد إعادتها فبنعاملها كواصلة للحد
           await saveCheck(c, jobId, 'clip', true, { verdict, redo: 'limit' });
           await recordEvent(c, { actor, verb: 'gate.clip', entity: 'piece', entityId: pieceId, summary: 'fail redo_limit' });
-          return { ok: false, retired: true, requeued: false, reason: 'redo_limit' }; // الشغلة بتنهي بنتيجة «راسبة»؛ الناقص بيظهر باللوحة وأحمد بيقرّر
+          return { ok: false, retired: true, requeued: false, reason: 'redo_limit', usedInCombos: used }; // الشغلة بتنهي بنتيجة «راسبة»؛ الناقص بيظهر باللوحة وأحمد بيقرّر
         }
-        await jobs.put({ type: 'flow_clip', ref: `redo-${pc.code ?? 'general'}-${pc.type}`.slice(0, 100), payload: { ...(pc.code ? { product: pc.code } : {}), piece_type: pc.type, count: 1, redo: pc.redo + 1 } }, actor, c); // تقني: طول المرجع الأقصى
+        try {
+          await jobs.put({ type: 'flow_clip', ref: `redo-${pc.code ?? 'general'}-${pc.type}`.slice(0, 100), payload: { ...(pc.code ? { product: pc.code } : {}), piece_type: pc.type, count: 1, redo: pc.redo + 1 } }, actor, c); // تقني: طول المرجع الأقصى
+        } catch (e) {
+          if (e.message !== 'too_many') throw e; // اللوحة ممتلئة: بنسجّل الحكم والسحب وما بنطلب بدالها
+          await saveCheck(c, jobId, 'clip', true, { verdict, redo: 'board_full' });
+          return { ok: false, retired: true, requeued: false, reason: 'board_full', usedInCombos: used };
+        }
         await saveCheck(c, jobId, 'clip', true, { verdict, redo: pc.redo + 1 });
         await recordEvent(c, { actor, verb: 'gate.clip', entity: 'piece', entityId: pieceId, summary: `fail requeued ${pc.redo + 1}` });
-        return { ok: false, retired: true, requeued: true, redo: pc.redo + 1 };
+        return { ok: false, retired: true, requeued: true, redo: pc.redo + 1, usedInCombos: used };
       }),
   };
 }

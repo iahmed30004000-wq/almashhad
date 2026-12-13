@@ -199,13 +199,12 @@ describe.skipIf(!DB)('بوابات الجودة على قاعدة', () => {
   it('فحص اللقطة: pass بيسمح، fail بيسحب اللقطة وبيطلب بدالها بحد أعلى', async () => {
     await reset();
     await set('bank.clipRedoMax', 1);
-    const prod = (await pool.query("SELECT id FROM product WHERE code = 'GT01'")).rows[0].id;
     // شغلة فلو أصلية بتطلّع لقطة ai
     await jobs.put({ type: 'flow_clip', ref: 'F-1', payload: { product: 'GT01', piece_type: 'product_clip', count: 1 } }, 'test');
     const f = await takeOf(claude, 'flow_clip');
     const pc = (await rpc(claude, 'add_piece', { job_id: f.id, type: 'product_clip', drive_url: 'https://drive.google.com/file/d/clip1/view' })).v;
     expect(pc.source).toBe('ai');
-    await jobs.put({ type: 'clip_check', ref: 'C-1' }, 'test');
+    await jobs.put({ type: 'clip_check', ref: 'C-1', payload: { product: 'GT01' } }, 'test');
     const c1 = await takeOf(claude, 'clip_check');
     expect((await rpc(claude, 'finish_work', { id: c1.id })).v).toBe('clip_unchecked');
     expect((await rpc(claude, 'check_clip', { job_id: c1.id, piece_id: pc.id, verdict: 'maybe' })).v).toBe('bad_verdict');
@@ -220,7 +219,7 @@ describe.skipIf(!DB)('بوابات الجودة على قاعدة', () => {
     // اللقطة البديلة بترث العدّاد؛ لو رسبت وحد الإعادة 1: بتنسحب بدون طلب جديد
     const f2 = await takeOf(claude, 'flow_clip');
     const pc2 = (await rpc(claude, 'add_piece', { job_id: f2.id, type: 'product_clip', drive_url: 'https://drive.google.com/file/d/clip2/view' })).v;
-    await jobs.put({ type: 'clip_check', ref: 'C-2' }, 'test');
+    await jobs.put({ type: 'clip_check', ref: 'C-2', payload: { product: 'GT01' } }, 'test');
     const c2 = await takeOf(claude, 'clip_check');
     expect((await rpc(claude, 'check_clip', { job_id: c2.id, piece_id: pc2.id, verdict: 'fail', reason: 'تشوّه باليد' })).v).toMatchObject({ ok: false, retired: true, requeued: false, reason: 'redo_limit' });
     expect((await pool.query("SELECT count(*)::int AS n FROM job WHERE type = 'flow_clip' AND status = 'queued'")).rows[0].n).toBe(0);
@@ -228,7 +227,7 @@ describe.skipIf(!DB)('بوابات الجودة على قاعدة', () => {
     await set('bank.clipRedoMax', 3);
     await seed('GT01', 'product_clip', 1, 'real1');
     const real = (await pool.query("SELECT id FROM piece WHERE source = 'real' AND state = 'ready'")).rows[0].id;
-    await jobs.put({ type: 'clip_check', ref: 'C-3' }, 'test');
+    await jobs.put({ type: 'clip_check', ref: 'C-3', payload: { product: 'GT01' } }, 'test');
     const c3 = await takeOf(claude, 'clip_check');
     expect((await rpc(claude, 'check_clip', { job_id: c3.id, piece_id: real, verdict: 'pass' })).v).toBe('not_an_ai_piece');
     await jobs.put({ type: 'flow_clip', ref: 'F-3', payload: { product: 'GT01', piece_type: 'product_clip', count: 1 } }, 'test');
@@ -236,7 +235,77 @@ describe.skipIf(!DB)('بوابات الجودة على قاعدة', () => {
     const pc3 = (await rpc(claude, 'add_piece', { job_id: f3.id, type: 'product_clip', drive_url: 'https://drive.google.com/file/d/clip3/view' })).v;
     expect((await rpc(claude, 'check_clip', { job_id: c3.id, piece_id: pc3.id, verdict: 'pass' })).v).toEqual({ ok: true });
     expect((await rpc(claude, 'finish_work', { id: c3.id })).v).toMatchObject({ status: 'done' });
-    expect(prod).toBeTruthy();
+  });
+
+  it('حمايات: نص سيناريو طويل بالعربي يمرّ من الباب، حد الفحوصات، منتج مجهول، وفحص لقطة بمنتج غلط أو حكم تاني', async () => {
+    await reset();
+    await pool.query('DELETE FROM scenario_text');
+    const words = Array.from({ length: 900 }, (_, i) => `كلمة${String.fromCharCode(0x0627 + (i % 26))}${String.fromCharCode(0x0627 + ((i * 7) % 26))}`);
+    const long = words.join(' ').slice(0, 5000); // ~10 كيلوبايت بـUTF-8 (فوق حد 4096 العادي)
+    await jobs.put({ type: 'scenario', ref: 'S-9', payload: { product: 'GT01' } }, 'test');
+    const t = await takeOf(hermes, 'scenario');
+    expect((await rpc(hermes, 'check_scenario', { job_id: t.id, text: long })).v.ok).toBe(true);
+    await set('scenario.maxChecks', 2);
+    expect((await rpc(hermes, 'check_scenario', { job_id: t.id, text: `${SC1} مرة تانية` })).v.ok).toBe(true);
+    expect((await rpc(hermes, 'check_scenario', { job_id: t.id, text: SC_DIFF })).v).toBe('too_many_checks');
+    await set('scenario.maxChecks', 10);
+    await jobs.put({ type: 'scenario', ref: 'S-10', payload: { product: 'NOPE1' } }, 'test');
+    const t2 = await takeOf(hermes, 'scenario');
+    expect((await rpc(hermes, 'check_scenario', { job_id: t2.id, text: SC1 })).v).toBe('bad_product');
+    // لقطة: منتج غلط وحكم تاني
+    await jobs.put({ type: 'flow_clip', ref: 'F-9', payload: { product: 'GT02', piece_type: 'product_clip', count: 1 } }, 'test');
+    const f = await takeOf(claude, 'flow_clip');
+    const pc = (await rpc(claude, 'add_piece', { job_id: f.id, type: 'product_clip', drive_url: 'https://drive.google.com/file/d/clip9/view' })).v;
+    await jobs.put({ type: 'clip_check', ref: 'C-9', payload: { product: 'GT01' } }, 'test');
+    const c = await takeOf(claude, 'clip_check');
+    expect((await rpc(claude, 'check_clip', { job_id: c.id, piece_id: pc.id, verdict: 'pass' })).v).toBe('product_mismatch');
+    expect((await pool.query('SELECT state FROM piece WHERE id = $1', [pc.id])).rows[0].state).toBe('ready');
+    await jobs.put({ type: 'clip_check', ref: 'C-10', payload: { product: 'GT02' } }, 'test');
+    const c2 = await takeOf(claude, 'clip_check');
+    expect((await rpc(claude, 'check_clip', { job_id: c2.id, piece_id: pc.id, verdict: 'pass' })).v).toEqual({ ok: true });
+    expect((await rpc(claude, 'check_clip', { job_id: c2.id, piece_id: pc.id, verdict: 'fail', reason: 'تشوّه' })).v).toBe('already_checked');
+    expect((await pool.query('SELECT state FROM piece WHERE id = $1', [pc.id])).rows[0].state).toBe('ready');
+  });
+
+  it('الفحص بيرتبط بأخذة الشغلة: بعد فشل وتحويل لClaude بيلزم فحص جديد، وفحص راسب بعد ناجح بيمنع الإنهاء، وسكّرتها بإيدي بتقدّم التركيبة', async () => {
+    await reset();
+    await pool.query('DELETE FROM scenario_text');
+    await jobs.put({ type: 'scenario', ref: 'S-20', payload: { product: 'GT01' } }, 'test');
+    const t = await takeOf(hermes, 'scenario');
+    expect((await rpc(hermes, 'check_scenario', { job_id: t.id, text: SC1 })).v.ok).toBe(true);
+    // هيرمز فشل بعد ما نجح الفحص: Claude بياخدها (بديل) وبيلزمه فحص جديد
+    await rpc(hermes, 'fail_work', { id: t.id, reason: 'علق' });
+    const again = await takeOf(claude, 'scenario');
+    expect(again).toMatchObject({ id: t.id, viaFallback: true });
+    expect((await rpc(claude, 'finish_work', { id: t.id, drive_url: DRIVE })).v).toBe('scenario_unchecked');
+    expect((await rpc(claude, 'check_scenario', { job_id: t.id, text: SC_DIFF })).v.ok).toBe(true);
+    // فحص راسب بعد الناجح (نفس الشغلة): نص مشابه لسيناريو قبله
+    await jobs.put({ type: 'scenario', ref: 'S-21', payload: { product: 'GT01' } }, 'test');
+    const u = await takeOf(hermes, 'scenario');
+    expect((await rpc(hermes, 'check_scenario', { job_id: u.id, text: SC_DIFF })).v.ok).toBe(false);
+    expect((await rpc(hermes, 'finish_work', { id: u.id, drive_url: DRIVE })).v).toBe('scenario_unchecked');
+    expect((await rpc(claude, 'finish_work', { id: t.id, drive_url: DRIVE })).v).toMatchObject({ status: 'done' });
+    // فحصين متزامنين لمنتج واحد: واحد بس بيعدّي
+    await jobs.put({ type: 'scenario', ref: 'S-22', payload: { product: 'GT02' } }, 'test');
+    await jobs.put({ type: 'scenario', ref: 'S-23', payload: { product: 'GT02' } }, 'test');
+    const a = await takeOf(hermes, 'scenario');
+    const b = await takeOf(hermes, 'scenario');
+    const both = await Promise.all([rpc(hermes, 'check_scenario', { job_id: a.id, text: SC1 }), rpc(hermes, 'check_scenario', { job_id: b.id, text: SC1 })]);
+    expect(both.map((r) => r.v.ok).sort()).toEqual([false, true]);
+  });
+
+  it('مونتاج سكّرته بإيدك: التركيبة بتتقدّم، ومسار «تم» الجماعي ما بيقبل مفتاح', async () => {
+    await reset();
+    await stock('GT01', 1);
+    await set('bank.targetVideos', 1);
+    await set('bank.seriesSize', 1);
+    await j('POST', '/api/pieces/combos/plan', { body: { product: 'GT01' } });
+    await j('POST', '/api/pieces/combos/queue', { body: { product: 'GT01', expectJobs: 1 } });
+    const t = await takeOf(claude, 'montage');
+    await rpc(claude, 'fail_work', { id: t.id, reason: 'علق' });
+    expect((await j('POST', `/api/jobs/${t.id}/done`, { body: { drive_url: DRIVE, result: 'سكّرته بإيدي' } })).status).toBe(200);
+    expect((await pool.query('SELECT state FROM combo WHERE job_id = $1', [t.id])).rows[0].state).toBe('review');
+    for (const token of [claude, hermes]) expect((await j('POST', '/api/pieces/combos/watched', { token, body: { product: 'GT01', expect: 5 } })).status).toBe(403);
   });
 
   it('إعدادات البوابات: أحمد بس وبحدود', async () => {

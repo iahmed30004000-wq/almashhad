@@ -12,7 +12,7 @@ const PASSWORD = 'correct horse battery';
 const DRIVE = 'https://drive.google.com/file/d/abc123/view';
 
 describe.skipIf(!DB)('لوحة الشغل', () => {
-  let pool, server, base, cookie, jobs, alerts, notifyFails, hermes, claude, muse;
+  let pool, server, base, cookie, jobs, alerts, notifyFails, hermes, claude, muse, bareJobs;
   const j = async (method, path, { body, token, headers = {} } = {}) => {
     const r = await fetch(base + path, {
       method,
@@ -78,6 +78,8 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
       },
     };
     jobs = createJobs({ pool, settings, types, notify });
+    bareJobs = () => createJobs({ pool, settings, types, notify: null });
+    jobs.setGate({ before: async () => {}, after: async () => {} }); // هالملف بيختبر اللوحة بدون البنك: بوابات الفحص بملف gates.test.mjs
     const mcp = createMcp({ jobs, roles: types.roles });
     const tokens = createTokens({ pool });
     const links = createLinks({ pool });
@@ -635,6 +637,14 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     await jobs.put({ type: 'montage', ref: 'CF-4' }, 'test');
     const m2 = (await tool(claude, 'take_work', { types: ['montage'] })).v;
     expect((await tool(claude, 'finish_work', { id: m2.id, result: 'خلص' })).v).toBe('drive_url_required');
+    await reset();
+  });
+  it('نوع إله بوابة بلا بوابة مركّبة: الإنهاء بيفشل بدل ما يفتح بصمت', async () => {
+    await reset();
+    const bare = bareJobs();
+    await bare.put({ type: 'clip_check', ref: 'G-1' }, 'test');
+    const t = await bare.take({ role: 'claude' }, 'tok');
+    await expect(bare.finish(t.id, 'tok', {})).rejects.toMatchObject({ message: 'gate_missing', status: 500 });
     await reset();
   });
 });

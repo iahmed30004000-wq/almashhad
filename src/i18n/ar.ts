@@ -195,6 +195,7 @@ export const T = {
       'bank.capIntrusive': 'سقف استخدام اللقطة الدخيلة (بكم فيديو)',
       'bank.capEnding': 'سقف استخدام النهاية (بكم فيديو)',
       'scenario.maxSimilarityPct': 'السيناريو: أعلى تشابه مسموح مع سيناريو قبله بنفس المنتج (%)',
+      'scenario.maxChecks': 'السيناريو: أكتر عدد فحوصات لنفس الشغلة',
       'template.minCuts': 'قالب المونتاج: أقل عدد قطعات',
       'template.maxCuts': 'قالب المونتاج: أكتر عدد قطعات',
       'template.minCutMs': 'قالب المونتاج: أقصر قطعة (ميلي ثانية)',

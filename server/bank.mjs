@@ -91,7 +91,7 @@ export function createBank({ pool, settings, jobs, types }) {
 
   const assembler = createAssembler({ pool, jobs, types, config: { assembler: configAssembler } });
   const gates = createGates({ pool, settings, jobs });
-  jobs.setGate?.(gates.hook);
+  jobs.setGate(gates.hook);
 
   return {
     ...assembler,

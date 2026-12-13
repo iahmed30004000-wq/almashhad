@@ -83,14 +83,14 @@ function clientIp(req, trustProxy) {
   return req.socket.remoteAddress ?? 'unknown';
 }
 
-function readBody(req) {
+function readBody(req, limit = MAX_BODY) {
   return new Promise((resolve, reject) => {
     let size = 0;
     const chunks = [];
     req.on('data', (c) => {
       size += c.length;
-      if (size > MAX_BODY) {
-        if (size - c.length <= MAX_BODY) reject(Object.assign(new Error('big'), { status: 413 }));
+      if (size > limit) {
+        if (size - c.length <= limit) reject(Object.assign(new Error('big'), { status: 413 }));
       } else chunks.push(c);
     });
     req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
@@ -222,9 +222,9 @@ export function createApp({ auth = null, pool = null, trustProxy = false, settin
             mcp,
             pieces,
             bank,
-            body: async () => {
+            body: async (limit) => {
               try {
-                return JSON.parse(await readBody(req));
+                return JSON.parse(await readBody(req, limit));
               } catch (e) {
                 throw Object.assign(new Error('bad_request'), { status: e.status === 413 ? 413 : 400, expose: true });
               }

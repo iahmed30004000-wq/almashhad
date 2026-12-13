@@ -22,6 +22,7 @@ export const DEFS = [
   { key: 'bank.capIntrusive', def: 10, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للقطة دخيلة
   { key: 'bank.capEnding', def: 20, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للنهاية (افتراض مؤقت بانتظار رقم أحمد)
   { key: 'scenario.maxSimilarityPct', def: 60, min: 1, max: 100, sessionOnly: true }, // أعلى تشابه مسموح بين سيناريو جديد وسيناريو قبله بنفس المنتج (بالمية)
+  { key: 'scenario.maxChecks', def: 10, min: 1, max: 100, sessionOnly: true }, // كم مرة بنفحص نص سيناريو لنفس الشغلة قبل ما نوقف
   { key: 'template.minCuts', def: 9, min: 1, max: 100, sessionOnly: true }, // قالب المونتاج: أقل عدد قطعات
   { key: 'template.maxCuts', def: 12, min: 1, max: 100, sessionOnly: true }, // قالب المونتاج: أكتر عدد قطعات
   { key: 'template.minCutMs', def: 2000, min: 200, max: 60000, sessionOnly: true }, // أقصر قطعة بالمونتاج (ميلي ثانية)
