@@ -68,7 +68,6 @@ class GapRow {
     required this.haveAi,
     required this.missingAi,
     required this.pendingAi,
-    required this.credits,
   });
 
   factory GapRow.fromJson(Map<String, dynamic> j) => GapRow(
@@ -80,7 +79,6 @@ class GapRow {
         haveAi: intOf(j['haveAi']),
         missingAi: intOf(j['missingAi']),
         pendingAi: intOf(j['pendingAi']),
-        credits: intOf(j['credits']),
       );
 
   final String type;
@@ -91,11 +89,10 @@ class GapRow {
   final int haveAi;
   final int missingAi;
   final int pendingAi;
-  final int credits;
 }
 
 class GapProduct {
-  const GapProduct({required this.code, required this.name, required this.rows, required this.action, required this.combos, required this.credits});
+  const GapProduct({required this.code, required this.name, required this.rows, required this.action, required this.combos});
 
   factory GapProduct.fromJson(Map<String, dynamic> j) => GapProduct(
         code: strOf(j['product']) ?? '',
@@ -103,7 +100,6 @@ class GapProduct {
         rows: listOf(j['types']).map(GapRow.fromJson).toList(),
         action: strOf(j['action']) ?? 'ok',
         combos: mapOf(j['combos']).map((k, v) => MapEntry(k, intOf(v))),
-        credits: intOf(mapOf(j['totals'])['credits']),
       );
 
   final String code;
@@ -113,7 +109,6 @@ class GapProduct {
   /// `ok` · `queue_flow` · `pause_flow` — the site's hint about the real/AI mix.
   final String action;
   final Map<String, int> combos;
-  final int credits;
 
   String get title => name == null ? code : '$code · $name';
 }
@@ -146,11 +141,11 @@ class BankNotifier extends FeedNotifier<BankData> {
   @override
   Future<ApiResult<BankData>> fetch() async {
     final results = await Future.wait([askDoor(ref.read, '/api/pieces/summary'), askDoor(ref.read, '/api/pieces/gap')]);
-    for (final r in results) {
-      if (r is Err<Map<String, dynamic>>) return Err<BankData>(r.failure);
-    }
+    // the summary is the bank; the gap is a second view of it: a gap that fails (a missing right, say) leaves the bank readable
+    if (results[0] is Err<Map<String, dynamic>>) return Err<BankData>((results[0] as Err<Map<String, dynamic>>).failure);
+    if (results[1] is Err<Map<String, dynamic>> && (results[1] as Err<Map<String, dynamic>>).failure.signedOut) return Err<BankData>((results[1] as Err<Map<String, dynamic>>).failure);
     final summary = (results[0] as Ok<Map<String, dynamic>>).value;
-    final gap = (results[1] as Ok<Map<String, dynamic>>).value;
+    final gap = results[1] is Ok<Map<String, dynamic>> ? (results[1] as Ok<Map<String, dynamic>>).value : const <String, dynamic>{};
     final settings = mapOf(gap['settings']);
     return Ok(BankData(
       summary: BankSummary.fromJson(summary),
@@ -245,4 +240,4 @@ class PieceFilter {
 }
 
 /// The door's own limit is 200; the phone asks for fewer, newest first.
-const int pieceLimit = 60;
+const int pieceLimit = 60; // تقني: عدد ما بنطلبه من القطع بالمرة؛ الأحدث أول والباقي بالفلاتر

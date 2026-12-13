@@ -21,7 +21,11 @@ class PiecesNotifier extends FeedNotifier<PiecesData> {
   @override
   Feed<PiecesData> build() {
     ref.listen(pieceFilterProvider, (previous, next) {
-      if (previous != next) load();
+      // the old filter's pieces must not stand under the new filter's name: clear them, then read
+      if (previous != next) {
+        state = const Feed(loading: true);
+        load();
+      }
     });
     return super.build();
   }

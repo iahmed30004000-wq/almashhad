@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mashhad/src/app.dart';
 import 'package:mashhad/src/bank/bank_data.dart';
+import 'package:mashhad/src/bank/bank_state.dart';
 import 'package:mashhad/src/config/app_config.dart';
 import 'package:mashhad/src/i18n/strings.g.dart';
 import 'package:mashhad/src/net/api_result.dart';
@@ -160,5 +163,94 @@ void main() {
     await openBank(tester, api);
     expect(find.text(S.phoneNetOffline), findsOneWidget);
     expect(find.text(S.phoneRetry), findsOneWidget);
+  });
+
+  testWidgets('a filter can be set and then cleared again (the «all» entry works)', (tester) async {
+    final api = bankApi(pieces: [piece('a', 1), piece('b', 2)]);
+    api.doors['/api/pieces?limit=60&source=own'] = {'pieces': [piece('c', 3, name: 'تصويرنا الوحيدة')], 'types': types, 'sources': sources};
+    await openBank(tester, api);
+    await tester.tap(find.text(S.phoneBankTabsList));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text(S.phoneAnySource, skipOffstage: false));
+    await tester.tap(find.text(S.phoneAnySource));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('تصويرنا').last);
+    await tester.pumpAndSettle();
+    expect(find.text('تصويرنا الوحيدة'), findsOneWidget);
+    expect(find.text('P1'), findsNothing, reason: 'the old list is gone, not left under the new filter');
+    final asksBefore = api.asked.where((a) => a == '/api/pieces?limit=60').length;
+    await tester.tap(find.text('تصويرنا').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(S.phoneAnySource).last);
+    await tester.pumpAndSettle();
+    expect(api.asked.where((a) => a == '/api/pieces?limit=60').length, asksBefore + 1, reason: 'clearing asks the unfiltered list again');
+    expect(find.text('P1'), findsWidgets);
+  });
+
+  testWidgets('the «general» product is asked as _general', (tester) async {
+    final api = bankApi();
+    api.doors['/api/pieces?limit=60&product=_general'] = {'pieces': [piece('g', 7, product: null)], 'types': types, 'sources': sources};
+    await openBank(tester, api);
+    await tester.tap(find.text(S.phoneBankTabsList));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(S.phoneAllProducts));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(S.general).last);
+    await tester.pumpAndSettle();
+    expect(api.asked, contains('/api/pieces?limit=60&product=_general'));
+  });
+
+  testWidgets('an old slow answer never replaces a newer filter\'s list', (tester) async {
+    final api = bankApi(pieces: [piece('a', 1)]);
+    final slow = Completer<ApiResult<Map<String, dynamic>>>();
+    api.doors['/api/pieces?limit=60&source=own'] = slow;
+    api.doors['/api/pieces?limit=60&source=real'] = {'pieces': [piece('r', 5, name: 'الحقيقية')], 'types': types, 'sources': sources};
+    await openBank(tester, api);
+    await tester.tap(find.text(S.phoneBankTabsList));
+    await tester.pumpAndSettle();
+    final container = ProviderScope.containerOf(tester.element(find.byType(NavigationBar)));
+    container.read(pieceFilterProvider.notifier).set(const PieceFilter(source: 'own'));
+    await tester.pump();
+    container.read(pieceFilterProvider.notifier).set(const PieceFilter(source: 'real'));
+    await tester.pumpAndSettle();
+    slow.complete(Ok({'pieces': [piece('o', 9, name: 'القديمة')], 'types': types, 'sources': sources}));
+    await tester.pumpAndSettle();
+    expect(find.text('الحقيقية'), findsOneWidget);
+    expect(find.text('القديمة'), findsNothing);
+  });
+
+  testWidgets('a gap that fails leaves the ready tab readable; a truncated gap says so', (tester) async {
+    final api = bankApi();
+    api.doors['/api/pieces/gap'] = Err<Map<String, dynamic>>(const ApiFailure(FailureKind.forbidden, 'x', status: 403, code: 'forbidden'));
+    await openBank(tester, api);
+    expect(find.text('منزّلة من النت 5'), findsOneWidget);
+    api.doors['/api/pieces/gap'] = {'truncated': true, 'products': [{'product': 'P1', 'action': 'ok', 'types': <Object>[]}]};
+    final container = ProviderScope.containerOf(tester.element(find.byType(NavigationBar)));
+    await container.read(bankProvider.notifier).load();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(S.phoneBankTabsGap));
+    await tester.pumpAndSettle();
+    expect(find.text(S.phoneBankTruncated), findsOneWidget);
+  });
+
+  testWidgets('at twice the text size nothing overflows', (tester) async {
+    final api = bankApi(pieces: [piece('a', 1, name: 'هوك الصبح')]);
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await openBank(tester, api);
+    for (final tab in [S.phoneBankTabsGap, S.phoneBankTabsList, S.phoneBankTabsReady]) {
+      await tester.tap(find.text(tab));
+      await tester.pumpAndSettle();
+    }
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a piece shows its Drive link as selectable text', (tester) async {
+    await openBank(tester, bankApi(pieces: [piece('a', 1, name: 'هوك الصبح')]));
+    await tester.tap(find.text(S.phoneBankTabsList));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('هوك الصبح'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(SelectableText, 'https://drive.example.test/x'), findsOneWidget);
   });
 }

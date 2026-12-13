@@ -11,14 +11,16 @@ class LoadingView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-        child: Semantics(
-          liveRegion: true,
-          label: label ?? S.phoneLoading,
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            const SizedBox(width: 32, height: 32, child: CircularProgressIndicator(strokeWidth: 3, color: MashhadColors.cyan)),
-            const SizedBox(height: 14),
-            Text(label ?? S.phoneLoading, style: const TextStyle(color: MashhadColors.dim)),
-          ]),
+        child: SingleChildScrollView(
+          child: Semantics(
+            liveRegion: true,
+            label: label ?? S.phoneLoading,
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const SizedBox(width: 32, height: 32, child: CircularProgressIndicator(strokeWidth: 3, color: MashhadColors.cyan)),
+              const SizedBox(height: 14),
+              Text(label ?? S.phoneLoading, style: const TextStyle(color: MashhadColors.dim)),
+            ]),
+          ),
         ),
       );
 }

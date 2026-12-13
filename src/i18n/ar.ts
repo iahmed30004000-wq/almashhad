@@ -393,8 +393,8 @@ export const T = {
     total: 'المجموع',
     bank: {
       tabs: { ready: 'الجاهز', gap: 'الناقص', list: 'القطع' } as Record<string, string>,
-      noGap: 'ما في منتجات لسا.',
       truncated: 'في منتجات أكتر من اللي انعرض',
+      newestOnly: 'بنعرض الأحدث بس؛ الباقي بالفلاتر',
       piece: {
         code: 'الرقم',
         description: 'الوصف',
