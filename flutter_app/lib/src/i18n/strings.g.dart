@@ -133,6 +133,7 @@ abstract final class S {
   static const String boardErrorsBadState = 'حالتها ما بتسمح';
   static const String boardErrorsNameTaken = 'في مفتاح بنفس الاسم: الغيه أول';
   static const String connectLoading = 'لحظة…';
+  static const String connectLoadFailed = 'ما قدرنا نقرا كل شي، جرّب افتح اللوحة كمان مرة';
   static const String connectSyncTitle = 'نتائج الإعلانات (من الميديا باير)';
   static const String connectSyncHelp = 'بتسحب الصرف والطلبات لكل إعلان باليوم (قراءة بس) وبتربطها بالفيديو. الأرقام الأخيرة بتنضج بعد أيام، فبنعيد سحبها كل مرة.';
   static const String connectSyncRun = 'اسحب الآن';

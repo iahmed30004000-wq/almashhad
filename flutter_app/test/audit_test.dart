@@ -96,8 +96,7 @@ bool onSpinner(WidgetTester tester) => find.byType(SkeletonView).evaluate().isNo
 void main() {
   for (final place in Place.values) {
     group(place.name, () {
-      testWidgets('loading: it says so while the line is silent, and nothing overflows', (tester) async {
-        if (place == Place.me) return; // «حسابي» reads nothing
+      testWidgets('loading: it says so while the line is silent, and nothing overflows', skip: place == Place.me, (tester) async { // «حسابي» reads nothing: nothing to wait for
         await openAt(tester, HangApi(), place, settle: false);
         expect(onSpinner(tester), isTrue, reason: 'a silent line shows a loading view, not a blank page');
         await tester.pump(const Duration(seconds: 30));
@@ -109,11 +108,11 @@ void main() {
         await openAt(tester, emptyApi(), place, settle: true);
         expect(tester.takeException(), isNull);
         expect(onSpinner(tester), isFalse, reason: 'the answer came: no spinner left');
-        expect(find.byType(Text), findsWidgets, reason: 'not a blank page');
+        final words = find.descendant(of: find.byType(Scaffold), matching: find.byType(Text)).evaluate().where((e) => e.findAncestorWidgetOfExactType<NavigationBar>() == null);
+        expect(words, isNotEmpty, reason: 'not a blank page: some words outside the tab bar');
       });
 
-      testWidgets('a failure: the sentence and a retry, and nothing overflows', (tester) async {
-        if (place == Place.me) return;
+      testWidgets('a failure: the sentence and a retry, and nothing overflows', skip: place == Place.me, (tester) async {
         await openAt(tester, failingApi(), place, settle: true);
         expect(tester.takeException(), isNull);
         expect(onSpinner(tester), isFalse, reason: 'the failure came: no spinner left');
@@ -121,4 +120,18 @@ void main() {
       });
     });
   }
+
+  testWidgets('board numbers: the four tiles, long labels wrapped, none cut at twice the text size', (tester) async {
+    final api = emptyApi()..doors['/api/jobs/summary'] = {'summary': {'queued': 3, 'running': 1, 'needs_hand': 7, 'done': 1234}};
+    await openAt(tester, api, Place.board, settle: true);
+    expect(tester.takeException(), isNull);
+    for (final label in [S.boardCountsQueued, S.boardCountsRunning, S.boardCountsNeedsHand, S.boardCountsDone]) {
+      expect(find.text(label), findsWidgets, reason: label);
+    }
+    expect(find.text('1234'), findsOneWidget);
+    // the two tiles of a row are as tall as each other
+    final a = tester.getSize(find.ancestor(of: find.text(S.boardCountsQueued), matching: find.byType(Container)).first).height;
+    final b = tester.getSize(find.ancestor(of: find.text(S.boardCountsRunning), matching: find.byType(Container)).first).height;
+    expect(a, b);
+  });
 }

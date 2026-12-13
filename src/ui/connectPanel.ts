@@ -123,6 +123,7 @@ export function buildConnectPanel(): ConnectPanel {
   const refusalCache = new Map<string, { rows: { row: number; reason: string; detail: string }[]; total: number }>(); // مرة لكل تشغيلة
   const notes = new Map<string, string>(); // رسائل الخطأ بتبقى بعد إعادة الرسم
   let sync: SyncData = { runs: [], counts: null, ads: [] };
+  let failedLoad = false; // آخر قراءة كاملة فشل منها شي
 
   const typing = (): boolean => {
     const a = document.activeElement;
@@ -145,6 +146,7 @@ export function buildConnectPanel(): ConnectPanel {
       const cs = sr.body.counts && sr.body.counts.rows > 0 ? await call<{ codes: CodeStats }>('GET', '/api/sync/codes') : null; // تشخيص الربط
       sync = { runs: sr.body.runs, counts: sr.body.counts, codes: cs?.body?.codes ?? null, ads: sr.body.counts?.unlinked ? (su?.body?.ads ?? sync.ads) : [] };
     } else sync = { runs: [], counts: null, ads: [] }; // ما قدرنا نقرا: ما نظل نظن إنها شغّالة
+    failedLoad = !(k.body && s.body && c.body && sr.body); // أي قراءة فشلت: بنحكي، ما بنخلّيها تبين «ما في شي»
     if (k.body) keys = k.body.keys;
     if (s.body) data = s.body;
     counts = c.body;
@@ -165,7 +167,7 @@ export function buildConnectPanel(): ConnectPanel {
 
   function render(): void {
     if (typing()) return; // ما نقطع على المستخدم وهو بيكتب (الجدولة بتكمّل لحالها)
-    body.replaceChildren(keysBox(keys), syncBox(), sourcesBox());
+    body.replaceChildren(...(failedLoad ? [el('p', { class: 'hint warn', role: 'status', text: T.connect.loadFailed })] : []), keysBox(keys), syncBox(), sourcesBox());
   }
 
   function keysBox(list: KeyRow[]): HTMLElement {

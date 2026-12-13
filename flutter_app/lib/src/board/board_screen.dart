@@ -72,7 +72,7 @@ class _Counts extends StatelessWidget {
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(color: MashhadSurface.card, border: Border.all(color: MashhadColors.line), borderRadius: BorderRadius.circular(14)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
               Text('${t.$2}', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: t.$3, height: 1.1)),
               const SizedBox(height: 2),
               Text(t.$1, style: const TextStyle(color: MashhadColors.dim, fontSize: 12)),
@@ -83,10 +83,12 @@ class _Counts extends StatelessWidget {
           child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             Expanded(child: tile(tiles[i])),
             const SizedBox(width: 10),
-            Expanded(child: tile(tiles[i + 1])),
+            Expanded(child: i + 1 < tiles.length ? tile(tiles[i + 1]) : const SizedBox.shrink()),
           ]),
         );
-    return Column(children: [row(0), const SizedBox(height: 10), row(2)]);
+    return Column(children: [
+      for (var i = 0; i < tiles.length; i += 2) ...[if (i > 0) const SizedBox(height: 10), row(i)],
+    ]);
   }
 }
 
