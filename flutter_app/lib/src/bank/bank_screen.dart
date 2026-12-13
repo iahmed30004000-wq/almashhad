@@ -2,8 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../i18n/strings.g.dart';
-import '../theme/mashhad_theme.dart';
 import '../theme/palette.g.dart';
+import '../ui/card_surface.dart';
 import '../ui/feed_view.dart';
 import '../ui/state_views.dart';
 import '../ui/status_chip.dart';
@@ -50,10 +50,7 @@ class _ReadyTab extends ConsumerWidget {
         return [
           Padding(padding: const EdgeInsets.symmetric(vertical: 6), child: Text('${S.phoneTotal}: ${s.total}', style: const TextStyle(color: MashhadColors.dim))),
           for (final t in s.types)
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: MashhadSurface.card, border: Border.all(color: MashhadColors.line), borderRadius: BorderRadius.circular(14)),
+            CardSurface(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(t.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
                 const SizedBox(height: 8),
@@ -121,10 +118,7 @@ class _GapTabState extends ConsumerState<_GapTab> {
           ),
           if (product.rows.isEmpty) EmptyView(message: S.boardGapNone),
           for (final r in product.rows)
-            Container(
-              margin: const EdgeInsets.only(bottom: 10),
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(color: MashhadSurface.card, border: Border.all(color: MashhadColors.line), borderRadius: BorderRadius.circular(14)),
+            CardSurface(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(child: Text(r.label, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15))),
