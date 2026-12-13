@@ -126,6 +126,28 @@ void main() {
     expect(c.read(sessionProvider).gate, Gate.signedOut);
   });
 
+  testWidgets('a stalled keystore never holds a sign-out or a dead session', (tester) async {
+    final api = FakeApi();
+    final c = containerOf(api);
+    c.read(sessionProvider);
+    await tester.pump();
+    expect(c.read(sessionProvider).gate, Gate.inside);
+    api.hangOnClear = true;
+    final out = c.read(sessionProvider.notifier).signOut();
+    await tester.pump(SessionController.storageDeadline + const Duration(seconds: 1));
+    await out;
+    expect(c.read(sessionProvider).gate, Gate.signedOut);
+  });
+
+  testWidgets('a dead cookie at start with a stalled keystore still lands on sign-in', (tester) async {
+    final api = FakeApi(meResult: Err(failure(FailureKind.signedOut)), saved: true)..hangOnClear = true;
+    final c = containerOf(api);
+    c.read(sessionProvider);
+    await tester.pump();
+    await tester.pump(SessionController.storageDeadline + const Duration(seconds: 1));
+    expect(c.read(sessionProvider).gate, Gate.signedOut);
+  });
+
   test('sign-out closes the gate even if forgetting the session throws', () async {
     final api = FakeApi();
     final c = containerOf(api);

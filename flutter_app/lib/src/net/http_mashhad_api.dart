@@ -56,7 +56,7 @@ class HttpMashhadApi implements MashhadApi {
     final cancel = CancelToken();
     try {
       // on the deadline the real request is cancelled too: nothing is left running behind the screen
-      final res = await request(cancel).timeout(within ?? deadline, onTimeout: () {
+      final res = await request(cancel).timeout(within != null && within < deadline ? within : deadline, onTimeout: () {
         cancel.cancel('deadline');
         throw TimeoutException('deadline');
       });
@@ -94,6 +94,7 @@ class HttpMashhadApi implements MashhadApi {
       case DioExceptionType.connectionTimeout:
       case DioExceptionType.sendTimeout:
       case DioExceptionType.receiveTimeout:
+      case DioExceptionType.cancel: // only our own deadline cancels
         return FailureKind.slow;
       case DioExceptionType.connectionError:
         return FailureKind.offline;
@@ -119,7 +120,7 @@ class HttpMashhadApi implements MashhadApi {
 
   @override
   Future<ApiResult<void>> logout() async {
-    final r = await _call((c) => _dio.post<String>('/api/logout', data: jsonEncode(<String, String>{}), options: _json, cancelToken: c), within: deadline < logoutDeadline ? deadline : logoutDeadline);
+    final r = await _call((c) => _dio.post<String>('/api/logout', data: jsonEncode(<String, String>{}), options: _json, cancelToken: c), within: logoutDeadline);
     return switch (r) { Ok() => const Ok<void>(null), Err(:final failure) => Err<void>(failure) };
   }
 
