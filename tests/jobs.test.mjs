@@ -100,9 +100,10 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
   });
 
   it('الترحيل 007 إضافة بس وفيه تراجع يشتغل: الجدول بيروح والترحيلات القديمة بتضل', async () => {
-    const before = (await pool.query("SELECT count(*)::int AS n FROM schema_migrations WHERE name NOT IN ('007_work_board.sql', '009_piece.sql', '010_piece_name.sql', '011_combo.sql', '012_gates.sql', '013_piece_model.sql')")).rows[0].n;
+    const before = (await pool.query("SELECT count(*)::int AS n FROM schema_migrations WHERE name NOT IN ('007_work_board.sql', '009_piece.sql', '010_piece_name.sql', '011_combo.sql', '012_gates.sql', '013_piece_model.sql', '014_download_index.sql')")).rows[0].n;
     expect((await pool.query("SELECT to_regclass('public.job') AS t")).rows[0].t).toBe('job');
     // الأحدث أول: جدول القطع (009) بيعتمد على جدول الشغل
+    await pool.query(await readFile(new URL('../server/migrations/down/014_download_index.sql', import.meta.url), 'utf8'));
     await pool.query(await readFile(new URL('../server/migrations/down/013_piece_model.sql', import.meta.url), 'utf8'));
     await pool.query(await readFile(new URL('../server/migrations/down/012_gates.sql', import.meta.url), 'utf8'));
     await pool.query(await readFile(new URL('../server/migrations/down/011_combo.sql', import.meta.url), 'utf8'));
@@ -112,7 +113,7 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     expect((await pool.query("SELECT to_regclass('public.job') AS t")).rows[0].t).toBeNull();
     expect((await pool.query('SELECT count(*)::int AS n FROM schema_migrations')).rows[0].n).toBe(before);
     const { migrate } = await import('../server/db.mjs');
-    expect(await migrate(pool)).toEqual(['007_work_board.sql', '009_piece.sql', '010_piece_name.sql', '011_combo.sql', '012_gates.sql', '013_piece_model.sql']); // بيرجع ينبني من جديد
+    expect(await migrate(pool)).toEqual(['007_work_board.sql', '009_piece.sql', '010_piece_name.sql', '011_combo.sql', '012_gates.sql', '013_piece_model.sql', '014_download_index.sql']); // بيرجع ينبني من جديد
     expect((await pool.query("SELECT to_regclass('public.job') AS t")).rows[0].t).toBe('job');
   });
 
@@ -571,6 +572,38 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     await expect(pool.query("INSERT INTO job (type, role, put_by, status) VALUES ('music', 'hermes', 't', 'running')")).rejects.toThrow();
     await expect(pool.query("INSERT INTO job (type, role, put_by, status) VALUES ('music', 'hermes', 't', 'done')")).rejects.toThrow();
     await expect(pool.query("INSERT INTO job (type, role, put_by, drive_url) VALUES ('music', 'hermes', 't', 'javascript:alert(1)')")).rejects.toThrow();
+  });
+
+  it('حالة تنزيل كل رابط: آخر شغلة إلو، و«ما نزلوا» بتجمع الفاشل والعالق والملغي (ولا رابط بيضيع ساكت)', async () => {
+    await reset();
+    for (const code of ['L1', 'L2', 'L3', 'L4', 'L5']) await jobs.put({ type: 'download', ref: code, payload: { source: code } }, 'test');
+    const take = async () => (await tool(hermes, 'take_work', { types: ['download'] })).v;
+    const a = await take(); // L1: نزل
+    expect((await tool(hermes, 'finish_work', { id: a.id, drive_url: DRIVE })).v.status).toBe('done');
+    const b = await take(); // L2: فشل بسبب
+    await tool(hermes, 'fail_work', { id: b.id, reason: 'المنصة رفضت التنزيل' });
+    const c = await take(); // L3: عم ينزل
+    expect(c.status).toBe('running');
+    await jobs.cancel((await take()).id, 'test'); // L4: انلغى
+    const r = (await j('GET', '/api/jobs/downloads', { token: claude })).body;
+    const st = Object.fromEntries(r.links.map((l) => [l.link, l.state]));
+    expect(st).toEqual({ L1: 'done', L2: 'failed', L3: 'running', L4: 'canceled', L5: 'queued' });
+    expect(r.counts).toMatchObject({ done: 1, failed: 1, running: 1, canceled: 1, queued: 1 });
+    expect(r.notDownloaded.map((l) => l.link).sort()).toEqual(['L2', 'L4']);
+    expect(r.notDownloaded.find((l) => l.link === 'L2').reason).toBe('المنصة رفضت التنزيل');
+    // محاولة تانية (Claude بياخد الفاشل) بتغيّر حالته: آخر شغلة هي اللي بتحسب
+    const retry = (await tool(claude, 'take_work', { types: ['download'] })).v;
+    expect(retry).toMatchObject({ viaFallback: true });
+    expect((await j('GET', '/api/jobs/downloads')).body.links.find((l) => l.link === 'L2').state).toBe('running');
+    expect((await j('GET', '/api/jobs/downloads', { token: hermes })).status).toBe(403);
+    // علوق: بلا نبضة ← الكنس بيحوّلها «علقت» وبتنعدّ بـ«ما نزلوا»؛ والحدّ ما بيطيّح اللي ما نزل
+    await pool.query("UPDATE job SET heartbeat_at = now() - interval '1 day' WHERE id = $1", [retry.id]);
+    await jobs.sweep();
+    const stuck = (await j('GET', '/api/jobs/downloads?limit=1', { token: claude })).body;
+    expect(stuck.counts).toMatchObject({ stuck: 1, failed: 0 });
+    expect(stuck.links.length).toBe(1);
+    expect(stuck.links[0].state === 'stuck' || stuck.links[0].state === 'canceled').toBe(true); // اللي ما نزل أول
+    expect(stuck.notDownloaded.length).toBe(1);
   });
 
   // آخر اختبار: بيرسل إشعارات، وما بيعتمد على حدّها (5 بالدقيقة) ولا بيشغل غيره

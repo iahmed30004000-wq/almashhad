@@ -77,6 +77,13 @@ export const T = {
       failed: 'ما اشتغل الطلب، جرّب كمان مرة',
       errors: { busy: 'في طلب تاني شغّال هلق، استنى شوي', changed: 'الأرقام تغيّرت: راجعها واضغط كمان مرة', expect_required: 'ما اشتغل الطلب، جرّب كمان مرة' } as Record<string, string>,
     },
+    downloads: {
+      title: 'تنزيل الروابط',
+      none: 'ما وصلت حالة التنزيل',
+      states: { queued: 'بالطابور', running: 'عم ينزل', done: 'نزل', failed: 'فشل', stuck: 'علق', canceled: 'انلغى' } as Record<string, string>,
+      failedTitle: (n: number) => `ما نزلوا (${n})`,
+      more: (n: number) => `وكمان ${n}`,
+    },
     handTitle: 'بدّها إيد',
     noHand: 'ما في شغلة بدّها إيد',
     reasons: { stuck: 'علقت (بلا نبضة)' } as Record<string, string>,

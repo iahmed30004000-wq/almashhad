@@ -248,6 +248,7 @@ async function jobRoute({ method, path, query, principal, body, jobs, tokens, mc
     const r = await run(() => jobs.put({ type: d.type, ref: d.ref, payload: d.payload }, principal.name));
     return r.status === 200 ? { status: 201, body: r.body } : r;
   }
+  if (path === '/api/jobs/downloads' && method === 'GET') return need('jobs:put') ? run(() => jobs.downloads({ limit: Number.parseInt(query.get('limit') ?? '', 10) })) : fail(403, 'forbidden');
   if (path === '/api/jobs/summary' && method === 'GET') return need('jobs:put') ? run(async () => ({ summary: await jobs.summary() })) : fail(403, 'forbidden');
   if (path === '/api/jobs/take' && method === 'POST') {
     if (!worker()) return fail(403, 'forbidden');
