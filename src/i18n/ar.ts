@@ -196,6 +196,7 @@ export const T = {
       'auth.maxFailsPerIp': 'محاولات دخول فاشلة قبل الإيقاف (لكل عنوان)',
       'auth.maxFailsPerEmail': 'محاولات دخول فاشلة قبل الإيقاف (لكل إيميل)',
       'auth.windowMinutes': 'نافذة العدّ (دقايق)',
+      'ready.callsPerMinute': 'حد نداءات باب «جاهز» بالدقيقة لكل مفتاح',
       'sync.lookbackDays': 'سحب نتائج الإعلانات: كم يوم لورا بكل مرة',
       'jobs.stuckMinutes': 'لوحة الشغل: شغلة شغّالة بلا نبضة كم دقيقة قبل ما تصير «بدّه إيد»',
       'bank.targetVideos': 'البنك: هدف عدد الفيديوهات لكل منتج',
