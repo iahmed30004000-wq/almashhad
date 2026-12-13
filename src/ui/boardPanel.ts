@@ -26,8 +26,8 @@ interface PieceSummary {
   sources: Record<string, string>;
 }
 interface GapRow { type: string; label: string; need: number; needReal: number; needAi: number; haveReal: number; haveAi: number; missingReal: number; missingAi: number; pendingAi: number; credits: number }
-interface GapProduct { product: string; name: string; types: GapRow[]; totals: { toQueueAi: number; credits: number; pendingAi: number }; action: string }
-interface Gap { settings?: { targetVideos: number; aiSharePct: number }; products: GapProduct[] }
+interface GapProduct { product: string; name: string; combos?: { planned: number; queued: number }; types: GapRow[]; totals: { toQueueAi: number; credits: number; pendingAi: number }; action: string }
+interface Gap { settings?: { targetVideos: number; aiSharePct: number; seriesSize?: number }; products: GapProduct[] }
 interface RoleKey {
   role: string;
   label: string;
@@ -68,6 +68,7 @@ export function buildBoardPanel(): BoardPanel {
   let gap: Gap | null = null;
   let gapProduct = '';
   let gapConfirm = false;
+  let asmConfirm = false;
   let gapPolls = 0;
   let failedLoad = false;
   let fresh: { role: string; token: string } | null = null; // المفتاح الجديد: بالذاكرة وبالشاشة لحد ما يتغيّر الدرج
@@ -174,6 +175,7 @@ export function buildBoardPanel(): BoardPanel {
     sel.addEventListener('change', () => {
       gapProduct = sel.value;
       gapConfirm = false;
+      asmConfirm = false;
       sel.blur(); // وإلا render() بتتخطّى لأنه الاختيار لسا بالتركيز
       render();
       void load();
@@ -199,8 +201,43 @@ export function buildBoardPanel(): BoardPanel {
       });
       box.append(btn);
     }
+    box.append(asmBox(cur));
     const note = notes.get('gap');
     if (note) box.append(el('p', { class: 'hint', role: 'status', text: note }));
+    return box;
+  }
+
+  /** المجمّع: خطّة التركيبات (الأفضل والأكثر اختلافاً أول) وإرسال السلسلة الجاية للمونتاج. */
+  function asmBox(cur: GapProduct): HTMLElement {
+    const A = T.board.assembler;
+    const planned = cur.combos?.planned ?? 0;
+    const queued = cur.combos?.queued ?? 0;
+    const box = el('div', { class: 'conn-src' }, el('h4', { text: A.title }), el('p', { class: 'hint', text: A.counts(planned, queued) }));
+    const plan = el('button', { class: 'ghost', type: 'button', text: A.plan });
+    plan.addEventListener('click', async () => {
+      plan.disabled = true;
+      const r = await call<{ planned: number; total: number; reason?: string; error?: string }>('POST', '/api/pieces/combos/plan', { product: cur.product });
+      notes.set('gap', r.status === 200 && r.body ? `${A.planned(r.body.planned, r.body.total)}${r.body.reason && A.reasons[r.body.reason] ? ` · ${A.reasons[r.body.reason]}` : ''}` : (A.errors[r.body?.error ?? ''] ?? A.failed));
+      void load();
+    });
+    box.append(plan);
+    if (planned > 0) {
+      const jobs = Math.min(planned, gap?.settings?.seriesSize ?? planned);
+      const send = el('button', { class: 'ghost', type: 'button', text: asmConfirm ? A.confirm(jobs) : A.send(jobs) });
+      send.addEventListener('click', async () => {
+        if (!asmConfirm) {
+          asmConfirm = true;
+          render();
+          return;
+        }
+        send.disabled = true;
+        asmConfirm = false;
+        const r = await call<{ queued: number; error?: string }>('POST', '/api/pieces/combos/queue', { product: cur.product, expectJobs: jobs });
+        notes.set('gap', r.status === 200 && r.body ? A.sent(r.body.queued) : (A.errors[r.body?.error ?? ''] ?? A.failed));
+        void load();
+      });
+      box.append(send);
+    }
     return box;
   }
 

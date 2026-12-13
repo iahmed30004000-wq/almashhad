@@ -40,6 +40,13 @@ const TOOLS = {
     need: (_s, roles) => roles.length > 0,
     pieces: true,
   },
+  get_combo: {
+    description: 'While you work on a montage job you took (combo.job_id): the ordered pieces of that video combination (type, source, optional name, cut range, Google Drive link). Assemble them in this order.',
+    schema: obj({ job_id: str('the montage job you took') }, ['job_id']),
+    need: (_s, roles) => roles.length > 0,
+    pieces: true,
+    bank: true,
+  },
   pieces_to_classify: {
     description: 'While you work on a classify_name job you took: the ready bank pieces of the job product that still have no name (up to 50), with their id, type, source, range and Drive link.',
     schema: obj({ job_id: str('the classify_name job you took') }, ['job_id']),
@@ -70,7 +77,7 @@ const TOOLS = {
   },
 };
 
-export const toolsFor = (scopes, roles, withPieces = true) => Object.entries(TOOLS).filter(([, t]) => (withPieces || !t.pieces) && t.need(scopes, rolesOf(scopes, roles))).map(([name, t]) => ({ name, description: t.description, inputSchema: t.schema }));
+export const toolsFor = (scopes, roles, withPieces = true, withBank = true) => Object.entries(TOOLS).filter(([, t]) => (withPieces || !t.pieces) && (withBank || !t.bank) && t.need(scopes, rolesOf(scopes, roles))).map(([name, t]) => ({ name, description: t.description, inputSchema: t.schema }));
 
 const text = (v, isError = false) => ({ content: [{ type: 'text', text: typeof v === 'string' ? v : JSON.stringify(v) }], ...(isError ? { isError: true } : {}) });
 const rpcErr = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: { code, message } });
@@ -79,12 +86,12 @@ const rpcErr = (id, code, message) => ({ jsonrpc: '2.0', id: id ?? null, error: 
  * طلب JSON-RPC واحد. بيرجّع { status, body }: 202 بلا جسم للإشعارات.
  * principal.scopes هي اللي بتحدّد كل شي؛ ما في مسار تاني.
  */
-export function createMcp({ jobs, pieces = null, version = 'dev', roles }) {
+export function createMcp({ jobs, pieces = null, bank = null, version = 'dev', roles }) {
   async function call(name, args, principal) {
     const scopes = principal.scopes;
     const mine = rolesOf(scopes, roles);
     const tool = TOOLS[name];
-    if (!tool || !tool.need(scopes, mine) || (!pieces && tool.pieces)) return null;
+    if (!tool || !tool.need(scopes, mine) || (!pieces && tool.pieces) || (!bank && tool.bank)) return null;
     const a = args && typeof args === 'object' && !Array.isArray(args) ? args : {};
     const role = () => {
       if (mine.length === 1) return mine[0];
@@ -105,6 +112,8 @@ export function createMcp({ jobs, pieces = null, version = 'dev', roles }) {
           return text(await jobs.fail(String(a.id ?? ''), principal.name, a.reason));
         case 'add_piece':
           return text(await pieces.add({ jobId: String(a.job_id ?? ''), type: a.type, fromMs: a.from_ms, toMs: a.to_ms, durationMs: a.duration_ms, driveUrl: a.drive_url, product: a.product, sourceRef: a.source_ref, name: a.name }, principal.name));
+        case 'get_combo':
+          return text(await bank.forJob({ jobId: String(a.job_id ?? '') }, principal.name));
         case 'pieces_to_classify':
           return text(await pieces.toClassify({ jobId: String(a.job_id ?? '') }, principal.name));
         case 'classify_piece':
@@ -138,7 +147,7 @@ export function createMcp({ jobs, pieces = null, version = 'dev', roles }) {
           return ok({ protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'almashhad', version } });
         }
         if (method === 'ping') return ok({});
-        if (method === 'tools/list') return ok({ tools: toolsFor(principal.scopes, roles, Boolean(pieces)) });
+        if (method === 'tools/list') return ok({ tools: toolsFor(principal.scopes, roles, Boolean(pieces), Boolean(bank)) });
         if (method === 'tools/call') {
           if (typeof params?.name !== 'string') return { status: 200, body: rpcErr(id, RPC_PARAMS, 'tool name required') };
           const r = await call(params.name, params.arguments, principal);

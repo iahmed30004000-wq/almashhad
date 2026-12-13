@@ -2,6 +2,7 @@
 // كل الأرقام إعدادات (bank.* بـ settings.mjs) أو بيانات (piecetypes.json: perVideo وcap/capSetting)؛ ما بنكتب رقم تجاري هون.
 import { recordEvent } from './events.mjs';
 import { DEFS } from './settings.mjs';
+import { createAssembler } from './assembler.mjs';
 
 const BAD_INPUT = 422; // تقني: رمز HTTP
 const CONFLICT = 409; // تقني: رمز HTTP
@@ -25,11 +26,18 @@ export function createBank({ pool, settings, jobs, types }) {
   const counted = Object.entries(TYPES).filter(([, t]) => !t.raw && Number.isInteger(t.perVideo) && t.perVideo > 0);
 
   async function config() {
-    const [target, aiShare, credits, batch] = await Promise.all([settings.get('bank.targetVideos'), settings.get('bank.aiSharePct'), settings.get('bank.flowCreditsPerClip'), settings.get('bank.flowBatch')]);
+    const [target, aiShare, credits, batch, series] = await Promise.all([settings.get('bank.targetVideos'), settings.get('bank.aiSharePct'), settings.get('bank.flowCreditsPerClip'), settings.get('bank.flowBatch'), settings.get('bank.seriesSize')]);
     const caps = {};
     for (const [k, t] of counted) caps[k] = t.capSetting ? await settings.get(t.capSetting) : t.cap;
-    return { target, aiShare, credits, batch, caps };
+    return { target, aiShare, credits, batch, series, caps };
   }
+  // إعدادات المجمّع: هدف المنتج، حجم السلسلة، وزن التنويع، الدرجة المحايدة، سقوف الأنواع
+  const configAssembler = async () => {
+    const [target, series, weight, neutral] = await Promise.all([settings.get('bank.targetVideos'), settings.get('bank.seriesSize'), settings.get('bank.diversityWeight'), settings.get('bank.neutralScore')]);
+    const caps = {};
+    for (const [k, t] of counted) caps[k] = t.capSetting ? await settings.get(t.capSetting) : t.cap;
+    return [target, series, weight, neutral, caps];
+  };
 
   /** الناقص لكل منتج. only = رمز منتج واحد (أو undefined = كل المنتجات). */
   async function gap(only, client = pool, opts = {}) {
@@ -45,6 +53,8 @@ export function createBank({ pool, settings, jobs, types }) {
     const pending = new Map();
     // الباقي من كل شغلة = العدد المطلوب ناقص اللي سجّلته فعلاً (بيمنع عدّها مرتين: مرة بالطريق ومرة موجودة)
     for (const r of (await client.query("SELECT payload->>'product' AS product, payload->>'piece_type' AS piece_type, sum(GREATEST(0, (payload->>'count')::int - (SELECT count(*) FROM piece p WHERE p.job_id = j.id AND p.state = 'ready' AND p.type = j.payload->>'piece_type')))::bigint AS n FROM job j WHERE j.type = 'flow_clip' AND j.status = ANY($1) AND j.payload ? 'piece_type' AND (j.payload->>'count') ~ '^[0-9]{1,6}$' GROUP BY 1, 2", [OPEN])).rows) pending.set(`${String(r.product).toLowerCase()}|${r.piece_type}`, Number(r.n));
+    const combos = new Map();
+    for (const r of (await client.query("SELECT product_id, state, count(*)::int AS n FROM combo WHERE product_id = ANY($1) AND state <> 'canceled' GROUP BY product_id, state", [ids])).rows) combos.set(`${r.product_id}|${r.state}`, r.n);
     const out = [];
     for (const p of prods) {
       const rows = [];
@@ -73,12 +83,15 @@ export function createBank({ pool, settings, jobs, types }) {
       let action = 'ok';
       if (have_ > 0 && sum.haveAi * PCT > cfg.aiShare * have_) action = 'pause_flow';
       else if (sum.toQueueAi > 0) action = 'queue_flow';
-      out.push({ product: p.code, ...(opts.names === false ? {} : { name: p.name }), types: rows, totals: { ...sum, credits: sum.toQueueAi * cfg.credits, aiSharePctNow: have_ ? Math.round((sum.haveAi * PCT) / have_) : null }, action });
+      out.push({ product: p.code, combos: { planned: combos.get(`${p.id}|planned`) ?? 0, queued: combos.get(`${p.id}|queued`) ?? 0 }, ...(opts.names === false ? {} : { name: p.name }), types: rows, totals: { ...sum, credits: sum.toQueueAi * cfg.credits, aiSharePctNow: have_ ? Math.round((sum.haveAi * PCT) / have_) : null }, action });
     }
-    return { ...(opts.settings === false ? {} : { settings: { targetVideos: cfg.target, aiSharePct: cfg.aiShare, flowCreditsPerClip: cfg.credits, flowBatch: cfg.batch } }), truncated, products: out };
+    return { ...(opts.settings === false ? {} : { settings: { targetVideos: cfg.target, aiSharePct: cfg.aiShare, flowCreditsPerClip: cfg.credits, flowBatch: cfg.batch, seriesSize: cfg.series } }), truncated, products: out };
   }
 
+  const assembler = createAssembler({ pool, jobs, types, config: { assembler: configAssembler } });
+
   return {
+    ...assembler,
     gap: (only, opts) => gap(only, pool, opts),
 
     /** بيحط شغلات «لقطات فلو» (شغل Claude) على قد الناقص بالذكاء الاصطناعي (ناقص بعد طرح اللي بالطريق والموجود)، دفعات بحجم bank.flowBatch.

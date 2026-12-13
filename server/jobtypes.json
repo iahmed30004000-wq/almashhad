@@ -10,7 +10,7 @@
     "clip_check": { "label": "فحص جودة اللقطة", "role": "claude", "driveRequired": false },
     "flow_clip": { "label": "لقطات فلو", "role": "claude", "driveRequired": true, "produces": "ai" },
     "voiceover": { "label": "تعليق صوتي", "role": "claude", "driveRequired": true },
-    "montage": { "label": "مونتاج", "role": "claude", "driveRequired": true }
+    "montage": { "label": "مونتاج", "role": "claude", "driveRequired": true, "assembles": true }
   },
   "roles": {
     "hermes": { "label": "هيرمز", "scope": "jobs:hermes", "key": { "name": "hermes", "scopes": ["jobs:hermes"] } },

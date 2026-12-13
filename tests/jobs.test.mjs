@@ -98,16 +98,17 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
   });
 
   it('الترحيل 007 إضافة بس وفيه تراجع يشتغل: الجدول بيروح والترحيلات القديمة بتضل', async () => {
-    const before = (await pool.query("SELECT count(*)::int AS n FROM schema_migrations WHERE name NOT IN ('007_work_board.sql', '009_piece.sql', '010_piece_name.sql')")).rows[0].n;
+    const before = (await pool.query("SELECT count(*)::int AS n FROM schema_migrations WHERE name NOT IN ('007_work_board.sql', '009_piece.sql', '010_piece_name.sql', '011_combo.sql')")).rows[0].n;
     expect((await pool.query("SELECT to_regclass('public.job') AS t")).rows[0].t).toBe('job');
     // الأحدث أول: جدول القطع (009) بيعتمد على جدول الشغل
+    await pool.query(await readFile(new URL('../server/migrations/down/011_combo.sql', import.meta.url), 'utf8'));
     await pool.query(await readFile(new URL('../server/migrations/down/009_piece.sql', import.meta.url), 'utf8'));
     const down = await readFile(new URL('../server/migrations/down/007_work_board.sql', import.meta.url), 'utf8');
     await pool.query(down);
     expect((await pool.query("SELECT to_regclass('public.job') AS t")).rows[0].t).toBeNull();
     expect((await pool.query('SELECT count(*)::int AS n FROM schema_migrations')).rows[0].n).toBe(before);
     const { migrate } = await import('../server/db.mjs');
-    expect(await migrate(pool)).toEqual(['007_work_board.sql', '009_piece.sql', '010_piece_name.sql']); // بيرجع ينبني من جديد
+    expect(await migrate(pool)).toEqual(['007_work_board.sql', '009_piece.sql', '010_piece_name.sql', '011_combo.sql']); // بيرجع ينبني من جديد
     expect((await pool.query("SELECT to_regclass('public.job') AS t")).rows[0].t).toBe('job');
   });
 
