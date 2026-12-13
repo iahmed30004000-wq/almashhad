@@ -126,6 +126,41 @@ void main() {
     expect(c.read(sessionProvider).gate, Gate.signedOut);
   });
 
+  test('a sign-out with no line parks the old cookie; a server answer or a signed-out phone parks nothing', () async {
+    final offline = FakeApi()..logoutResult = Err(failure(FailureKind.offline));
+    final c = containerOf(offline);
+    await settled(c);
+    await c.read(sessionProvider.notifier).signOut();
+    expect(offline.parks, 1);
+    expect(c.read(sessionProvider).gate, Gate.signedOut, reason: 'the phone forgets at once, line or no line');
+
+    final answered = FakeApi()..logoutResult = Err(failure(FailureKind.server));
+    final c2 = containerOf(answered);
+    await settled(c2);
+    await c2.read(sessionProvider.notifier).signOut();
+    expect(answered.parks, 0);
+
+    final fine = FakeApi();
+    final c3 = containerOf(fine);
+    await settled(c3);
+    await c3.read(sessionProvider.notifier).signOut();
+    expect(fine.parks, 0);
+  });
+
+  test('a parked sign-out is told to the server once at start and once after a sign-in', () async {
+    final api = FakeApi(meResult: Err(failure(FailureKind.signedOut)));
+    final c = containerOf(api);
+    await settled(c);
+    for (var i = 0; i < 5; i++) {
+      await Future<void>.delayed(Duration.zero);
+    }
+    expect(api.retries, 1);
+    api.meResult = null;
+    await c.read(sessionProvider.notifier).signIn('owner@example.test', 'x');
+    await Future<void>.delayed(Duration.zero);
+    expect(api.retries, 2);
+  });
+
   testWidgets('a stalled keystore never holds a sign-out or a dead session', (tester) async {
     final api = FakeApi();
     final c = containerOf(api);

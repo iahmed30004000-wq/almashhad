@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:cookie_jar/cookie_jar.dart';
 import 'package:dio/dio.dart';
 import 'package:mashhad/src/net/api_result.dart';
 import 'package:mashhad/src/net/mashhad_api.dart';
@@ -48,7 +49,7 @@ class FakeApi implements MashhadApi {
   @override
   Future<ApiResult<void>> logout() async {
     logoutCalls++;
-    return const Ok<void>(null);
+    return logoutResult ?? const Ok<void>(null);
   }
 
   /// Scripted doors: path → answer (a Map is a 200; an Err is that failure). A path not in the script is a 404-like failure.
@@ -79,6 +80,16 @@ class FakeApi implements MashhadApi {
     if (r is Map<String, dynamic>) return Ok<Map<String, dynamic>>(r);
     return Err<Map<String, dynamic>>(failure(FailureKind.other));
   }
+
+  int parks = 0;
+  int retries = 0;
+  ApiResult<void>? logoutResult;
+
+  @override
+  Future<void> parkLogout() async => parks++;
+
+  @override
+  Future<void> retryParkedLogout() async => retries++;
 
   @override
   Future<bool> hasSession() async {
@@ -146,4 +157,41 @@ class ScriptedAdapter implements HttpClientAdapter {
 
   @override
   void close({bool force = false}) {}
+}
+
+/// A cookie storage in memory; [stall] makes every call wait for ever (a stuck keystore).
+class MemoryStorage implements Storage {
+  final Map<String, String> data = <String, String>{};
+  bool stall = false;
+
+  Future<void> _maybeStall() async {
+    if (stall) await Completer<void>().future;
+  }
+
+  @override
+  Future<void> init(bool persistSession, bool ignoreExpires) => _maybeStall();
+
+  @override
+  Future<String?> read(String key) async {
+    await _maybeStall();
+    return data[key];
+  }
+
+  @override
+  Future<void> write(String key, String value) async {
+    await _maybeStall();
+    data[key] = value;
+  }
+
+  @override
+  Future<void> delete(String key) async {
+    await _maybeStall();
+    data.remove(key);
+  }
+
+  @override
+  Future<void> deleteAll(List<String> keys) async {
+    await _maybeStall();
+    keys.forEach(data.remove);
+  }
 }

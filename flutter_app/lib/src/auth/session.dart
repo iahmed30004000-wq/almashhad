@@ -49,6 +49,11 @@ class SessionController extends Notifier<SessionState> {
   }
 
   Future<void> _start() async {
+    await _decide();
+    unawaited(_tellServerOfParkedLogout());
+  }
+
+  Future<void> _decide() async {
     final api = ref.read(mashhadApiProvider);
     try {
       final r = await api.me();
@@ -71,6 +76,15 @@ class SessionController extends Notifier<SessionState> {
     } catch (_) {
       // the phone's secure storage failed: never leave the splash up
       if (ref.mounted && state.gate == Gate.starting) state = const SessionState(gate: Gate.signedOut);
+    }
+  }
+
+  /// One try each time the app starts or someone signs in (the moments the line is surely there): the server hears about a sign-out that never reached it.
+  Future<void> _tellServerOfParkedLogout() async {
+    try {
+      await ref.read(mashhadApiProvider).retryParkedLogout();
+    } catch (_) {
+      // never throws, but a fake might
     }
   }
 
@@ -111,6 +125,7 @@ class SessionController extends Notifier<SessionState> {
         }
         state = const SessionState(gate: Gate.inside, offline: true);
     }
+    unawaited(_tellServerOfParkedLogout());
     return const Ok<void>(null);
   }
 
@@ -119,7 +134,9 @@ class SessionController extends Notifier<SessionState> {
     final api = ref.read(mashhadApiProvider);
     _generation++;
     try {
-      await api.logout();
+      final r = await api.logout();
+      // no line: keep the old cookie aside (encrypted) to tell the server once when the line is back; the phone itself forgets it right away
+      if (r is Err<void> && r.failure.network) await api.parkLogout();
     } catch (_) {
       // best effort
     }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'dart:convert';
 
 import 'package:cookie_jar/cookie_jar.dart';
@@ -8,6 +10,7 @@ import 'package:mashhad/src/i18n/strings.g.dart';
 import 'package:mashhad/src/net/api_result.dart';
 import 'package:mashhad/src/net/mashhad_api.dart';
 import 'package:mashhad/src/net/http_mashhad_api.dart';
+import 'package:mashhad/src/net/session_cookie_jar.dart';
 
 import 'support/fakes.dart';
 
@@ -99,6 +102,64 @@ void main() {
         config: AppConfig.parse('https://mashhad.example.test'), jar: CookieJar(), userAgent: 'x', adapter: ScriptedAdapter([])..silent = true, deadline: const Duration(milliseconds: 50));
     expect(((await api.logout()) as Err<void>).failure.kind, FailureKind.slow);
     expect(HttpMashhadApi.logoutDeadline, lessThan(HttpMashhadApi.defaultDeadline));
+  });
+
+  group('a sign-out that did not reach the server', () {
+    final base = Uri.parse('https://mashhad.example.test');
+    Future<(HttpMashhadApi, CookieJar, MemoryStorage, ScriptedAdapter)> withSession(List<Object> answers) async {
+      final jar = CookieJar();
+      await jar.saveFromResponse(base, [Cookie('__Host-mashhad_session', 'OLD')]);
+      final store = MemoryStorage();
+      final adapter = ScriptedAdapter(answers);
+      final api = HttpMashhadApi(config: AppConfig.parse('https://mashhad.example.test'), jar: jar, userAgent: 'x', adapter: adapter, parked: store);
+      return (api, jar, store, adapter);
+    }
+
+    test('keeps the old cookie aside, and the jar still forgets it', () async {
+      final (api, _, store, _) = await withSession([]);
+      await api.parkLogout();
+      await api.clearSession();
+      expect(store.data[HttpMashhadApi.parkedKey], '__Host-mashhad_session=OLD');
+      expect(await api.hasSession(), isFalse);
+    });
+
+    test('tells the server once with the OLD cookie, never the jar\'s, and lets go on any answer', () async {
+      final (api, jar, store, adapter) = await withSession([const Answer(401, '{"error":"unauthorized"}')]);
+      await api.parkLogout();
+      await api.clearSession();
+      await jar.saveFromResponse(base, [Cookie('__Host-mashhad_session', 'NEW')]); // someone signed in again meanwhile
+      await api.retryParkedLogout();
+      expect(adapter.seen.single.path, '/api/logout');
+      expect(adapter.seen.single.headers['Cookie'], '__Host-mashhad_session=OLD');
+      expect(store.data, isEmpty);
+    });
+
+    test('no line again: it stays parked for the next time', () async {
+      final (api, _, store, _) = await withSession([DioException(requestOptions: RequestOptions(), type: DioExceptionType.connectionError)]);
+      await api.parkLogout();
+      await api.retryParkedLogout();
+      expect(store.data[HttpMashhadApi.parkedKey], isNotNull);
+    });
+
+    test('nothing parked means no request at all', () async {
+      final (api, _, _, adapter) = await withSession([]);
+      await api.retryParkedLogout();
+      expect(adapter.seen, isEmpty);
+    });
+  });
+
+  test('once forgotten the old session cannot go out again, even when the storage never answers; a new sign-in lifts it', () async {
+    final store = MemoryStorage();
+    final jar = SessionCookieJar(storage: store);
+    final uri = Uri.parse('https://mashhad.example.test');
+    await jar.saveFromResponse(uri, [Cookie('__Host-mashhad_session', 'OLD')]);
+    expect((await jar.loadForRequest(uri)).length, 1);
+    store.stall = true;
+    unawaited(jar.deleteAll()); // waits on the storage for ever
+    expect(await jar.loadForRequest(uri), isEmpty);
+    store.stall = false;
+    await jar.saveFromResponse(uri, [Cookie('__Host-mashhad_session', 'NEW')]);
+    expect((await jar.loadForRequest(uri)).single.value, 'NEW');
   });
 
   test('a 200 that is not a session (a captive portal answering {}) is not signed in', () async {
