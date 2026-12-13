@@ -6,7 +6,7 @@ import '../i18n/strings.g.dart';
 import '../net/api_result.dart';
 import '../providers.dart';
 import '../theme/palette.g.dart';
-import '../theme/mashhad_theme.dart';
+import '../ui/card_surface.dart';
 import '../ui/state_views.dart';
 
 /// «حسابي»: who is signed in, which server, which version, and the way out.
@@ -93,10 +93,8 @@ class _Row extends StatelessWidget {
   final bool ltr;
 
   @override
-  Widget build(BuildContext context) => Container(
-        margin: const EdgeInsets.only(bottom: 10),
+  Widget build(BuildContext context) => CardSurface(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-        decoration: BoxDecoration(color: MashhadSurface.card, border: Border.all(color: MashhadColors.line), borderRadius: BorderRadius.circular(14)),
         child: Row(children: [
           Text(label, style: const TextStyle(color: MashhadColors.dim)),
           const SizedBox(width: 12),

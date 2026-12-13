@@ -1,8 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../i18n/strings.g.dart';
-import '../ui/card_surface.dart';
 import '../theme/palette.g.dart';
+import '../ui/card_surface.dart';
 import '../ui/status_chip.dart';
 import 'catalog_data.dart';
 import 'catalog_labels.dart';
