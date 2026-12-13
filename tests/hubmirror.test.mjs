@@ -66,6 +66,7 @@ describe.skipIf(!DB)('مرآة الميديا باير (/api/hub/pull · bank ·
       get: async (url, headers) => {
         const u = new URL(String(url));
         seen.push({ path: u.pathname, q: Object.fromEntries(u.searchParams), headers });
+        if (world.delay) await new Promise((r) => setTimeout(r, world.delay)); // بطّأ الرد: عشان طلبين مع بعض يتقابلوا فعلاً
         if (u.pathname.endsWith('/videos')) {
           if (world.fail.videos) return reply(world.fail.videos, {});
           if (world.videoPages) {
@@ -227,9 +228,11 @@ describe.skipIf(!DB)('مرآة الميديا باير (/api/hub/pull · bank ·
 
   it('طلبين «اسحب هلق» مع بعض بيتشاركوا سحبة وحدة', async () => {
     seen.length = 0;
+    world.delay = 150; // تقني: مللي ثانية
     const [a, b] = await Promise.all([call('/api/hub/pull', { method: 'POST' }), call('/api/hub/pull', { method: 'POST' })]);
     expect(a.status).toBe(200);
     expect(b.status).toBe(200);
+    world.delay = 0;
     expect(seen.filter((s) => s.path.endsWith('/videos')).length).toBe(1);
   });
 
