@@ -81,9 +81,9 @@ class BoardData {
   final List<JobView> recent;
 }
 
-/// How many of each the phone asks for (the site asks 30 and 10).
+/// How many of each the phone asks for: the site's own numbers (30 and 10).
 const int handLimit = 30;
-const int recentLimit = 20;
+const int recentLimit = 10;
 
 /// The board's three reads, together; one failing fails the round and the screen keeps what it had (the site's rule).
 class BoardNotifier extends FeedNotifier<BoardData> {
@@ -102,8 +102,9 @@ class BoardNotifier extends FeedNotifier<BoardData> {
     final recent = (results[2] as Ok<Map<String, dynamic>>).value;
     return Ok(BoardData(
       counts: JobCounts.fromJson(mapOf(summary['summary'])),
-      hand: listOf(hand['jobs']).map(JobView.fromJson).toList(),
-      recent: listOf(recent['jobs']).map(JobView.fromJson).toList(),
+      // a job without an id cannot be acted on or opened: it is left out
+      hand: listOf(hand['jobs']).map(JobView.fromJson).where((j) => j.id.isNotEmpty).toList(),
+      recent: listOf(recent['jobs']).map(JobView.fromJson).where((j) => j.id.isNotEmpty).toList(),
     ));
   }
 }

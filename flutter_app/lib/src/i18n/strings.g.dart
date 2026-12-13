@@ -463,7 +463,6 @@ abstract final class S {
   static const String phoneAgoNow = 'هلق';
   static const String phoneHourShort = 'س';
   static const String phoneDayShort = 'يوم';
-  static const String phoneRefreshHint = 'اسحب لتحت للتحديث';
   static const String phoneJobProgress = 'التقدّم';
   static const String phoneJobAttempts = 'المحاولات';
   static const String phoneJobRole = 'عند مين';
@@ -475,7 +474,6 @@ abstract final class S {
   static const String phoneJobResult = 'النتيجة';
   static const String phoneJobDrive = 'رابط الدرايف';
   static const String phoneJobReason = 'السبب';
-  static const String phoneJobStatus = 'الحالة';
   static const String phoneHave = 'موجود';
   static const String phoneMissing = 'ناقص';
   static const String phoneOnTheWay = 'لقطة بالطريق';

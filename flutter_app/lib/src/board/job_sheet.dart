@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../i18n/strings.g.dart';
@@ -28,7 +27,7 @@ Future<void> showJobSheet(BuildContext context, JobView job, DateTime now) => sh
             ]),
             const SizedBox(height: 14),
             _Line(S.phoneJobRole, roleWord(job.role)),
-            if (job.ref != null) _Line(S.phoneJobRef, job.ref!, ltr: true, copy: true),
+            if (job.ref != null) _Line(S.phoneJobRef, job.ref!, ltr: true),
             if (job.stuck) _Line(S.phoneJobReason, S.boardReasonsStuck) else if (job.handReason != null) _Line(S.phoneJobReason, job.handReason!),
             if (job.progress != null) _Line(S.phoneJobProgress, job.progress!),
             _Line(S.phoneJobAttempts, '${job.attempts}'),
@@ -37,19 +36,18 @@ Future<void> showJobSheet(BuildContext context, JobView job, DateTime now) => sh
             if (job.heartbeatAt != null) _Line(S.phoneJobBeat, agoOf(now, job.heartbeatAt!)),
             if (job.finishedAt != null) _Line(S.phoneJobFinished, agoOf(now, job.finishedAt!)),
             if (job.result != null) _Line(S.phoneJobResult, job.result!),
-            if (job.driveUrl != null) _Line(S.phoneJobDrive, job.driveUrl!, ltr: true, copy: true),
+            if (job.driveUrl != null) _Line(S.phoneJobDrive, job.driveUrl!, ltr: true),
           ],
         ),
       ),
     );
 
 class _Line extends StatelessWidget {
-  const _Line(this.label, this.value, {this.ltr = false, this.copy = false});
+  const _Line(this.label, this.value, {this.ltr = false});
 
   final String label;
   final String value;
   final bool ltr;
-  final bool copy;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -57,10 +55,8 @@ class _Line extends StatelessWidget {
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(width: 96, child: Text(label, style: const TextStyle(color: MashhadColors.dim, fontSize: 13))),
           Expanded(
-            child: GestureDetector(
-              onLongPress: copy ? () => Clipboard.setData(ClipboardData(text: value)) : null,
-              child: Text(value, textDirection: ltr ? TextDirection.ltr : null, textAlign: ltr ? TextAlign.left : null, style: const TextStyle(fontSize: 14)),
-            ),
+            // selectable: a ref or a link can be copied with the system's own handles (and read by a screen reader)
+            child: SelectableText(value, textDirection: ltr ? TextDirection.ltr : null, textAlign: ltr ? TextAlign.left : null, style: const TextStyle(fontSize: 14)),
           ),
         ]),
       );

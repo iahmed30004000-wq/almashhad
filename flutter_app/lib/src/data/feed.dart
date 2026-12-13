@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../i18n/strings.g.dart';
 import '../net/api_result.dart';
 
 /// What a screen shows of one thing it reads from the server: the data it has (kept when a refresh fails, like the site's board), whether a call is
@@ -37,7 +38,7 @@ abstract class FeedNotifier<T> extends Notifier<Feed<T>> {
     try {
       r = await fetch();
     } catch (_) {
-      if (ref.mounted && mine == _seq) state = Feed(data: state.data);
+      if (ref.mounted && mine == _seq) state = Feed(data: state.data, error: S.phoneNetUnreadable);
       return;
     }
     if (!ref.mounted || mine != _seq) return;

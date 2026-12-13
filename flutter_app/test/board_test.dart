@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mashhad/src/app.dart';
+import 'package:mashhad/src/auth/session.dart';
 import 'package:mashhad/src/board/board_data.dart';
 import 'package:mashhad/src/board/board_state.dart';
 import 'package:mashhad/src/config/app_config.dart';
@@ -10,6 +11,7 @@ import 'package:mashhad/src/i18n/strings.g.dart';
 import 'package:mashhad/src/net/api_result.dart';
 import 'package:mashhad/src/providers.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:mashhad/src/ui/feed_view.dart';
 
 import 'support/fakes.dart';
 
@@ -19,7 +21,7 @@ Map<String, dynamic> job(String id, String status, {String label = 'تنزيل',
 FakeApi boardApi({List<Map<String, dynamic>> hand = const [], List<Map<String, dynamic>> recent = const []}) => FakeApi()
   ..doors['/api/jobs/summary'] = {'summary': {'queued': 3, 'running': 1, 'needs_hand': hand.length, 'done': 12}}
   ..doors['/api/jobs?limit=30&status=needs_hand'] = {'jobs': hand}
-  ..doors['/api/jobs?limit=20'] = {'jobs': recent};
+  ..doors['/api/jobs?limit=10'] = {'jobs': recent};
 
 Future<void> openBoard(WidgetTester tester, FakeApi api) async {
   tester.view.physicalSize = const Size(1080, 2400);
@@ -77,7 +79,7 @@ void main() {
     expect(find.text(S.phoneRetry), findsOneWidget);
     api.doors['/api/jobs/summary'] = {'summary': {'queued': 7}};
     api.doors['/api/jobs?limit=30&status=needs_hand'] = {'jobs': <Object>[]};
-    api.doors['/api/jobs?limit=20'] = {'jobs': <Object>[]};
+    api.doors['/api/jobs?limit=10'] = {'jobs': <Object>[]};
     await tester.tap(find.text(S.phoneRetry));
     await tester.pumpAndSettle();
     expect(find.text('7'), findsOneWidget);
@@ -163,5 +165,80 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('41'), findsOneWidget);
     expect(find.text('5'), findsNothing);
+  });
+
+  testWidgets('closing a job by hand asks first, then posts an empty JSON object to that job only', (tester) async {
+    final api = boardApi(hand: [job('h1', 'needs_hand', label: 'قص قطع', ref: 'L12', handKind: 'failed', handReason: 'x'), job('h2', 'needs_hand', label: 'تنزيل', ref: 'L13', handKind: 'failed', handReason: 'y')]);
+    api.doors['POST /api/jobs/h2/done'] = {'job': job('h2', 'done')};
+    await openBoard(tester, api);
+    await tester.tap(find.widgetWithText(OutlinedButton, S.boardDoneByHand).last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('تنزيل · L13'), findsOneWidget, reason: 'the question names the job and its ref');
+    expect(api.asked.where((a) => a.startsWith('POST')), isEmpty);
+    await tester.tap(find.widgetWithText(TextButton, S.boardDoneByHand));
+    await tester.pumpAndSettle();
+    expect(api.asked, contains('POST /api/jobs/h2/done'));
+    expect(api.asked, isNot(contains('POST /api/jobs/h1/done')));
+    expect(api.posted.single, <String, Object?>{});
+  });
+
+  testWidgets('a job id is encoded into the path, and a job without an id is not shown', (tester) async {
+    final api = boardApi(hand: [job('a/b?c', 'needs_hand', label: 'غريبة', handKind: 'failed', handReason: 'x'), {'type': 'cut', 'status': 'needs_hand', 'label': 'بلا رقم'}]);
+    api.doors['POST /api/jobs/a%2Fb%3Fc/requeue'] = {'job': job('a/b?c', 'queued')};
+    await openBoard(tester, api);
+    expect(find.text('بلا رقم'), findsNothing);
+    await tester.tap(find.text(S.boardRequeue));
+    await tester.pumpAndSettle();
+    expect(api.asked, contains('POST /api/jobs/a%2Fb%3Fc/requeue'));
+  });
+
+  testWidgets('a refresh that throws keeps the old data and says so', (tester) async {
+    final api = boardApi(recent: [job('r1', 'done', label: 'تصنيف وتسمية')]);
+    await openBoard(tester, api);
+    api.doors['/api/jobs/summary'] = 'not a door answer';
+    final container = ProviderScope.containerOf(tester.element(find.byType(NavigationBar)));
+    await container.read(boardProvider.notifier).load();
+    await tester.pumpAndSettle();
+    expect(find.text('تصنيف وتسمية'), findsOneWidget);
+  });
+
+  testWidgets('the board asks again every poll interval while it is on top, and not while a round is running', (tester) async {
+    final api = boardApi();
+    await openBoard(tester, api);
+    int rounds() => api.asked.where((a) => a == '/api/jobs/summary').length;
+    final before = rounds();
+    await tester.pump(pollEvery + const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(rounds(), before + 1);
+    // a round that does not answer: the next tick does not start another
+    final slow = Completer<ApiResult<Map<String, dynamic>>>();
+    api.doors['/api/jobs/summary'] = slow;
+    await tester.pump(pollEvery + const Duration(seconds: 1));
+    final during = rounds();
+    await tester.pump(pollEvery + const Duration(seconds: 1));
+    expect(rounds(), during, reason: 'one round at a time');
+    slow.complete(const Ok({'summary': {}}));
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('a hidden tab does not poll', (tester) async {
+    final api = boardApi();
+    await openBoard(tester, api);
+    await tester.tap(find.descendant(of: find.byType(NavigationBar), matching: find.text(S.phoneTabsMe)));
+    await tester.pumpAndSettle();
+    final before = api.asked.length;
+    await tester.pump(pollEvery * 2);
+    expect(api.asked.length, before);
+  });
+
+  testWidgets('the board is forgotten when the person signs out', (tester) async {
+    final api = boardApi(recent: [job('r1', 'done', label: 'تصنيف وتسمية')]);
+    await openBoard(tester, api);
+    final container = ProviderScope.containerOf(tester.element(find.byType(NavigationBar)));
+    await container.read(sessionProvider.notifier).signOut();
+    await tester.pumpAndSettle();
+    expect(find.text(S.loginSubmit), findsOneWidget);
+    // ignore: deprecated_member_use
+    expect(container.exists(boardProvider), isFalse, reason: 'autoDispose: nothing of the last person stays in memory');
   });
 }

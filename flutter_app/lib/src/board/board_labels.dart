@@ -34,5 +34,5 @@ String jobErrorWord(ApiFailure f) => switch (f.code) {
       'forbidden' => S.boardErrorsForbidden,
       'not_found' => S.boardErrorsNotFound,
       'bad_state' => S.boardErrorsBadState,
-      _ => f.message,
+      _ => S.connectFailed,
     };

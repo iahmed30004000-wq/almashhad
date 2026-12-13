@@ -5,7 +5,7 @@ import '../net/api_result.dart';
 import '../net/doors.dart';
 import 'bank_data.dart';
 
-final bankProvider = NotifierProvider<BankNotifier, Feed<BankData>>(BankNotifier.new);
+final bankProvider = NotifierProvider.autoDispose<BankNotifier, Feed<BankData>>(BankNotifier.new);
 
 class PieceFilterNotifier extends Notifier<PieceFilter> {
   @override
@@ -14,7 +14,7 @@ class PieceFilterNotifier extends Notifier<PieceFilter> {
   void set(PieceFilter f) => state = f;
 }
 
-final pieceFilterProvider = NotifierProvider<PieceFilterNotifier, PieceFilter>(PieceFilterNotifier.new);
+final pieceFilterProvider = NotifierProvider.autoDispose<PieceFilterNotifier, PieceFilter>(PieceFilterNotifier.new);
 
 /// The list of pieces, read again whenever a filter changes.
 class PiecesNotifier extends FeedNotifier<PiecesData> {
@@ -40,4 +40,4 @@ class PiecesNotifier extends FeedNotifier<PiecesData> {
   }
 }
 
-final piecesProvider = NotifierProvider<PiecesNotifier, Feed<PiecesData>>(PiecesNotifier.new);
+final piecesProvider = NotifierProvider.autoDispose<PiecesNotifier, Feed<PiecesData>>(PiecesNotifier.new);

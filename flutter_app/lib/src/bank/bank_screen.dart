@@ -206,6 +206,7 @@ class _ListTab extends ConsumerWidget {
         return [
           for (final p in data.pieces)
             Padding(
+              key: ValueKey(p.id),
               padding: const EdgeInsets.only(bottom: 8),
               child: Material(
                 color: MashhadSurface.card,

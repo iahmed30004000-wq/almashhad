@@ -1,4 +1,3 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../i18n/strings.g.dart';
@@ -33,19 +32,18 @@ Future<void> showPieceSheet(BuildContext context, PieceView p, Map<String, Strin
             if (p.description != null) _Line(S.phoneBankPieceDescription, p.description!),
             if (p.shotDesc != null) _Line(S.phoneBankPieceShot, p.shotDesc!),
             if (p.createdAt != null) _Line(S.phoneBankPieceAdded, agoOf(now, p.createdAt!)),
-            if (p.driveUrl != null) _Line(S.phoneBankPieceDrive, p.driveUrl!, ltr: true, copy: true),
+            if (p.driveUrl != null) _Line(S.phoneBankPieceDrive, p.driveUrl!, ltr: true),
           ],
         ),
       ),
     );
 
 class _Line extends StatelessWidget {
-  const _Line(this.label, this.value, {this.ltr = false, this.copy = false});
+  const _Line(this.label, this.value, {this.ltr = false});
 
   final String label;
   final String value;
   final bool ltr;
-  final bool copy;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -53,10 +51,7 @@ class _Line extends StatelessWidget {
         child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
           SizedBox(width: 104, child: Text(label, style: const TextStyle(color: MashhadColors.dim, fontSize: 13))),
           Expanded(
-            child: GestureDetector(
-              onLongPress: copy ? () => Clipboard.setData(ClipboardData(text: value)) : null,
-              child: Text(value, textDirection: ltr ? TextDirection.ltr : null, textAlign: ltr ? TextAlign.left : null, style: const TextStyle(fontSize: 14)),
-            ),
+            child: SelectableText(value, textDirection: ltr ? TextDirection.ltr : null, textAlign: ltr ? TextAlign.left : null, style: const TextStyle(fontSize: 14)),
           ),
         ]),
       );
