@@ -59,11 +59,14 @@ class _LivePollState extends State<LivePoll> with WidgetsBindingObserver {
 /// The four honest states of a screen that reads the server: loading, error with retry, the data (with a pull-to-refresh and, when a refresh failed, the
 /// site's «ما قدرنا نحدّث» line above the old data).
 class FeedView<T> extends StatelessWidget {
-  const FeedView({super.key, required this.feed, required this.onRefresh, required this.builder, this.staleLine, this.header = const <Widget>[]});
+  const FeedView({super.key, required this.feed, required this.onRefresh, required this.builder, this.onTick, this.staleLine, this.header = const <Widget>[]});
 
   final Feed<T> feed;
   final Future<void> Function() onRefresh;
   final List<Widget> Function(BuildContext context, T data) builder;
+
+  /// What the 15 s round asks, when it is lighter than a pull-to-refresh (default: the same).
+  final Future<void> Function()? onTick;
 
   /// The sentence above old data after a failed refresh.
   final String? staleLine;
@@ -81,7 +84,7 @@ class FeedView<T> extends StatelessWidget {
     return LivePoll(
       // a round still running is not asked again (a slow line must not pile rounds up); pull-to-refresh and actions always ask
       onTick: () {
-        if (!feed.loading) unawaited(onRefresh());
+        if (!feed.loading) unawaited((onTick ?? onRefresh)());
       },
       child: RefreshIndicator(
         color: MashhadColors.cyan,

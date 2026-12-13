@@ -121,12 +121,15 @@ class GapSettings {
 }
 
 class BankData {
-  const BankData({required this.summary, required this.products, required this.settings, required this.truncated});
+  const BankData({required this.summary, required this.products, required this.settings, required this.truncated, this.gapOk = true});
 
   final BankSummary summary;
   final List<GapProduct> products;
   final GapSettings settings;
   final bool truncated;
+
+  /// false when the gap door failed: the product list is then missing, not empty.
+  final bool gapOk;
 
   /// `code · name` for a product code (or «عام» for none) wherever the bank names one.
   String? nameOf(String code) {
@@ -152,6 +155,7 @@ class BankNotifier extends FeedNotifier<BankData> {
       products: listOf(gap['products']).map(GapProduct.fromJson).toList(),
       settings: GapSettings(targetVideos: settings['targetVideos'] == null ? null : intOf(settings['targetVideos']), aiSharePct: settings['aiSharePct'] == null ? null : intOf(settings['aiSharePct'])),
       truncated: boolOf(gap['truncated']),
+      gapOk: results[1] is Ok<Map<String, dynamic>>,
     ));
   }
 }

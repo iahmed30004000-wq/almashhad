@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../assembler/asm_screen.dart';
 import '../auth/session.dart';
 import '../bank/bank_screen.dart';
 import '../board/board_screen.dart';
@@ -48,7 +49,7 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [GoRoute(path: '/universe', builder: (context, state) => const ComingScreen(title: S.phoneTabsUniverse, icon: Icons.hub_outlined))]),
           StatefulShellBranch(routes: [GoRoute(path: '/board', builder: (context, state) => const BoardScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/bank', builder: (context, state) => const BankScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/assembler', builder: (context, state) => const ComingScreen(title: S.phoneTabsAssembler, icon: Icons.movie_filter_outlined))]),
+          StatefulShellBranch(routes: [GoRoute(path: '/assembler', builder: (context, state) => const AsmScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/me', builder: (context, state) => const MeScreen())]),
         ],
       ),
