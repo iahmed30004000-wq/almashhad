@@ -2,6 +2,7 @@
 // المصدر بيتحدّد من نوع الشغلة (jobtypes.json: produces) مش من كلام المنفّذ؛ النوع لازم يكون من piecetypes.json ومسموح لهالمصدر.
 import { recordEvent } from './events.mjs';
 import { looksPhone } from './jobs.mjs';
+import { fileIdOf } from './google.mjs';
 
 const NOT_FOUND = 404; // تقني: رمز HTTP
 const BAD_INPUT = 422; // تقني: رمز HTTP
@@ -14,6 +15,10 @@ const NAME_MAX = 120; // تقني: أقصى طول لاسم القطعة (نفس
 const MAX_PER_JOB = 200; // تقني: أقصى قطع تتسجّل من شغلة وحدة (حماية من حلقة)
 const MAX_LIST = 200; // تقني: أقصى عدد بالقائمة
 const DEFAULT_LIST = 50; // تقني: العدد الافتراضي بالقائمة
+const DESC_MAX = 600; // تقني: أقصى طول للوصف ووصف اللقطة (نفس قيد العمود)
+const SPOKEN_MAX = 2000; // تقني: أقصى طول للنص المسموع (نفس قيد العمود)
+const FP_RE = /^[0-9a-f]{8,128}$/; // تقني: بصمة الصورة hex من المنفّذ (نفس قيد العمود)
+const TEXT_PRE = 4; // تقني: فحص الطول قبل التنضيف (حروف مركّبة بتزيد الطول)
 
 /** اسم القطعة: نص قصير نظيف، ما بيشبه رقم تلفون ولا فيه رموز تحكّم */
 const cleanName = (n) => {
@@ -23,6 +28,25 @@ const cleanName = (n) => {
   if (!v || Array.from(v).length > NAME_MAX) throw err(BAD_INPUT, 'bad_name');
   if (looksPhone(v)) throw err(BAD_INPUT, 'customer_data');
   return v;
+};
+/** نص وصفي (وصف، كلام، وصف لقطة): نظيف، ما بيشبه رقم تلفون ولا فيه رموز تحكّم؛ الأسطر بتضل. */
+const cleanText = (v, max, code) => {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== 'string' || v.length > max * TEXT_PRE) throw err(BAD_INPUT, code);
+  const t = v.toWellFormed().normalize('NFKC').replace(/[^\S\n]+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === '\n' ? c : ' ')).replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  if (!t || Array.from(t).length > max) throw err(BAD_INPUT, code);
+  if (looksPhone(t)) throw err(BAD_INPUT, 'customer_data');
+  return t;
+};
+const cleanFlag = (v) => {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== 'boolean') throw err(BAD_INPUT, 'bad_clean');
+  return v;
+};
+const cleanFp = (v) => {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== 'string' || !FP_RE.test(v.toLowerCase())) throw err(BAD_INPUT, 'bad_fingerprint');
+  return v.toLowerCase();
 };
 const err = (status, error) => Object.assign(new Error(error), { status });
 /** نفس الملف بروابط مختلفة (?usp=sharing، #…) = نفس القطعة: بنشيل الاستعلام والجزء لروابط /d/<id> */
@@ -40,6 +64,8 @@ export function createPieces({ pool, jobs, types }) {
 
   const view = (r) => ({
     id: r.id,
+    seq: r.seq === undefined ? null : Number(r.seq),
+    code: r.seq === undefined ? null : `P${r.seq}`,
     product: r.product_code ?? null,
     type: r.type,
     label: TYPES[r.type]?.label ?? r.type,
@@ -53,6 +79,11 @@ export function createPieces({ pool, jobs, types }) {
     driveUrl: r.drive_url,
     jobId: r.job_id,
     uses: r.uses,
+    description: r.description ?? null,
+    spokenText: r.spoken_text ?? null,
+    shotDesc: r.shot_desc ?? null,
+    clean: r.clean ?? null,
+    driveFileId: r.drive_file_id ?? null,
     createdAt: r.created_at,
   });
   const SELECT = 'SELECT p.*, pr.code AS product_code FROM piece p LEFT JOIN product pr ON pr.id = p.product_id';
@@ -68,10 +99,15 @@ export function createPieces({ pool, jobs, types }) {
     sources: () => ({ ...SOURCES }),
 
     /** قطعة من شغلة المنفّذ الشغّالة: المصدر من نوع الشغلة، والمنتج من payload.product أو من الطلب (لازم يكون موجود). */
-    async add({ jobId, type, fromMs, toMs, durationMs, driveUrl, product, sourceRef, name }, actor) {
+    async add({ jobId, type, fromMs, toMs, durationMs, driveUrl, product, sourceRef, name, description, spokenText, shotDesc, clean, fingerprint }, actor) {
       if (typeof jobId !== 'string' || !UUID.test(jobId)) throw err(NOT_FOUND, 'not_found');
       if (!has(TYPES, type)) throw err(BAD_INPUT, 'bad_piece_type');
       const nm = cleanName(name);
+      const desc = cleanText(description, DESC_MAX, 'bad_description');
+      const spoken = cleanText(spokenText, SPOKEN_MAX, 'bad_spoken_text');
+      const shot = cleanText(shotDesc, DESC_MAX, 'bad_shot_desc');
+      const isClean = cleanFlag(clean);
+      const fp = cleanFp(fingerprint);
       const checked = jobs.driveUrl(driveUrl);
       if (!checked) throw err(BAD_INPUT, 'drive_url_required');
       const url = normDrive(checked);
@@ -109,9 +145,16 @@ export function createPieces({ pool, jobs, types }) {
         // قطعة حقيقية مقصوصة (مش خام): لازم مدى ومصدر، وإلا ما في قفل تكرار
         if (src === 'real' && !TYPES[type].raw && (from === null || ref === null)) throw err(BAD_INPUT, 'cut_needs_range_and_source');
         const dur = to !== null ? to - from : (durationMs ?? null);
+        const fileId = fileIdOf(url);
+        // نفس الملف (معرّف الدرايف) أو نفس بصمة الصورة عند نفس المنتج: بنرفض وبنسمّي الأولى. القفل بيمنع كاتبين بنفس اللحظة من تجاوز الفحص.
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`piece:${productId ?? 'general'}`]);
+        if (fileId !== null || fp !== null) {
+          const dup = (await client.query("SELECT seq FROM piece WHERE state = 'ready' AND product_id IS NOT DISTINCT FROM $1 AND (($2::text IS NOT NULL AND drive_file_id = $2) OR ($3::text IS NOT NULL AND fingerprint = $3)) ORDER BY seq LIMIT 1", [productId, fileId, fp])).rows[0];
+          if (dup) throw err(CONFLICT, `duplicate_piece:P${dup.seq}`);
+        }
         let row;
         try {
-          row = (await client.query('INSERT INTO piece (product_id, type, source, source_ref, from_ms, to_ms, duration_ms, drive_url, job_id, made_by, name) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING *', [productId, type, src, ref, from, to, dur, url, jobId, actor, nm])).rows[0];
+          row = (await client.query('INSERT INTO piece (product_id, type, source, source_ref, from_ms, to_ms, duration_ms, drive_url, job_id, made_by, name, description, spoken_text, shot_desc, clean, drive_file_id, fingerprint) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING *', [productId, type, src, ref, from, to, dur, url, jobId, actor, nm, desc, spoken, shot, isClean, fileId, fp])).rows[0];
         } catch (e) {
           if (e.code === '23505') throw err(CONFLICT, 'duplicate_piece'); // نفس الملف أو نفس القص
           throw e;
@@ -128,11 +171,15 @@ export function createPieces({ pool, jobs, types }) {
     },
 
     /** شغلة «تصنيف وتسمية» (classifies بـjobtypes.json) بتحط اسم القطعة وبتصحّح نوعها. القطعة جاهزة ومنتجها نفس منتج الشغلة (لو الشغلة إلها منتج). */
-    async classify({ jobId, pieceId, name, type }, actor) {
+    async classify({ jobId, pieceId, name, type, description, spokenText, shotDesc, clean }, actor) {
       if (typeof jobId !== 'string' || !UUID.test(jobId) || typeof pieceId !== 'string' || !UUID.test(pieceId)) throw err(NOT_FOUND, 'not_found');
       const nm = cleanName(name);
       if (type !== undefined && type !== null && !has(TYPES, type)) throw err(BAD_INPUT, 'bad_piece_type');
-      if (nm === null && (type === undefined || type === null)) throw err(BAD_INPUT, 'nothing_to_change');
+      const desc = cleanText(description, DESC_MAX, 'bad_description');
+      const spoken = cleanText(spokenText, SPOKEN_MAX, 'bad_spoken_text');
+      const shot = cleanText(shotDesc, DESC_MAX, 'bad_shot_desc');
+      const isClean = cleanFlag(clean);
+      if (nm === null && (type === undefined || type === null) && desc === null && spoken === null && shot === null && isClean === null) throw err(BAD_INPUT, 'nothing_to_change');
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
@@ -146,18 +193,20 @@ export function createPieces({ pool, jobs, types }) {
         // شغلة بمنتج ← قطع منتجها بس؛ شغلة بلا منتج ← قطع «عام» بس (نفس اللي بتشوفه pieces_to_classify)
         if (jobCode === null ? p.product_code !== null : p.product_code === null || String(jobCode).toLowerCase() !== p.product_code.toLowerCase()) throw err(BAD_INPUT, 'product_mismatch');
         if (nm !== null && p.name !== null) throw err(CONFLICT, 'already_named'); // ما بنكتب فوق اسم موجود
+        // نفس القاعدة لباقي الحقول: بتنكتب مرة، وما بنكتب فوق قيمة موجودة
+        if ((desc !== null && p.description !== null) || (spoken !== null && p.spoken_text !== null) || (shot !== null && p.shot_desc !== null) || (isClean !== null && p.clean !== null)) throw err(CONFLICT, 'already_set');
         const newType = type ?? p.type;
         if (!TYPES[newType].sources.includes(p.source)) throw err(BAD_INPUT, 'source_not_allowed');
         // نفس قاعدة add: القطعة الحقيقية المقصوصة لازم مدى ومصدر (وإلا ما في قفل تكرار)
         if (p.source === 'real' && !TYPES[newType].raw && (p.from_ms === null || p.source_ref === null)) throw err(BAD_INPUT, 'cut_needs_range_and_source');
         let row;
         try {
-          row = (await client.query('UPDATE piece SET name = COALESCE($2, name), type = $3 WHERE id = $1 RETURNING *', [pieceId, nm, newType])).rows[0];
+          row = (await client.query('UPDATE piece SET name = COALESCE($2, name), type = $3, description = COALESCE($4, description), spoken_text = COALESCE($5, spoken_text), shot_desc = COALESCE($6, shot_desc), clean = COALESCE($7, clean) WHERE id = $1 RETURNING *', [pieceId, nm, newType, desc, spoken, shot, isClean])).rows[0];
         } catch (e) {
           if (e.code === '23505') throw err(CONFLICT, 'duplicate_piece'); // النوع الجديد بيتصادم مع قطعة بنفس القص
           throw e;
         }
-        await recordEvent(client, { actor, verb: 'piece.classify', entity: 'piece', entityId: pieceId, summary: `${p.type}${newType !== p.type ? ` -> ${newType}` : ''}${nm ? ' named' : ''}` });
+        await recordEvent(client, { actor, verb: 'piece.classify', entity: 'piece', entityId: pieceId, summary: `${p.type}${newType !== p.type ? ` -> ${newType}` : ''}${nm ? ' named' : ''}${desc || spoken || shot || isClean !== null ? ' described' : ''}` });
         await client.query('COMMIT');
         return view({ ...row, product_code: p.product_code });
       } catch (e) {
@@ -177,7 +226,7 @@ export function createPieces({ pool, jobs, types }) {
       if (j.status !== 'running' || j.taken_by !== actor) throw err(CONFLICT, 'not_yours');
       const code = j.payload?.product ?? null;
       const rows = (await pool.query(`${SELECT} WHERE p.state = 'ready' AND p.name IS NULL AND ($1::text IS NULL AND p.product_id IS NULL OR lower(pr.code) = lower($1)) ORDER BY p.created_at, p.id LIMIT $2`, [typeof code === 'string' ? code : null, DEFAULT_LIST])).rows;
-      return rows.map((r) => ({ id: r.id, type: r.type, label: TYPES[r.type]?.label ?? r.type, source: r.source, sourceRef: r.source_ref, fromMs: r.from_ms, toMs: r.to_ms, durationMs: r.duration_ms, driveUrl: r.drive_url }));
+      return rows.map((r) => ({ id: r.id, code: `P${r.seq}`, type: r.type, label: TYPES[r.type]?.label ?? r.type, source: r.source, sourceRef: r.source_ref, fromMs: r.from_ms, toMs: r.to_ms, durationMs: r.duration_ms, driveUrl: r.drive_url }));
     },
 
     async list({ product, type, source, state, limit } = {}) {

@@ -105,7 +105,7 @@ export function createAssembler({ pool, jobs, types, config }) {
         const want = Math.min(missing, MAX_PLAN_PER_CALL);
         const pools = {};
         for (const { type } of shape) pools[type] = [];
-        for (const r of (await c.query("SELECT id, type, score FROM piece WHERE product_id = $1 AND state = 'ready' AND type = ANY($2)", [p.id, shape.map((s) => s.type)])).rows) pools[r.type].push({ id: r.id, score: r.score });
+        for (const r of (await c.query("SELECT id, type, score FROM piece WHERE product_id = $1 AND state = 'ready' AND clean IS DISTINCT FROM false AND type = ANY($2)", [p.id, shape.map((s) => s.type)])).rows) pools[r.type].push({ id: r.id, score: r.score });
         const usage = new Map((await c.query("SELECT cp.piece_id, count(*)::int AS n FROM combo_piece cp JOIN combo cb ON cb.id = cp.combo_id WHERE cb.product_id = $1 AND cb.state <> 'canceled' GROUP BY cp.piece_id", [p.id])).rows.map((r) => [r.piece_id, r.n]));
         const existing = new Set((await c.query("SELECT recipe_key FROM combo WHERE product_id = $1 AND state <> 'canceled'", [p.id])).rows.map((r) => r.recipe_key));
         const out = plan({ pools, shape, caps, usage, existingKeys: existing, count: want, neutral, weight });
