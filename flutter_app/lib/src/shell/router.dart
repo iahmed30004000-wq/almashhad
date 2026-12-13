@@ -6,9 +6,8 @@ import '../assembler/asm_screen.dart';
 import '../auth/session.dart';
 import '../bank/bank_screen.dart';
 import '../board/board_screen.dart';
+import '../catalog/catalog_screen.dart';
 import '../auth/sign_in_screen.dart';
-import '../i18n/strings.g.dart';
-import 'coming_screen.dart';
 import 'me_screen.dart';
 import 'nav_shell.dart';
 import 'splash.dart';
@@ -46,7 +45,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => NavShell(shell: shell),
         branches: <StatefulShellBranch>[
-          StatefulShellBranch(routes: [GoRoute(path: '/universe', builder: (context, state) => const ComingScreen(title: S.phoneTabsUniverse, icon: Icons.hub_outlined))]),
+          StatefulShellBranch(routes: [GoRoute(path: '/universe', builder: (context, state) => const CatalogScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/board', builder: (context, state) => const BoardScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/bank', builder: (context, state) => const BankScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/assembler', builder: (context, state) => const AsmScreen())]),

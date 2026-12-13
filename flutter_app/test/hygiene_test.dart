@@ -53,6 +53,8 @@ void main() {
       // phase 2: the work board
       // phase 4: the assembler
       '/api/pieces/combos/counts', '/api/pieces/combos', '/api/pieces/combos/:id', '/api/pieces/combos/:id/watched', '/api/pieces/combos/:id/verdict',
+      // phase 5: products, links and how each link downloaded
+      '/api/products', '/api/links', '/api/jobs/downloads',
       // phase 3: the bank
       '/api/pieces/summary', '/api/pieces/gap', '/api/pieces',
       '/api/jobs/summary', '/api/jobs', '/api/jobs/:id/requeue', '/api/jobs/:id/done', '/api/jobs/:id/cancel',
