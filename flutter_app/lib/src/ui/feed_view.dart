@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/feed.dart';
@@ -40,7 +39,7 @@ class _LivePollState extends State<LivePoll> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     final front = state == AppLifecycleState.resumed;
-    if (front && !_front && mounted) widget.onTick();
+    if (front && !_front && mounted && TickerMode.valuesOf(context).enabled) widget.onTick();
     _front = front;
   }
 
@@ -55,6 +54,8 @@ class _LivePollState extends State<LivePoll> with WidgetsBindingObserver {
   Widget build(BuildContext context) => widget.child;
 }
 
+/// (After a failed first load nothing polls: the retry button is the way back.)
+///
 /// The four honest states of a screen that reads the server: loading, error with retry, the data (with a pull-to-refresh and, when a refresh failed, the
 /// site's «ما قدرنا نحدّث» line above the old data).
 class FeedView<T> extends StatelessWidget {
@@ -74,11 +75,14 @@ class FeedView<T> extends StatelessWidget {
   Widget build(BuildContext context) {
     final data = feed.data;
     if (data == null) {
-      if (feed.firstLoad || (feed.loading && feed.error == null)) return const LoadingView();
+      if (feed.loading) return const LoadingView();
       return ErrorView(message: feed.error ?? S.phoneNetUnreadable, onRetry: onRefresh);
     }
     return LivePoll(
-      onTick: () => unawaited(onRefresh()),
+      // a round still running is not asked again (a slow line must not pile rounds up); pull-to-refresh and actions always ask
+      onTick: () {
+        if (!feed.loading) unawaited(onRefresh());
+      },
       child: RefreshIndicator(
         color: MashhadColors.cyan,
         onRefresh: onRefresh,
@@ -132,6 +136,3 @@ class Section extends StatelessWidget {
         ]),
       );
 }
-
-/// Copy text from a detail line.
-Future<void> copyText(String text) => Clipboard.setData(ClipboardData(text: text));

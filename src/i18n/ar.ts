@@ -369,7 +369,6 @@ export const T = {
     agoNow: 'هلق',
     hourShort: 'س',
     dayShort: 'يوم',
-    refreshHint: 'اسحب لتحت للتحديث',
     job: {
       progress: 'التقدّم',
       attempts: 'المحاولات',
@@ -382,7 +381,6 @@ export const T = {
       result: 'النتيجة',
       drive: 'رابط الدرايف',
       reason: 'السبب',
-      status: 'الحالة',
     },
     showPassword: 'أظهر كلمة السر',
     hidePassword: 'أخفي كلمة السر',

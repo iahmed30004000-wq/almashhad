@@ -34,14 +34,14 @@ class BoardScreen extends ConsumerWidget {
               title: S.boardHandTitle,
               children: [
                 if (data.hand.isEmpty) EmptyView(message: S.boardNoHand, icon: Icons.task_alt_outlined),
-                for (final job in data.hand) _HandCard(job: job, now: now),
+                for (final job in data.hand) _HandCard(key: ValueKey(job.id), job: job, now: now),
               ],
             ),
             Section(
               title: S.boardRecent,
               children: [
                 if (data.recent.isEmpty) EmptyView(message: S.boardNone),
-                for (final job in data.recent) _RecentRow(job: job, now: now),
+                for (final job in data.recent) _RecentRow(key: ValueKey(job.id), job: job, now: now),
               ],
             ),
           ];
@@ -64,13 +64,12 @@ class _Counts extends StatelessWidget {
       (S.boardCountsNeedsHand, c.needsHand, c.needsHand > 0 ? MashhadColors.gold : MashhadColors.dim),
       (S.boardCountsDone, c.done, MashhadColors.ink),
     ];
-    return GridView.count(
-      crossAxisCount: 2,
+    // the tile grows with the person's text size (a fixed ratio would cut the numbers off)
+    final extent = MediaQuery.textScalerOf(context).scale(74) + 16;
+    return GridView(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: extent),
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 1.7,
       children: [
         for (final (label, n, color) in tiles)
           Semantics(
@@ -92,7 +91,7 @@ class _Counts extends StatelessWidget {
 }
 
 class _HandCard extends ConsumerStatefulWidget {
-  const _HandCard({required this.job, required this.now});
+  const _HandCard({super.key, required this.job, required this.now});
 
   final JobView job;
   final DateTime now;
@@ -105,15 +104,21 @@ class _HandCardState extends ConsumerState<_HandCard> {
   bool _busy = false;
   String? _note;
 
+  bool _asking = false;
+
   Future<void> _do(JobAction action) async {
-    if (_busy) return;
+    if (_busy || _asking) return;
+    // the job this tap was on: a refresh under the dialog may change the card, never the target
+    final job = widget.job;
+    final read = ProviderScope.containerOf(context).read;
     // closing by hand and cancelling cannot be taken back: ask first
     if (action != JobAction.requeue) {
       final label = action == JobAction.cancel ? S.boardCancel : S.boardDoneByHand;
+      _asking = true;
       final sure = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
-          title: Text(widget.job.label),
+          title: Text(job.ref == null ? job.label : '${job.label} · ${job.ref}'),
           content: Text('$label — ${S.phoneConfirm}'),
           actions: [
             TextButton(onPressed: () => Navigator.pop(context, false), child: Text(S.back)),
@@ -121,13 +126,14 @@ class _HandCardState extends ConsumerState<_HandCard> {
           ],
         ),
       );
+      _asking = false;
       if (sure != true || !mounted) return;
     }
     setState(() {
       _busy = true;
       _note = null;
     });
-    final failure = await actOnJob(ref.read, widget.job.id, action);
+    final failure = await actOnJob(read, job.id, action);
     if (!mounted) return;
     setState(() {
       _busy = false;
@@ -173,7 +179,7 @@ class _HandCardState extends ConsumerState<_HandCard> {
             child: Text(S.boardCancel),
           ),
         ]),
-        if (_busy) const Padding(padding: EdgeInsets.only(top: 10), child: LinearProgressIndicator(minHeight: 2)),
+        if (_busy) Padding(padding: const EdgeInsets.only(top: 10), child: LinearProgressIndicator(minHeight: 2, semanticsLabel: S.phoneLoading)),
         if (_note != null)
           Semantics(liveRegion: true, child: Padding(padding: const EdgeInsets.only(top: 8), child: Text(_note!, style: const TextStyle(color: MashhadColors.red, fontSize: 13)))),
       ]),
@@ -186,7 +192,7 @@ extension on JobView {
 }
 
 class _RecentRow extends StatelessWidget {
-  const _RecentRow({required this.job, required this.now});
+  const _RecentRow({super.key, required this.job, required this.now});
 
   final JobView job;
   final DateTime now;

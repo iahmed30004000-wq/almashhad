@@ -80,6 +80,37 @@ void main() {
     expect((r as Err<Me>).failure.kind, FailureKind.unreadable);
   });
 
+  test('getJson sends the query, asks for fresh data, and reads the object', () async {
+    final adapter = ScriptedAdapter([const Answer(200, '{"jobs":[]}')]);
+    final r = await apiOf(adapter).getJson('/api/jobs', query: {'status': 'needs_hand', 'limit': '30'});
+    expect((r as Ok<Map<String, dynamic>>).value['jobs'], isEmpty);
+    final sent = adapter.seen.single;
+    expect(sent.method, 'GET');
+    expect(sent.uri.toString(), 'https://mashhad.example.test/api/jobs?status=needs_hand&limit=30');
+    expect(sent.headers['Cache-Control'], 'no-cache');
+    expect(sent.headers['Origin'], 'https://mashhad.example.test');
+  });
+
+  test('postJson sends JSON (an empty object is still JSON) with the site\'s Origin', () async {
+    final adapter = ScriptedAdapter([const Answer(200, '{"job":{}}')]);
+    await apiOf(adapter).postJson('/api/jobs/abc/requeue', const <String, Object?>{});
+    final sent = adapter.seen.single;
+    expect(sent.method, 'POST');
+    expect(sent.headers['content-type'], contains('application/json'));
+    expect(sent.headers['Origin'], 'https://mashhad.example.test');
+    expect(jsonDecode(adapter.bodies.single), <String, dynamic>{});
+  });
+
+  test('the server\'s error code comes back on the failure; anything odd does not', () async {
+    Future<ApiFailure> failing(Answer a) async => ((await apiOf(ScriptedAdapter([a])).getJson('/api/x')) as Err<Map<String, dynamic>>).failure;
+    expect((await failing(const Answer(409, '{"error":"bad_state"}'))).code, 'bad_state');
+    expect((await failing(const Answer(409, '{"error":"bad_state"}'))).status, 409);
+    expect((await failing(const Answer(400, 'not json'))).code, isNull);
+    expect((await failing(const Answer(422, '{"error":"Has Spaces!"}'))).code, isNull, reason: 'only snake_case codes are trusted');
+    expect((await failing(const Answer(403, '{"error":5}'))).code, isNull);
+    expect((await failing(const Answer(401, '{"error":"unauthorized"}'))).signedOut, isTrue);
+  });
+
   test('an unreadable answer is a failure, never a crash', () async {
     final r = await apiOf(ScriptedAdapter([const Answer(200, '<html>not json</html>')])).me();
     expect((r as Err).failure.kind, FailureKind.unreadable);

@@ -31,6 +31,13 @@ void main() {
     });
   });
 
+  test('a status keeps the server\'s code', () {
+    final f = failureOfStatus(409, code: 'bad_state');
+    expect(f.code, 'bad_state');
+    expect(f.kind, FailureKind.other);
+    expect(failureOfStatus(401, code: 'unauthorized').signedOut, isTrue);
+  });
+
   group('other calls', () {
     test('401 ends the session, 403 is a refusal, 5xx is the server', () {
       expect(failureOfStatus(401).signedOut, isTrue);
