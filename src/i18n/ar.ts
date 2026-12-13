@@ -343,7 +343,7 @@ export const T = {
     device: 'الجهاز',
     note: 'ابعت النتيجة المنسوخة لـClaude ليحطها بالمستودع (docs/PERF.md).',
   },
-  // كلمات تطبيق الجوال (flutter_app): بتتولّد منها ملفات Dart، ما بتنكتب باليد هناك.
+  // «من الميديا باير»: كلمات بطاقة الموقع وشاشة التطبيق (قراءة بس).
   hub: {
     title: 'من الميديا باير',
     help: 'بنعرض هون بنك الفيديو ونتائج التيست من الميديا باير وما بنعدّل عليهم. الحكم عندهم للعرض بس: القرار إلك.',
@@ -361,7 +361,7 @@ export const T = {
     displayOnly: 'الحكم من الميديا باير للعرض بس.',
     skippedNote: 'صفوف ما انعرضت لأنها مش مفهومة:',
     none: '—',
-    col: { number: 'الرقم', product: 'المنتج', status: 'الحالة', created: 'انعمل', updated: 'تحدّث', country: 'البلد', verdict: 'الحكم', decided: 'تاريخ الحكم', orders: 'طلبات مؤكدة', basis: 'الأساس' } as Record<string, string>,
+    col: { product: 'المنتج', created: 'انعمل', updated: 'تحدّث', country: 'البلد', decided: 'تاريخ الحكم', orders: 'طلبات مؤكدة', basis: 'الأساس' } as Record<string, string>,
     statuses: { bank: 'بالبنك', requested: 'مطلوب', ready: 'جاهز', uploaded: 'مرفوع', testing: 'قيد التيست', winner: 'رابح', fatigued: 'تعب', dropped: 'مُسقط' } as Record<string, string>,
     verdicts: { new: 'جديد', running: 'شغّال', wronged: 'مظلوم', wronged_twice: 'مظلوم مرتين', succeeded: 'نجح', failed: 'فشل' } as Record<string, string>,
     countries: { SY: 'سوريا', JO: 'الأردن' } as Record<string, string>,
@@ -381,6 +381,7 @@ export const T = {
       bad_request: 'الطلب مش صالح',
     } as Record<string, string>,
   },
+  // كلمات تطبيق الجوال (flutter_app): بتتولّد منها ملفات Dart، ما بتنكتب باليد هناك.
   phone: {
     tabs: { universe: 'الكون', board: 'لوحة الشغل', bank: 'بنك القطع', assembler: 'المجمّع', me: 'حسابي' } as Record<string, string>,
     loading: 'لحظة…',

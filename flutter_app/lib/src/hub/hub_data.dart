@@ -1,7 +1,6 @@
 import '../i18n/strings.g.dart';
 import '../net/api_result.dart';
 import '../net/doors.dart';
-import '../ui/format.dart';
 
 /// The two things the media buyer lets «المشهد» read, through the site's own doors (`/api/hub/*`, session only, read only).
 enum HubDoor { videos, results }
@@ -22,7 +21,8 @@ String? cleanText(Object? v) {
   if (s == null) return null;
   final t = s.replaceAll(_hidden, '');
   if (t.isEmpty) return null;
-  return t.length > _maxCell ? t.substring(0, _maxCell) : t;
+  final runes = t.runes;
+  return runes.length > _maxCell ? String.fromCharCodes(runes.take(_maxCell)) : t; // by whole characters, never half of a pair
 }
 
 /// One row of the video bank or of the test results, only what the screen shows. A missing value stays null: the screen writes «—», never 0.
@@ -33,8 +33,8 @@ class HubRow {
         number: cleanText(j['number']),
         productCode: cleanText(j['productCode']),
         status: cleanText(j['status']),
-        createdAt: timeOf(j['createdAt']),
-        updatedAt: timeOf(j['updatedAt']),
+        createdAt: dayOfIso(j['createdAt']),
+        updatedAt: dayOfIso(j['updatedAt']),
         country: cleanText(j['country']),
         verdict: cleanText(j['verdict']),
         decidedOn: cleanText(j['decidedOn']),
@@ -45,8 +45,8 @@ class HubRow {
   final String? number;
   final String? productCode;
   final String? status;
-  final DateTime? createdAt;
-  final DateTime? updatedAt;
+  final String? createdAt; // the day as the server wrote it (`2026-12-01`), the same one the site shows
+  final String? updatedAt;
   final String? country;
   final String? verdict;
   final String? decidedOn;
@@ -91,13 +91,16 @@ String dash(Object? v) => switch (v) {
       _ => S.hubNone,
     };
 
-/// The day of an ISO time, in Western digits; «—» when there is none.
-String dayText(DateTime? t) {
-  if (t == null) return S.hubNone;
-  final u = t.toUtc();
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${u.year.toString().padLeft(4, '0')}-${two(u.month)}-${two(u.day)}';
+final RegExp _isoDay = RegExp(r'^\d{4}-\d{2}-\d{2}');
+
+/// The day an ISO time was written with (its first ten characters), or null. Not converted to another zone: the site shows the same day.
+String? dayOfIso(Object? v) {
+  final s = cleanText(v);
+  return s != null && _isoDay.hasMatch(s) ? s.substring(0, 10) : null;
 }
+
+/// A day for a cell; «—» when there is none.
+String dayText(String? day) => day ?? S.hubNone;
 
 String hubStatusWord(String? v) => switch (v) {
       'bank' => S.hubStatusesBank,

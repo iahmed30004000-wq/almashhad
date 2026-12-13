@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mashhad/src/app.dart';
 import 'package:mashhad/src/config/app_config.dart';
 import 'package:mashhad/src/hub/hub_data.dart';
+import 'package:mashhad/src/hub/hub_state.dart';
 import 'package:mashhad/src/i18n/strings.g.dart';
 import 'package:mashhad/src/net/api_result.dart';
 import 'package:mashhad/src/providers.dart';
@@ -102,8 +103,11 @@ void main() {
       expect(hubVerdictWord('wronged_twice'), S.hubVerdictsWrongedTwice);
       expect(hubCountryWord('SY'), S.hubCountriesSY);
       expect(hubCountryWord('XX'), 'XX');
-      expect(dayText(DateTime.utc(2026, 12, 3, 22)), '2026-12-03');
+      expect(dayText(dayOfIso('2026-12-03T22:00:00Z')), '2026-12-03');
+      expect(dayText(dayOfIso('2026-12-01T01:00:00+03:00')), '2026-12-01', reason: 'the day as written, the same one the site shows');
+      expect(dayText(dayOfIso('yesterday')), '—');
       expect(dayText(null), '—');
+      expect(cleanText('😀' * 100)!.runes.length, 64, reason: 'cut by whole characters');
     });
 
     test('every code the server can say has its sentence; the rest is the generic one', () {
@@ -223,6 +227,65 @@ void main() {
     await tester.tap(find.text(S.hubResultsTitle));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a 200 that has no valid shape is «not understood», never «empty»', (tester) async {
+    final api = quietApi()..doors[videosPath] = <String, dynamic>{'items': 'x'};
+    await openHub(tester, api);
+    expect(find.text(S.phoneNetUnreadable), findsOneWidget);
+    expect(find.text(S.hubEmpty), findsNothing);
+    api.doors[videosPath] = <String, dynamic>{'linked': true, 'available': true};
+    await tester.tap(find.text(S.phoneRetry));
+    await tester.pumpAndSettle();
+    expect(find.text(S.phoneNetUnreadable), findsOneWidget);
+  });
+
+  testWidgets('a «كمان» answer that comes after a refresh is ignored, and the button waits while it loads', (tester) async {
+    final gate = Completer<ApiResult<Map<String, dynamic>>>();
+    final api = quietApi()
+      ..doors[videosPath] = page([video('RDY01_V001')], next: 'c1')
+      ..doors['/api/hub/videos?cursor=c1&limit=50'] = gate;
+    await openHub(tester, api);
+    await tester.tap(find.text(S.hubMore));
+    await tester.pump();
+    final waiting = tester.widget<OutlinedButton>(find.byType(OutlinedButton));
+    expect(waiting.onPressed, isNull, reason: 'one «كمان» at a time');
+    // a fresh read (pull-to-refresh) comes in while the old «كمان» is still out
+    api.doors[videosPath] = page([video('RDY01_V009')]);
+    final container = ProviderScope.containerOf(tester.element(find.byType(Scaffold).first));
+    await container.read(hubVideosProvider.notifier).load();
+    gate.complete(Ok(page([video('RDY01_V002')])));
+    await tester.pumpAndSettle();
+    expect(find.text('RDY01_V009'), findsOneWidget);
+    expect(find.text('RDY01_V002'), findsNothing, reason: 'the old answer must not come back over the fresh list');
+    expect(find.text('RDY01_V001'), findsNothing);
+  });
+
+  testWidgets('a refresh that fails keeps the rows and says why above them', (tester) async {
+    final api = quietApi()..doors[videosPath] = page([video('RDY01_V001')]);
+    await openHub(tester, api);
+    api.doors[videosPath] = Err<Map<String, dynamic>>(const ApiFailure(FailureKind.server, 'x', status: 502, code: 'hub_unreachable'));
+    final container = ProviderScope.containerOf(tester.element(find.byType(Scaffold).first));
+    await container.read(hubVideosProvider.notifier).load();
+    await tester.pumpAndSettle();
+    expect(find.text('RDY01_V001'), findsOneWidget);
+    expect(find.text(S.hubErrorsHubUnreachable), findsOneWidget);
+  });
+
+  testWidgets('switching tabs does not read again and does not lose what «كمان» added', (tester) async {
+    final api = quietApi()
+      ..doors[videosPath] = page([video('RDY01_V001')], next: 'c1')
+      ..doors['/api/hub/videos?cursor=c1&limit=50'] = page([video('RDY01_V002')]);
+    await openHub(tester, api);
+    await tester.tap(find.text(S.hubMore));
+    await tester.pumpAndSettle();
+    final before = api.asked.where((a) => a.startsWith('/api/hub/videos')).length;
+    await tester.tap(find.text(S.hubResultsTitle));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(S.hubVideosTitle));
+    await tester.pumpAndSettle();
+    expect(find.text('RDY01_V002'), findsOneWidget);
+    expect(api.asked.where((a) => a.startsWith('/api/hub/videos')).length, before);
   });
 
   testWidgets('nothing is asked on a timer (the server keeps the answer)', (tester) async {

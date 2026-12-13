@@ -1,7 +1,7 @@
 // شاشة «من الميديا باير» (الموقع): كل حالة صادقة بكلمتها، الناقص «—» مش صفر، الحكم للعرض بس، ولا شي بيعلّق.
 import { describe, expect, it } from 'vitest';
 import { T } from '../src/i18n/ar';
-import { cell, dayOf, lineOf, ltr, noteOf, viewOf } from '../src/ui/hubPanel';
+import { cell, dayOf, lineOf, ltr, mergeMore, noteOf, viewOf, type HubRow } from '../src/ui/hubPanel';
 
 describe('viewOf: حالة الشاشة من رد الباب', () => {
   it('ما انربط لسا، والمفتاح اللي ما بينفتح بكلمته', () => {
@@ -52,6 +52,32 @@ describe('viewOf: حالة الشاشة من رد الباب', () => {
   });
 });
 
+describe('«كمان»', () => {
+  const data = (rows: HubRow[], nextCursor: string | null, skipped = 0) => ({ kind: 'data' as const, rows, nextCursor, skipped, displayOnly: false });
+
+  it('الصفحة الجاية بتنضاف تحت، ومؤشرها هو الجديد', () => {
+    const m = mergeMore(data([{ number: 'A' }], 'c1', 1), data([{ number: 'B' }], 'c2', 2));
+    expect(m.view).toMatchObject({ kind: 'data', nextCursor: 'c2', skipped: 3 });
+    expect(m.view.kind === 'data' && m.view.rows.map((r) => r.number)).toEqual(['A', 'B']);
+    expect(m.under).toBeNull();
+  });
+
+  it('صفحة جاية فاضية = آخر القائمة: بلا «كمان» وبلا «فاضي»', () => {
+    const m = mergeMore(data([{ number: 'A' }], 'c1'), viewOf('videos', 200, { linked: true, available: true, items: [] }));
+    expect(m.view).toMatchObject({ kind: 'data', nextCursor: null });
+    expect(m.under).toBeNull();
+  });
+
+  it('فشل: الصفوف ومؤشرها مكانهم (يجرّب كمان مرة) والسبب تحتهم بجملته', () => {
+    const prev = data([{ number: 'A' }], 'c1');
+    for (const [status, body, sentence] of [[0, null, T.hub.errors.network], [502, { error: 'hub_throttled' }, T.hub.errors.hub_throttled], [200, { linked: false }, T.hub.unlinked]] as const) {
+      const m = mergeMore(prev, viewOf('videos', status, body));
+      expect(m.view).toBe(prev);
+      expect(m.under).toBe(sentence);
+    }
+  });
+});
+
 describe('الخلايا: الناقص «—»، الصفر الحقيقي صفر', () => {
   it('cell وdayOf', () => {
     expect(cell(null)).toBe('—');
@@ -67,6 +93,7 @@ describe('الخلايا: الناقص «—»، الصفر الحقيقي صف�
     const evil = `RDY\u202E01\u2069\u0000_V1`;
     expect(cell(evil)).toBe('RDY01_V1');
     expect(cell('x'.repeat(5000))).toHaveLength(64);
+    expect(Array.from(cell('😀'.repeat(100)))).toHaveLength(64); // ما بيقطع نص حرف
     expect(cell('\u202E\u2069')).toBe('—');
     expect(cell({ a: 1 })).toBe('—');
     expect(cell(['a'])).toBe('—');

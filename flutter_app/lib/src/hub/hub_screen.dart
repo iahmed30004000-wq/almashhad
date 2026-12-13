@@ -34,15 +34,27 @@ class HubScreen extends StatelessWidget {
       );
 }
 
-class _DoorTab extends ConsumerWidget {
+/// A tab keeps what it read (and the pages «كمان» added) while the person looks at the other tab: switching tabs does not ask the media buyer again.
+class _DoorTab extends ConsumerStatefulWidget {
   const _DoorTab({required this.door});
 
   final HubDoor door;
 
+  @override
+  ConsumerState<_DoorTab> createState() => _DoorTabState();
+}
+
+class _DoorTabState extends ConsumerState<_DoorTab> with AutomaticKeepAliveClientMixin {
+  HubDoor get door => widget.door;
+
   NotifierProvider<HubNotifier, Feed<HubPage>> get _provider => door == HubDoor.videos ? hubVideosProvider : hubResultsProvider;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
     final feed = ref.watch(_provider);
     final notifier = ref.read(_provider.notifier);
     return FeedView<HubPage>(
@@ -92,10 +104,12 @@ class _Note extends StatelessWidget {
 
 Widget _line(String label, String value) => Padding(
       padding: const EdgeInsets.only(top: 4),
-      child: Row(children: [
-        Text('$label: ', style: const TextStyle(color: MashhadColors.faint, fontSize: 12)),
-        Expanded(child: Text(value, textDirection: TextDirection.ltr, textAlign: TextAlign.start, style: const TextStyle(color: MashhadColors.dim, fontSize: 12))),
-      ]),
+      child: MergeSemantics(
+        child: Row(children: [
+          Flexible(child: Text('$label: ', style: const TextStyle(color: MashhadColors.faint, fontSize: 12))),
+          Expanded(child: Text(value, textDirection: TextDirection.ltr, textAlign: TextAlign.end, style: const TextStyle(color: MashhadColors.dim, fontSize: 12))),
+        ]),
+      ),
     );
 
 class _VideoCard extends StatelessWidget {

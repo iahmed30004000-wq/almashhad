@@ -31,7 +31,7 @@ const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u206
 /** الناقص «—» (مش صفر ولا فاضي). نص أو رقم بس؛ بلا أحرف تحكم ولا اتجاه، ومقصوص. */
 export const cell = (v: unknown): string => {
   if (v === null || v === undefined || v === '' || !(typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)))) return T.hub.none;
-  const t = String(v).replace(HIDDEN, '').slice(0, MAX_CELL);
+  const t = Array.from(String(v).replace(HIDDEN, '')).slice(0, MAX_CELL).join(''); // بالأحرف الكاملة (مش نص زوج بديل)
   return t === '' ? T.hub.none : t;
 };
 
@@ -82,6 +82,16 @@ export function noteOf(v: HubView): string | null {
 /** أرقام ورموز وتواريخ بنص عربي: معزولة LTR حتى ما ينقلب ترتيبها (2026-12-01 ما تصير 01-12-2026). «—» بيضل زي ما هو. */
 export const ltr = (s: string): string => (s === T.hub.none ? s : `\u2066${s}\u2069`);
 
+/**
+ * «كمان»: الصفحة الجاية بتنضاف تحت اللي معروض. صفحة جاية فاضية = آخر القائمة (بنشيل «كمان» وما بنقول «فاضي»)؛ وأي فشل بيترك اللي معروض
+ * وبيحط سببه تحته (واللي معروض بيضل مكانه مع مؤشره عشان يقدر يجرّب كمان مرة). نقية: الاختبار بيمرّ عليها.
+ */
+export function mergeMore(prev: Extract<HubView, { kind: 'data' }>, next: HubView): { view: HubView; under: string | null } {
+  if (next.kind === 'data') return { view: { ...next, rows: [...prev.rows, ...next.rows], skipped: prev.skipped + next.skipped }, under: null };
+  if (next.kind === 'empty') return { view: { ...prev, nextCursor: null }, under: null };
+  return { view: prev, under: noteOf(next) ?? T.hub.errors.generic };
+}
+
 /** سطر صف: الرقم + منتجه + حالته، وتحتو التفاصيل. الأرقام والرموز LTR. */
 export function lineOf(door: HubDoor, r: HubRow): { head: string; detail: string } {
   const C = T.hub.col;
@@ -90,7 +100,7 @@ export function lineOf(door: HubDoor, r: HubRow): { head: string; detail: string
   }
   return {
     head: `${ltr(cell(r.number))} · ${ltr(cell(r.productCode))} · ${word(T.hub.countries, r.country)} · ${word(T.hub.verdicts, r.verdict)}`,
-    detail: `${C.orders}: ${ltr(cell(r.confirmedOrders))} · ${C.decided}: ${ltr(dayOf(r.decidedOn))} · ${C.basis}: ${ltr(cell(r.basis))}`,
+    detail: `${C.orders}: ${ltr(cell(typeof r.confirmedOrders === 'number' ? r.confirmedOrders : null))} · ${C.decided}: ${ltr(dayOf(r.decidedOn))} · ${C.basis}: ${ltr(cell(r.basis))}`,
   };
 }
 
@@ -119,6 +129,7 @@ export function buildHubPanel(): HubPanel {
   root.append(body);
   const slots: Record<HubDoor, Slot> = { videos: { view: null, busy: false }, results: { view: null, busy: false } };
   let active = false;
+  const noteUnder = new Map<HubDoor, string>(); // سبب فشل «كمان»، بيطلع تحت الصفوف
   let gen = 0; // رد جاي من تحميل قديم (إغلاق الدرج أو «حدّث» ثاني) بيتجاهل
 
   async function load(door: HubDoor, more: boolean): Promise<void> {
@@ -136,8 +147,9 @@ export function buildHubPanel(): HubPanel {
     const next = viewOf(door, r.status, r.body);
     // «كمان» بيزيد على اللي معروض؛ وفشلو بيترك اللي معروض ويقول السبب تحته
     if (more && prev?.kind === 'data') {
-      slot.view = next.kind === 'data' ? { ...next, rows: [...prev.rows, ...next.rows], skipped: prev.skipped + next.skipped } : { ...prev, nextCursor: prev.nextCursor };
-      if (next.kind !== 'data') noteUnder.set(door, noteOf(next) ?? T.hub.errors.generic);
+      const m = mergeMore(prev, next);
+      slot.view = m.view;
+      if (m.under) noteUnder.set(door, m.under);
       else noteUnder.delete(door);
     } else {
       slot.view = next;
@@ -145,8 +157,6 @@ export function buildHubPanel(): HubPanel {
     }
     render();
   }
-  const noteUnder = new Map<HubDoor, string>();
-
   function box(door: HubDoor, title: string): HTMLElement {
     const slot = slots[door];
     const out = el('div', { class: 'conn-src' }, el('h4', { text: title }));
@@ -159,7 +169,7 @@ export function buildHubPanel(): HubPanel {
     if (note) {
       out.append(el('p', { class: v.kind === 'error' ? 'hint warn' : 'hint', role: 'status', text: note }));
       if (v.kind === 'error') {
-        const retry = el('button', { class: 'ghost', type: 'button', text: T.hub.retry });
+        const retry = el('button', { class: 'ghost', type: 'button', 'data-k': `retry-${door}`, text: T.hub.retry });
         retry.addEventListener('click', () => void load(door, false));
         out.append(retry);
       }
@@ -175,7 +185,7 @@ export function buildHubPanel(): HubPanel {
     const under = noteUnder.get(door);
     if (under) out.append(el('p', { class: 'hint warn', role: 'status', text: under }));
     if (v.nextCursor) {
-      const more = el('button', { class: 'ghost', type: 'button', text: slot.busy ? T.hub.loading : T.hub.more });
+      const more = el('button', { class: 'ghost', type: 'button', 'data-k': `more-${door}`, text: slot.busy ? T.hub.loading : T.hub.more });
       more.disabled = slot.busy;
       more.addEventListener('click', () => void load(door, true));
       out.append(more);
@@ -185,9 +195,11 @@ export function buildHubPanel(): HubPanel {
 
   function render(): void {
     if (!active) return;
-    const refresh = el('button', { class: 'ghost', type: 'button', text: T.hub.refresh });
+    const focused = document.activeElement instanceof HTMLElement && body.contains(document.activeElement) ? document.activeElement.dataset.k : undefined; // اللي ضاغط عليه: بنرجّع التركيز لنفس الزر بعد إعادة الرسم
+    const refresh = el('button', { class: 'ghost', type: 'button', 'data-k': 'refresh', text: T.hub.refresh });
     refresh.addEventListener('click', () => reload());
     body.replaceChildren(el('p', { class: 'hint', text: T.hub.help }), refresh, box('videos', T.hub.videosTitle), box('results', T.hub.resultsTitle));
+    if (focused) body.querySelector<HTMLElement>(`[data-k="${focused}"]`)?.focus();
   }
 
   function reload(): void {

@@ -30,10 +30,10 @@ class HubNotifier extends FeedNotifier<HubPage> {
   Future<ApiResult<HubPage>> _ask(String? cursor) async {
     final r = await askDoor(ref.read, hubPath(door), query: {'limit': '$hubPage', 'cursor': ?cursor});
     return switch (r) {
-      // a 200 that is none of the server's answers (a captive portal's `{}`) is not an answer
-      Ok(:final value) => !value.containsKey('items') && !value.containsKey('linked') && !value.containsKey('available')
-          ? Err<HubPage>(failureOfNetwork(FailureKind.unreadable))
-          : Ok(HubPage.fromJson(door, value)),
+      // a 200 that is none of the server's answers (a captive portal's `{}`, `{"items":"x"}`) is not an answer, and is never shown as «empty»
+      Ok(:final value) => value['linked'] == false || value['available'] == false || value['items'] is List
+          ? Ok(HubPage.fromJson(door, value))
+          : Err<HubPage>(failureOfNetwork(FailureKind.unreadable)),
       Err(:final failure) => Err<HubPage>(ApiFailure(failure.kind, hubFailureWord(failure), status: failure.status, retryAfterSeconds: failure.retryAfterSeconds, code: failure.code)),
     };
   }

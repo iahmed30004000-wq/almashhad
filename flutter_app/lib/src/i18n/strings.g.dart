@@ -453,13 +453,10 @@ abstract final class S {
   static const String hubDisplayOnly = 'الحكم من الميديا باير للعرض بس.';
   static const String hubSkippedNote = 'صفوف ما انعرضت لأنها مش مفهومة:';
   static const String hubNone = '—';
-  static const String hubColNumber = 'الرقم';
   static const String hubColProduct = 'المنتج';
-  static const String hubColStatus = 'الحالة';
   static const String hubColCreated = 'انعمل';
   static const String hubColUpdated = 'تحدّث';
   static const String hubColCountry = 'البلد';
-  static const String hubColVerdict = 'الحكم';
   static const String hubColDecided = 'تاريخ الحكم';
   static const String hubColOrders = 'طلبات مؤكدة';
   static const String hubColBasis = 'الأساس';
