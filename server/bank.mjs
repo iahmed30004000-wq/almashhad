@@ -49,7 +49,7 @@ export function createBank({ pool, settings, jobs, types }) {
     const prods = found.slice(0, MAX_PRODUCTS);
     const ids = prods.map((p) => p.id);
     const have = new Map();
-    for (const r of (await client.query("SELECT product_id, type, source, count(*)::int AS n FROM piece WHERE state = 'ready' AND product_id = ANY($1) GROUP BY product_id, type, source", [ids])).rows) have.set(`${r.product_id}|${r.type}|${r.source}`, r.n);
+    for (const r of (await client.query("SELECT product_id, type, CASE WHEN source = 'own' THEN 'real' ELSE source END AS source, count(*)::int AS n FROM piece WHERE state = 'ready' AND clean IS DISTINCT FROM false AND product_id = ANY($1) GROUP BY product_id, type, 3", [ids])).rows) have.set(`${r.product_id}|${r.type}|${r.source}`, r.n);
     // لقطات فلو لسا بالطريق (شغلات مفتوحة): بتنحسب عشان ما نطلب مرتين
     const pending = new Map();
     // الباقي من كل شغلة = العدد المطلوب ناقص اللي سجّلته فعلاً (بيمنع عدّها مرتين: مرة بالطريق ومرة موجودة)

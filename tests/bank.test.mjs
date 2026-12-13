@@ -237,4 +237,17 @@ describe.skipIf(!DB)('الناقص ومزيج البنك', () => {
     expect((await set('bank.aiSharePct', 101)).status).toBe(422);
     expect((await set('bank.targetVideos', 0)).status).toBe(422);
   });
+  it('«تصويرنا» (own) بيتعدّ حقيقي بحسبة النقص، والقطعة غير النظيفة ما بتتعدّ', async () => {
+    await pool.query("INSERT INTO product (code, name, kind) VALUES ('BNK03', 'منتج تالت', 'exact')");
+    await seed('BNK03', 'ending', 'own', 2, 'own');
+    await seed('BNK03', 'ending', 'real', 1, 'rl');
+    await seed('BNK03', 'ending', 'real', 1, 'dirty');
+    await pool.query("UPDATE piece SET clean = false WHERE source_ref LIKE 'dirty%'");
+    await pool.query("UPDATE piece SET clean = true WHERE source_ref LIKE 'own%'");
+    const g = (await j('GET', '/api/pieces/gap?product=BNK03')).body;
+    expect(row(g, 'BNK03', 'ending')).toMatchObject({ haveReal: 3, haveAi: 0 }); // 2 تصويرنا + 1 حقيقي، والنظيفة=false برّا
+    // النوع voiceover وready_video ما بينحسبوا بالنقص (عددهم بالفيديو صفر)
+    expect(g.products[0].types.map((t) => t.type)).not.toContain('voiceover');
+    expect(g.products[0].types.map((t) => t.type)).not.toContain('ready_video');
+  });
 });

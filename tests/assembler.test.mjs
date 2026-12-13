@@ -187,6 +187,18 @@ describe.skipIf(!DB)('المجمّع على قاعدة', () => {
     expect((await j('GET', '/api/pieces/combos?product=ASM01', { token: reader })).body.combos.map((c) => c.rank)).toEqual([1, 2, 3, 4, 5]);
   });
 
+  it('القطعة غير النظيفة ما بتدخل التجميع، وقطعة «تصويرنا» بتدخل متل غيرها (المصدر ما بيفرق)', async () => {
+    await reset();
+    await stock('ASM01', 4);
+    await pool.query("UPDATE piece SET clean = false WHERE source_ref IN ('ASM01h1', 'ASM01h2')"); // نص الهوكات عليها كتابة غريبة
+    await pool.query("UPDATE piece SET source = 'own' WHERE source_ref = 'ASM01h3'");
+    await set('bank.targetVideos', 10);
+    const r = (await j('POST', '/api/pieces/combos/plan', { body: { product: 'ASM01' } })).body;
+    expect(r).toMatchObject({ planned: 2, reason: 'not_enough_pieces' }); // بقي هوكين نظيفين بس (واحد منهم تصويرنا)
+    const ids = (await pool.query("SELECT DISTINCT p.source_ref FROM combo_piece cp JOIN piece p ON p.id = cp.piece_id WHERE p.type = 'hook_related'")).rows.map((x) => x.source_ref).sort();
+    expect(ids).toEqual(['ASM01h3', 'ASM01h4']);
+  });
+
   it('سلسلة المونتاج: شغلات مونتاج لـClaude بقد السلسلة، وget_combo بيعطي القطع بالترتيب، وتأكيد من الخادم', async () => {
     await reset();
     await stock('ASM01', 6);
