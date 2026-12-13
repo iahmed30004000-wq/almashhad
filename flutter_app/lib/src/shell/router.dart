@@ -3,10 +3,13 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../assembler/asm_screen.dart';
+import '../assembler/asm_state.dart';
 import '../auth/session.dart';
 import '../bank/bank_screen.dart';
 import '../board/board_screen.dart';
 import '../catalog/catalog_screen.dart';
+import '../universe/cluster_screen.dart';
+import '../universe/library_screen.dart';
 import '../auth/sign_in_screen.dart';
 import 'me_screen.dart';
 import 'nav_shell.dart';
@@ -36,6 +39,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     if (previous?.gate != next.gate) {
       changes.value++;
       // a sheet or dialog open over a screen (a link, a video, a question) must not stay over the sign-in page: close what is not a page of the router
+      if (next.gate != Gate.inside) ref.invalidate(asmProductProvider);
       if (next.gate != Gate.inside) router.routerDelegate.navigatorKey.currentState?.popUntil((r) => r.settings is Page<Object?>);
     }
   });
@@ -50,7 +54,21 @@ final routerProvider = Provider<GoRouter>((ref) {
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => NavShell(shell: shell),
         branches: <StatefulShellBranch>[
-          StatefulShellBranch(routes: [GoRoute(path: '/universe', builder: (context, state) => const CatalogScreen())]),
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/universe',
+              builder: (context, state) => const CatalogScreen(),
+              routes: [
+                GoRoute(
+                  path: 'cluster/:product',
+                  builder: (context, state) => ClusterScreen(code: state.pathParameters['product'] ?? ''),
+                  routes: [
+                    GoRoute(path: 'library/:key', builder: (context, state) => LibraryScreen(code: state.pathParameters['product'] ?? '', library: state.pathParameters['key'] ?? '')),
+                  ],
+                ),
+              ],
+            ),
+          ]),
           StatefulShellBranch(routes: [GoRoute(path: '/board', builder: (context, state) => const BoardScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/bank', builder: (context, state) => const BankScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/assembler', builder: (context, state) => const AsmScreen())]),

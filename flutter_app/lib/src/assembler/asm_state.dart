@@ -17,7 +17,8 @@ class AsmProductNotifier extends Notifier<String?> {
   void pick(String code) => state = code;
 }
 
-final asmProductProvider = NotifierProvider.autoDispose<AsmProductNotifier, String?>(AsmProductNotifier.new);
+/// Kept alive: the universe picks a product before the assembler's place has been opened. Reset when the session ends (the router does it).
+final asmProductProvider = NotifierProvider<AsmProductNotifier, String?>(AsmProductNotifier.new);
 
 /// A video with its path, read when its sheet opens.
 final comboDetailProvider = FutureProvider.autoDispose.family<ApiResult<ComboDetail>, String>((ref, id) async {

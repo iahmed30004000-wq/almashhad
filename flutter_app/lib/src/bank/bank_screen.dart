@@ -9,7 +9,7 @@ import '../ui/state_views.dart';
 import '../ui/status_chip.dart';
 import 'bank_data.dart';
 import 'bank_state.dart';
-import 'piece_sheet.dart';
+import 'piece_tile.dart';
 
 /// «بنك القطع»: what is ready (by kind and source), what is missing (per product), and the pieces themselves with three filters. The same reads as the
 /// site's board; nothing here changes the bank.
@@ -212,36 +212,7 @@ class _ListTab extends ConsumerWidget {
         return [
           if (data.pieces.length >= pieceLimit)
             Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(S.phoneBankNewestOnly, style: const TextStyle(color: MashhadColors.dim, fontSize: 12))),
-          for (final p in data.pieces)
-            Padding(
-              key: ValueKey(p.id.isEmpty ? p.code : p.id),
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Material(
-                color: MashhadSurface.card,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: const BorderSide(color: MashhadColors.line)),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(12),
-                  onTap: () => showPieceSheet(context, p, data.sources, p.product == null ? null : bank?.nameOf(p.product!), now),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                    child: Row(children: [
-                      Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                          Text(p.label, style: const TextStyle(fontWeight: FontWeight.w600)),
-                          Text(p.name ?? p.description ?? p.code, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: MashhadColors.dim, fontSize: 12)),
-                        ]),
-                      ),
-                      const SizedBox(width: 8),
-                      Text(p.code, textDirection: TextDirection.ltr, style: const TextStyle(color: MashhadColors.cyan, fontWeight: FontWeight.w700)),
-                      if (p.clean == false) ...[
-                        const SizedBox(width: 8),
-                        Icon(Icons.block, size: 16, color: MashhadColors.red, semanticLabel: S.phoneBankPieceCleanNo),
-                      ],
-                    ]),
-                  ),
-                ),
-              ),
-            ),
+          for (final p in data.pieces) PieceTile(key: ValueKey(p.id.isEmpty ? p.code : p.id), piece: p, sources: data.sources, productName: p.product == null ? null : bank?.nameOf(p.product!), now: now),
         ];
       },
     );
