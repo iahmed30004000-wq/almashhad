@@ -51,6 +51,8 @@ void main() {
     const known = {
       '/api/login', '/api/logout', '/api/me',
       // phase 2: the work board
+      // phase 3: the bank
+      '/api/pieces/summary', '/api/pieces/gap', '/api/pieces',
       '/api/jobs/summary', '/api/jobs', '/api/jobs/:id/requeue', '/api/jobs/:id/done', '/api/jobs/:id/cancel',
     };
     final path = RegExp(r"'(/api/[^']*)'");

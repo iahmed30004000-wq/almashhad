@@ -13,20 +13,36 @@ class ComingScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(title)),
-        body: Center(
-          child: Padding(
-            padding: const EdgeInsets.all(32),
-            child: Column(mainAxisSize: MainAxisSize.min, children: [
+    appBar: AppBar(title: Text(title)),
+    body: Center(
+      child: SingleChildScrollView(
+        child: Padding(
+          padding: const EdgeInsets.all(32),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               Icon(icon, size: 56, color: MashhadColors.cyan),
               const SizedBox(height: 16),
-              Text(S.phoneComing, textAlign: TextAlign.center, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+              Text(
+                S.phoneComing,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               const SizedBox(height: 8),
-              Text(S.phoneComingHint, textAlign: TextAlign.center, style: const TextStyle(color: MashhadColors.dim)),
+              Text(
+                S.phoneComingHint,
+                textAlign: TextAlign.center,
+                style: const TextStyle(color: MashhadColors.dim),
+              ),
               const SizedBox(height: 20),
               const UntestedBadge(),
-            ]),
+            ],
           ),
         ),
-      );
+      ),
+    ),
+  );
 }
