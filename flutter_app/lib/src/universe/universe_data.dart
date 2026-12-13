@@ -9,6 +9,7 @@ const String linksLibrary = '_links';
 const String videosLibrary = '_videos';
 
 /// A product cluster: how much of each thing it holds. Built from what the bank, the gap and the catalog already read, so the universe needs no door of its own.
+/// A number is null when the read behind it failed or has not come yet: the screen then says «—», never a believable 0.
 class ClusterView {
   const ClusterView({required this.code, required this.title, required this.pieces, required this.links, required this.videos, this.active = true});
 
@@ -16,23 +17,30 @@ class ClusterView {
   final String title;
 
   /// Ready and clean pieces (what `GET /api/pieces/summary` counts).
-  final int pieces;
-  final int links;
+  final int? pieces;
 
-  /// The product's videos by any state but canceled (`combos` of `GET /api/pieces/gap`).
-  final int videos;
+  /// Among the newest links the catalog read (see `CatalogData.maybeMore`).
+  final int? links;
+
+  /// The product's videos by any state but canceled (`combos` of `GET /api/pieces/gap`); null for «عام», which has none.
+  final int? videos;
   final bool active;
 
   bool get isGeneral => code == generalCode;
 }
 
-int _videosOf(GapProduct? g) => g == null ? 0 : g.combos.entries.where((e) => e.key != 'canceled').fold(0, (a, e) => a + e.value);
+/// A product's videos by any state but canceled.
+int videosOf(GapProduct g) => g.combos.entries.where((e) => e.key != 'canceled').fold(0, (a, e) => a + e.value);
 
-/// The clusters, in the order of the catalog, then any product only the bank knows, then «عام» last.
+/// The links of a cluster among the newest ones read; «عام» is the links of no product.
+int linksCountOf(CatalogData catalog, String code) => code == generalCode ? catalog.links.where((l) => l.productCode == null).length : catalog.linksOf(code).length;
+
+/// The clusters, in the order of the catalog, then any product only the bank knows (the gap, then the summary), then «عام» last.
 List<ClusterView> clustersOf({required BankData? bank, required CatalogData? catalog, required String generalWord}) {
   final out = <ClusterView>[];
   final seen = <String>{};
-  int piecesOf(String? product) => bank?.summary.rows.where((r) => r.product == product).fold<int>(0, (a, r) => a + r.n) ?? 0;
+  int? piecesOf(String? product) => bank?.summary.rows.where((r) => r.product == product).fold<int>(0, (a, r) => a + r.n);
+  int? linksOf(String code) => catalog == null ? null : linksCountOf(catalog, code);
   GapProduct? gapOf(String code) {
     for (final g in bank?.products ?? const <GapProduct>[]) {
       if (g.code == code) return g;
@@ -40,20 +48,24 @@ List<ClusterView> clustersOf({required BankData? bank, required CatalogData? cat
     return null;
   }
 
+  int? videosFor(String code) {
+    if (bank == null || !bank.gapOk) return null;
+    final g = gapOf(code);
+    return g == null ? 0 : videosOf(g);
+  }
+
   for (final p in catalog?.products ?? const <ProductView>[]) {
     seen.add(p.code);
-    out.add(ClusterView(code: p.code, title: p.title, pieces: piecesOf(p.code), links: catalog?.linksOf(p.code).length ?? 0, videos: _videosOf(gapOf(p.code)), active: p.active));
+    out.add(ClusterView(code: p.code, title: p.title, pieces: piecesOf(p.code), links: linksOf(p.code), videos: videosFor(p.code), active: p.active));
   }
   for (final g in bank?.products ?? const <GapProduct>[]) {
-    if (seen.add(g.code)) out.add(ClusterView(code: g.code, title: g.title, pieces: piecesOf(g.code), links: catalog?.linksOf(g.code).length ?? 0, videos: _videosOf(g)));
+    if (seen.add(g.code)) out.add(ClusterView(code: g.code, title: g.title, pieces: piecesOf(g.code), links: linksOf(g.code), videos: videosFor(g.code)));
   }
-  out.add(ClusterView(
-    code: generalCode,
-    title: generalWord,
-    pieces: piecesOf(null),
-    links: catalog?.links.where((l) => l.productCode == null).length ?? 0,
-    videos: 0,
-  ));
+  for (final r in bank?.summary.rows ?? const <SummaryRow>[]) {
+    final code = r.product;
+    if (code != null && seen.add(code)) out.add(ClusterView(code: code, title: code, pieces: piecesOf(code), links: linksOf(code), videos: videosFor(code)));
+  }
+  out.add(ClusterView(code: generalCode, title: generalWord, pieces: piecesOf(null), links: linksOf(generalCode), videos: null));
   return out;
 }
 
@@ -83,10 +95,10 @@ List<LibraryView> librariesOf(BankData bank, String product) {
   ];
 }
 
-/// The query of a library's pieces: the product (or `_general`) and the kind.
-Map<String, String> libraryQuery(String product, String type) => {'limit': '$pieceLimit', 'product': product, 'type': type};
+/// The query of a library's pieces: the product (or `_general`) and the kind, ready ones only (what the counts count; a retired piece is not in the library).
+Map<String, String> libraryQuery(String product, String type) => {'limit': '$pieceLimit', 'product': product, 'type': type, 'state': 'ready'};
 
-/// The number a route carries is the code as the server wrote it.
+/// The name of a cluster: «عام», the catalog's title, the bank's name, or the code itself.
 String clusterTitle(String code, BankData? bank, CatalogData? catalog, String generalWord) {
   if (code == generalCode) return generalWord;
   for (final p in catalog?.products ?? const <ProductView>[]) {

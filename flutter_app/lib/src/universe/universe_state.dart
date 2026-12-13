@@ -17,7 +17,8 @@ class LibraryNotifier extends FeedNotifier<PiecesData> {
     final r = await askDoor(ref.read, '/api/pieces', query: libraryQuery(key.product, key.type));
     return switch (r) {
       Ok(:final value) => Ok(PiecesData(
-          pieces: listOf(value['pieces']).map(PieceView.fromJson).toList(),
+          // the counts leave out the pieces known to be unclean, and so does the library
+          pieces: listOf(value['pieces']).map(PieceView.fromJson).where((p) => p.clean != false).toList(),
           types: typesOf(value['types']),
           sources: mapOf(value['sources']).map((k, v) => MapEntry(k, v is String ? v : k)),
         )),

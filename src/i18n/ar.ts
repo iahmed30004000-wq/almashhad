@@ -433,11 +433,9 @@ export const T = {
     universe: {
       crumb: '‹',
       pieces: 'قطعة',
-      links: 'روابط',
       videos: 'فيديو',
       readyHint: 'الأرقام للقطع الجاهزة والنظيفة بس',
       libraryNone: 'ما في قطع بهالمكتبة لسا',
-      noClusters: 'ما في منتجات لسا',
     },
     catalog: {
       tabsProducts: 'المنتجات',

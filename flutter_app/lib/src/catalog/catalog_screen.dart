@@ -11,8 +11,8 @@ import 'link_tile.dart';
 import '../universe/clusters_tab.dart';
 import 'catalog_state.dart';
 
-/// Products and reference links with how each link downloaded, and «ما نزلوا». It stands on the first tab until the universe itself (cluster, library,
-/// neuron) is built: the same reads the site's board makes, nothing here changes the catalog.
+/// The first place: the universe (a cluster per product, each opening on its libraries and their pieces) and the reference links with how each one
+/// downloaded, and «ما نزلوا». The same reads the site's board makes; nothing here changes the catalog.
 class CatalogScreen extends ConsumerWidget {
   const CatalogScreen({super.key});
 

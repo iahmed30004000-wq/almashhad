@@ -29,17 +29,20 @@ class ClusterScreen extends ConsumerWidget {
     final catalog = ref.watch(catalogProvider).data;
     final title = clusterTitle(code, bankFeed.data, catalog, S.general);
     return Scaffold(
-      appBar: AppBar(title: Text(crumbOf([S.phoneTabsUniverse, title]), maxLines: 1, overflow: TextOverflow.ellipsis)),
+      appBar: AppBar(title: Text(crumbOf([S.phoneTabsUniverse, title]), maxLines: 2, overflow: TextOverflow.ellipsis)),
       body: FeedView<BankData>(
         feed: bankFeed,
         staleLine: S.boardLoadFailed,
         onRefresh: () async {
           await Future.wait([ref.read(bankProvider.notifier).load(), ref.read(catalogProvider.notifier).load()]);
         },
+        // the 15 s round reads the bank only (two doors); the links are read by the tab and on a pull
+        onTick: () => ref.read(bankProvider.notifier).load(),
         builder: (context, bank) {
           final libraries = librariesOf(bank, code);
           final sources = bank.summary.sources;
-          final links = code == generalCode ? (catalog?.links.where((l) => l.productCode == null).length ?? 0) : (catalog?.linksOf(code).length ?? 0);
+          final links = catalog == null ? null : linksCountOf(catalog, code);
+          final more = catalog?.maybeMore ?? false;
           GapProduct? gap;
           for (final g in bank.products) {
             if (g.code == code) gap = g;
@@ -59,17 +62,18 @@ class ClusterScreen extends ConsumerWidget {
               key: const ValueKey(linksLibrary),
               title: S.phoneCatalogTabsLinks,
               count: links,
+              plus: more,
               chips: const [],
               dim: links == 0,
               onTap: () => context.push(libraryPath(code, linksLibrary)),
             ),
-            if (code != generalCode)
+            if (code != generalCode && gap != null)
               _Door(
                 key: const ValueKey(videosLibrary),
                 title: S.boardAssemblerCardsTitle,
-                count: gap == null ? 0 : gap.combos.entries.where((e) => e.key != 'canceled').fold(0, (a, e) => a + e.value),
-                chips: [for (final e in (gap?.combos.entries ?? const <MapEntry<String, int>>[])) if (e.value > 0 && e.key != 'canceled') StatusChip(text: '${comboStateWord(e.key)} ${e.value}', color: MashhadColors.dim)],
-                dim: gap == null,
+                count: videosOf(gap),
+                chips: [for (final e in gap.combos.entries) if (e.value > 0 && e.key != 'canceled') StatusChip(text: '${comboStateWord(e.key)} ${e.value}', color: MashhadColors.dim)],
+                dim: false,
                 // the videos have their own place: the assembler, opened on this product
                 onTap: () {
                   ref.read(asmProductProvider.notifier).pick(code);
@@ -84,10 +88,13 @@ class ClusterScreen extends ConsumerWidget {
 }
 
 class _Door extends StatelessWidget {
-  const _Door({super.key, required this.title, required this.count, required this.chips, required this.dim, required this.onTap});
+  const _Door({super.key, required this.title, required this.count, required this.chips, required this.dim, required this.onTap, this.plus = false});
 
   final String title;
-  final int count;
+  final int? count;
+
+  /// The count is of the newest ones only (the list was cut): «200+».
+  final bool plus;
   final List<Widget> chips;
   final bool dim;
   final VoidCallback onTap;
@@ -106,7 +113,7 @@ class _Door extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Row(children: [
                   Expanded(child: Text(title, style: TextStyle(fontWeight: FontWeight.w700, fontSize: 16, color: dim ? MashhadColors.faint : MashhadColors.ink))),
-                  Text('$count', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18, color: dim ? MashhadColors.faint : MashhadColors.cyan)),
+                  Text(count == null ? '—' : '$count${plus ? '+' : ''}', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18, color: dim ? MashhadColors.faint : MashhadColors.cyan)),
                 ]),
                 if (chips.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 8), child: Wrap(spacing: 6, runSpacing: 6, children: chips)),
               ]),

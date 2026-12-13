@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../assembler/asm_screen.dart';
+import '../assembler/asm_state.dart';
 import '../auth/session.dart';
 import '../bank/bank_screen.dart';
 import '../board/board_screen.dart';
@@ -38,6 +39,7 @@ final routerProvider = Provider<GoRouter>((ref) {
     if (previous?.gate != next.gate) {
       changes.value++;
       // a sheet or dialog open over a screen (a link, a video, a question) must not stay over the sign-in page: close what is not a page of the router
+      if (next.gate != Gate.inside) ref.invalidate(asmProductProvider);
       if (next.gate != Gate.inside) router.routerDelegate.navigatorKey.currentState?.popUntil((r) => r.settings is Page<Object?>);
     }
   });

@@ -69,7 +69,7 @@ FakeApi universeApi() => FakeApi()
       {'product': 'P2', 'name': 'منتج فاضي', 'action': 'ok', 'combos': <String, Object>{}, 'types': <Object>[], 'totals': {}},
     ],
   }
-  ..doors['/api/pieces?limit=60&product=P1&type=hook_related'] = {
+  ..doors['/api/pieces?limit=60&product=P1&state=ready&type=hook_related'] = {
     'pieces': [piece('a', 1, name: 'هوك الصبح'), piece('b', 2, source: 'ai')],
     'types': types,
     'sources': sources,
@@ -109,22 +109,24 @@ void main() {
       truncated: false,
     );
     final clusters = clustersOf(bank: bank, catalog: null, generalWord: 'عام');
-    expect(clusters.map((c) => c.code), ['P9', generalCode], reason: 'a product only the bank knows still gets a cluster; «عام» is last');
+    expect(clusters.map((c) => c.code), ['P9', 'P1', generalCode], reason: 'a product only the bank knows (the gap, then the summary) still gets a cluster; «عام» is last');
     expect(clusters.first.videos, 2, reason: 'a canceled video is not counted');
     expect(clusters.last.pieces, 7);
+    expect(clusters.last.links, isNull, reason: 'no catalog yet: the number is unknown, not 0');
+    expect(clustersOf(bank: null, catalog: null, generalWord: 'عام').single.pieces, isNull);
     final p1 = librariesOf(bank, 'P1');
     expect(p1.map((l) => l.key), ['hook_related', 'ending'], reason: 'every kind the server names is a library, even an empty one');
     expect(p1.last.total, 3);
     expect(p1.last.bySource, {'ai': 2, 'real': 1});
     expect(librariesOf(bank, generalCode).last.total, 7);
-    expect(libraryQuery('_general', 'ending'), {'limit': '60', 'product': '_general', 'type': 'ending'});
+    expect(libraryQuery('_general', 'ending'), {'limit': '60', 'product': '_general', 'type': 'ending', 'state': 'ready'}, reason: 'ready pieces only, like the counts');
   });
 
   testWidgets('the universe: a cluster per product and «عام», each with what it holds', (tester) async {
     await openUniverse(tester, universeApi());
     expect(find.text('P1 · منتج تجريبي'), findsOneWidget);
     expect(find.text('6 ${S.phoneUniversePieces}'), findsOneWidget, reason: 'P1 has 3 + 1 + 2 ready pieces');
-    expect(find.text('1 ${S.phoneUniverseLinks}'), findsOneWidget);
+    expect(find.text('1 ${S.phoneCatalogLinksOf}'), findsNWidgets(2), reason: 'P1 has L1; «عام» has L2');
     expect(find.text('3 ${S.phoneUniverseVideos}'), findsOneWidget, reason: 'planned 2 + review 1; the canceled ones are not videos');
     expect(find.text('P2 · منتج فاضي'), findsOneWidget);
     expect(find.text(S.general), findsOneWidget);
@@ -163,12 +165,12 @@ void main() {
 
   testWidgets('an empty library says so; a failing one has a retry that works', (tester) async {
     final api = universeApi();
-    api.doors['/api/pieces?limit=60&product=P1&type=ending'] = Err<Map<String, dynamic>>(failure(FailureKind.slow, S.phoneNetSlow));
+    api.doors['/api/pieces?limit=60&product=P1&state=ready&type=ending'] = Err<Map<String, dynamic>>(failure(FailureKind.slow, S.phoneNetSlow));
     await openCluster(tester, api, 'P1 · منتج تجريبي');
     await tester.tap(find.text('نهاية'));
     await tester.pumpAndSettle();
     expect(find.text(S.phoneNetSlow), findsOneWidget);
-    api.doors['/api/pieces?limit=60&product=P1&type=ending'] = {'pieces': <Object>[], 'types': types, 'sources': sources};
+    api.doors['/api/pieces?limit=60&product=P1&state=ready&type=ending'] = {'pieces': <Object>[], 'types': types, 'sources': sources};
     await tester.tap(find.text(S.phoneRetry));
     await tester.pumpAndSettle();
     expect(find.text(S.phoneUniverseLibraryNone), findsOneWidget);
@@ -176,14 +178,14 @@ void main() {
 
   testWidgets('«عام» asks for _general and has no videos door', (tester) async {
     final api = universeApi();
-    api.doors['/api/pieces?limit=60&product=_general&type=ending'] = {'pieces': [piece('g', 9, type: 'ending', product: null)], 'types': types, 'sources': sources};
+    api.doors['/api/pieces?limit=60&product=_general&state=ready&type=ending'] = {'pieces': [piece('g', 9, type: 'ending', product: null)], 'types': types, 'sources': sources};
     await openUniverse(tester, api);
     await tester.tap(find.text(S.general));
     await tester.pumpAndSettle();
     expect(find.text(S.boardAssemblerCardsTitle), findsNothing);
     await tester.tap(find.text('نهاية'));
     await tester.pumpAndSettle();
-    expect(api.asked, contains('/api/pieces?limit=60&product=_general&type=ending'));
+    expect(api.asked, contains('/api/pieces?limit=60&product=_general&state=ready&type=ending'));
     expect(find.text('P9'), findsWidgets);
   });
 
@@ -198,13 +200,13 @@ void main() {
 
   testWidgets('the videos door opens the assembler on that product', (tester) async {
     final api = universeApi();
-    api.doors['/api/pieces/combos/counts?product=P1'] = {'all': '9', 'meaningful': '8', 'noRepeat': '7', 'limiting': <Object>[]};
-    api.doors['/api/pieces/combos?limit=60&newest=1&product=P1&state=live'] = {'combos': <Object>[]};
-    await openCluster(tester, api, 'P1 · منتج تجريبي');
+    api.doors['/api/pieces/combos/counts?product=P2'] = {'all': '9', 'meaningful': '8', 'noRepeat': '7', 'limiting': <Object>[]};
+    api.doors['/api/pieces/combos?limit=60&newest=1&product=P2&state=live'] = {'combos': <Object>[]};
+    await openCluster(tester, api, 'P2 · منتج فاضي');
     await tester.tap(find.text(S.boardAssemblerCardsTitle));
     await tester.pumpAndSettle();
     expect(find.text(S.phoneAsmNoCards), findsOneWidget);
-    expect(api.asked, contains('/api/pieces/combos/counts?product=P1'));
+    expect(api.asked, contains('/api/pieces/combos/counts?product=P2'), reason: 'the assembler opens on the product it was sent from, not on the first one');
   });
 
   testWidgets('a product the catalog does not know but the address names still opens (its code stands for its name)', (tester) async {
@@ -214,6 +216,7 @@ void main() {
     container.read(routerProvider).go(clusterPath('Z%/9'));
     await tester.pumpAndSettle();
     expect(find.textContaining('Z%/9'), findsOneWidget);
+    expect(find.text(S.boardAssemblerCardsTitle), findsNothing, reason: 'a product the gap does not know has no videos door');
     expect(tester.takeException(), isNull);
   });
 
@@ -237,5 +240,87 @@ void main() {
     expect(find.text(S.loginSubmit), findsOneWidget);
     // ignore: deprecated_member_use
     expect(container.exists(libraryProvider((product: 'P1', type: 'hook_related'))), isFalse);
+  });
+
+  testWidgets('a library key the server does not name asks nothing', (tester) async {
+    final api = universeApi();
+    await openUniverse(tester, api);
+    final container = ProviderScope.containerOf(tester.element(find.byType(NavigationBar)));
+    container.read(routerProvider).go(libraryPath('P1', videosLibrary));
+    await tester.pumpAndSettle();
+    expect(find.text(S.phoneUniverseLibraryNone), findsOneWidget);
+    expect(api.asked.where((a) => a.startsWith('/api/pieces?')), isEmpty);
+  });
+
+  testWidgets('the 15 s round on a cluster asks the bank only', (tester) async {
+    final api = universeApi();
+    await openCluster(tester, api, 'P1 · منتج تجريبي');
+    final gap = api.asked.where((a) => a == '/api/pieces/gap').length;
+    final products = api.asked.where((a) => a == '/api/products').length;
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pumpAndSettle();
+    expect(api.asked.where((a) => a == '/api/pieces/gap').length, greaterThan(gap));
+    expect(api.asked.where((a) => a == '/api/products').length, products);
+  });
+
+  testWidgets('a code with odd characters travels encoded in the query of its library', (tester) async {
+    final api = universeApi();
+    api.doors['/api/pieces?limit=60&product=Z%/9&state=ready&type=ending'] = {'pieces': <Object>[], 'types': types, 'sources': sources};
+    await openUniverse(tester, api);
+    final container = ProviderScope.containerOf(tester.element(find.byType(NavigationBar)));
+    container.read(routerProvider).go(libraryPath('Z%/9', 'ending'));
+    await tester.pumpAndSettle();
+    // the router decodes the address back to the code as the server wrote it (Dio encodes the query on the wire: the HTTP tests pin that)
+    expect(api.asked, contains('/api/pieces?limit=60&product=Z%/9&state=ready&type=ending'));
+  });
+
+  testWidgets('a retired or unclean piece is not in a library', (tester) async {
+    final api = universeApi();
+    api.doors['/api/pieces?limit=60&product=P1&state=ready&type=hook_related'] = {
+      'pieces': [piece('a', 1, name: 'نظيفة'), {...piece('b', 2, name: 'مش نظيفة'), 'clean': false}],
+      'types': types,
+      'sources': sources,
+    };
+    await openCluster(tester, api, 'P1 · منتج تجريبي');
+    await tester.tap(find.text('هوك مرتبط بالمنتج'));
+    await tester.pumpAndSettle();
+    expect(find.text('نظيفة'), findsOneWidget);
+    expect(find.text('مش نظيفة'), findsNothing);
+  });
+
+  testWidgets('the bottom bar stays on the cluster and the library; a product only the summary knows has a cluster', (tester) async {
+    final api = universeApi();
+    api.doors['/api/pieces/summary'] = {
+      'summary': [{'product': 'PX', 'type': 'ending', 'source': 'ai', 'n': 4}],
+      'types': types,
+      'sources': sources,
+    };
+    await openUniverse(tester, api);
+    expect(find.text('PX'), findsOneWidget);
+    await tester.tap(find.text('PX'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    await tester.tap(find.text('نهاية'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+  });
+
+  testWidgets('a bank that fails to read shows «—» for what it counts, not 0', (tester) async {
+    final api = universeApi();
+    api.doors['/api/pieces/summary'] = Err<Map<String, dynamic>>(failure(FailureKind.slow, S.phoneNetSlow));
+    await openUniverse(tester, api);
+    expect(find.text('— ${S.phoneUniversePieces}'), findsWidgets);
+    expect(find.text('0 ${S.phoneUniversePieces}'), findsNothing);
+  });
+
+  testWidgets('at twice the text size the library name is still on the title', (tester) async {
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await openCluster(tester, universeApi(), 'P1 · منتج تجريبي');
+    await tester.tap(find.text('هوك مرتبط بالمنتج'));
+    await tester.pumpAndSettle();
+    final title = tester.widget<AppBar>(find.byType(AppBar)).title! as Text;
+    expect(title.data, contains('هوك مرتبط بالمنتج'));
+    expect(title.maxLines, 2, reason: 'the product and the library stay on the title: two lines before an ellipsis');
   });
 }

@@ -7,6 +7,7 @@ import '../bank/piece_tile.dart';
 import '../catalog/catalog_data.dart';
 import '../catalog/catalog_state.dart';
 import '../catalog/link_tile.dart';
+import '../data/feed.dart';
 import '../i18n/strings.g.dart';
 import '../theme/palette.g.dart';
 import '../ui/feed_view.dart';
@@ -30,8 +31,13 @@ class LibraryScreen extends ConsumerWidget {
     final cluster = clusterTitle(code, bank, catalog, S.general);
     final kind = library == linksLibrary ? S.phoneCatalogTabsLinks : (bank?.summary.types.where((t) => t.key == library).map((t) => t.label).firstOrNull ?? library);
     return Scaffold(
-      appBar: AppBar(title: Text(crumbOf([S.phoneTabsUniverse, cluster, kind]), maxLines: 1, overflow: TextOverflow.ellipsis)),
-      body: library == linksLibrary ? _LinksBody(code: code) : _PiecesBody(code: code, type: library),
+      appBar: AppBar(title: Text(crumbOf([S.phoneTabsUniverse, cluster, kind]), maxLines: 2, overflow: TextOverflow.ellipsis)),
+      body: library == linksLibrary
+          ? _LinksBody(code: code)
+          : bank == null
+              ? _BankWait(ref.watch(bankProvider))
+              // a key that is not a kind of piece the server names (a stale or crafted address) asks nothing
+              : (bank.summary.types.any((t) => t.key == library) ? _PiecesBody(code: code, type: library) : EmptyView(message: S.phoneUniverseLibraryNone, icon: Icons.inventory_2_outlined)),
     );
   }
 }
@@ -85,4 +91,16 @@ class _LinksBody extends ConsumerWidget {
           ];
         },
       );
+}
+
+/// The kinds of piece are read with the bank: until they are here (a cold start on this address) a library cannot say what it is.
+class _BankWait extends ConsumerWidget {
+  const _BankWait(this.feed);
+
+  final Feed<BankData> feed;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => feed.loading || feed.error == null
+      ? const LoadingView()
+      : ErrorView(message: feed.error!, onRetry: () => ref.read(bankProvider.notifier).load());
 }

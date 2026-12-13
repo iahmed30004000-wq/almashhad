@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
@@ -32,12 +34,16 @@ class ClustersTab extends ConsumerWidget {
       onRefresh: () async {
         await Future.wait([ref.read(catalogProvider.notifier).load(), ref.read(bankProvider.notifier).load()]);
       },
-      onTick: () => ref.read(catalogProvider.notifier).loadLight(),
+      // the 15 s round: the bank (two doors) and the links with their downloads; the products are read on a pull
+      onTick: () async {
+        unawaited(ref.read(bankProvider.notifier).load());
+        await ref.read(catalogProvider.notifier).loadLight();
+      },
       builder: (context, catalog) {
         final clusters = clustersOf(bank: bank, catalog: catalog, generalWord: S.general);
         return [
           Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(S.phoneUniverseReadyHint, style: const TextStyle(color: MashhadColors.faint, fontSize: 12))),
-          if (catalog.products.isEmpty && clusters.length == 1) EmptyView(message: S.phoneUniverseNoClusters, icon: Icons.hub_outlined),
+          if (catalog.products.isEmpty && clusters.length == 1) EmptyView(message: S.phoneCatalogNoProducts, icon: Icons.hub_outlined),
           for (final c in clusters)
             Padding(
               key: ValueKey(c.code),
@@ -57,9 +63,9 @@ class ClustersTab extends ConsumerWidget {
                       ]),
                       const SizedBox(height: 8),
                       Wrap(spacing: 14, runSpacing: 4, children: [
-                        _Stat('${c.pieces}', S.phoneUniversePieces, MashhadColors.cyan),
-                        if (!c.isGeneral) _Stat('${c.links}${catalog.maybeMore ? '+' : ''}', S.phoneUniverseLinks, MashhadColors.dim),
-                        if (!c.isGeneral) _Stat('${c.videos}', S.phoneUniverseVideos, MashhadColors.gold),
+                        _Stat(c.pieces?.toString() ?? '—', S.phoneUniversePieces, MashhadColors.cyan),
+                        _Stat(c.links == null ? '—' : '${c.links}${catalog.maybeMore ? '+' : ''}', S.phoneCatalogLinksOf, MashhadColors.dim),
+                        if (!c.isGeneral) _Stat(c.videos?.toString() ?? '—', S.phoneUniverseVideos, MashhadColors.gold),
                       ]),
                     ]),
                   ),
