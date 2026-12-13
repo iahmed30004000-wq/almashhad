@@ -35,6 +35,9 @@ class SessionController extends Notifier<SessionState> {
   /// Each sign-in starts a new generation: an answer from a call that began before it (a late 401, a late `me`) must not undo it.
   int _generation = 0;
 
+  /// The phone's secure storage can stall on some devices; the splash must not wait on it for ever. (تقني: عدّاد حماية مش رقم تجاري)
+  static const Duration storageDeadline = Duration(seconds: 5);
+
   Future<void> _start() async {
     final api = ref.read(mashhadApiProvider);
     try {
@@ -46,12 +49,12 @@ class SessionController extends Notifier<SessionState> {
         case Err(:final failure):
           if (failure.signedOut) {
             // a dead cookie must not let the next offline start in
-            await api.clearSession();
+            await api.clearSession().timeout(storageDeadline);
             if (!ref.mounted || state.gate != Gate.starting) return;
             state = const SessionState(gate: Gate.signedOut);
             return;
           }
-          final saved = await api.hasSession();
+          final saved = await api.hasSession().timeout(storageDeadline);
           if (!ref.mounted || state.gate != Gate.starting) return;
           state = saved ? const SessionState(gate: Gate.inside, offline: true) : const SessionState(gate: Gate.signedOut);
       }

@@ -116,6 +116,16 @@ void main() {
     expect((await settled(c)).gate, Gate.signedOut);
   });
 
+  testWidgets('the phone\'s storage hanging at start leaves the splash after its deadline', (tester) async {
+    final api = FakeApi(meResult: Err(failure(FailureKind.offline)))..hangOnHasSession = true;
+    final c = containerOf(api);
+    c.read(sessionProvider);
+    await tester.pump();
+    expect(c.read(sessionProvider).gate, Gate.starting);
+    await tester.pump(SessionController.storageDeadline + const Duration(seconds: 1));
+    expect(c.read(sessionProvider).gate, Gate.signedOut);
+  });
+
   test('sign-out closes the gate even if forgetting the session throws', () async {
     final api = FakeApi();
     final c = containerOf(api);

@@ -15,6 +15,7 @@ class FakeApi implements MashhadApi {
   Completer<ApiResult<void>>? loginGate;
   Completer<ApiResult<Me>>? meGate;
   bool throwOnHasSession = false;
+  bool hangOnHasSession = false;
   bool throwOnClear = false;
   int meCalls = 0;
   int loginCalls = 0;
@@ -81,6 +82,7 @@ class FakeApi implements MashhadApi {
   @override
   Future<bool> hasSession() async {
     if (throwOnHasSession) throw StateError('keystore');
+    if (hangOnHasSession) await Completer<void>().future;
     return saved;
   }
 

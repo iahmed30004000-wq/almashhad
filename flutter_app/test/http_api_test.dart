@@ -75,6 +75,15 @@ void main() {
     expect((r as Err<Me>).failure.kind, FailureKind.slow);
   });
 
+  test('no call outlives its deadline: reads, writes, sign-in and sign-out all come back as «slow»', () async {
+    HttpMashhadApi quiet() => HttpMashhadApi(
+        config: AppConfig.parse('https://mashhad.example.test'), jar: CookieJar(), userAgent: 'x', adapter: ScriptedAdapter([])..silent = true, deadline: const Duration(milliseconds: 50));
+    expect(((await quiet().getJson('/api/jobs')) as Err<Map<String, dynamic>>).failure.kind, FailureKind.slow);
+    expect(((await quiet().postJson('/api/jobs/a/requeue', const <String, Object?>{})) as Err<Map<String, dynamic>>).failure.kind, FailureKind.slow);
+    expect(((await quiet().login('a@b.test', 'x')) as Err<void>).failure.kind, FailureKind.slow);
+    expect(await quiet().logout(), isA<Err<void>>());
+  });
+
   test('a 200 that is not a session (a captive portal answering {}) is not signed in', () async {
     final r = await apiOf(ScriptedAdapter([const Answer(200, '{}')])).me();
     expect((r as Err<Me>).failure.kind, FailureKind.unreadable);
