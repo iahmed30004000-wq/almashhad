@@ -27,6 +27,8 @@ interface PieceSummary {
 }
 interface GapRow { type: string; label: string; need: number; needReal: number; needAi: number; haveReal: number; haveAi: number; missingReal: number; missingAi: number; pendingAi: number; credits: number }
 interface GapProduct { product: string; name: string; combos?: { planned: number; queued: number; review?: number; done?: number }; types: GapRow[]; totals: { toQueueAi: number; credits: number; pendingAi: number }; action: string }
+interface Card { id: string; code: string; batch: number; state: string; score: number }
+interface Counts { product: string; all: string; meaningful: string; noRepeat: string; limiting: { type: string; label: string; have: number }[] }
 interface Gap { settings?: { targetVideos: number; aiSharePct: number; seriesSize?: number }; products: GapProduct[] }
 interface RoleKey {
   role: string;
@@ -37,6 +39,7 @@ interface RoleKey {
 const POLL_MS = 15000; // تقني: كل كم ثانية نحدّث اللوحة والدرج مفتوح (حدث واجهة)
 const RECENT = 10; // تقني: كم شغلة بنعرض بالقائمة الأخيرة
 const GAP_FULL_EVERY = 8; // تقني: كل كم تحديث نجيب «الناقص» لكل المنتجات (بين هيك المنتج المعروض بس)
+const CARDS_SHOWN = 60; // تقني: كم تركيبة بنجيب لبطاقات الفيديوهات (الملغية بتنشال بعد الجلب)
 const HAND_SHOWN = 30; // تقني: كم شغلة «بدّها إيد» بنعرض
 
 async function call<R>(method: string, path: string, body?: unknown): Promise<{ status: number; body: R | null }> {
@@ -67,6 +70,7 @@ export function buildBoardPanel(): BoardPanel {
   let pieces: PieceSummary | null = null;
   let gap: Gap | null = null;
   let gapProduct = '';
+  let cards: { product: string; list: Card[]; counts: Counts | null } | null = null; // بطاقات الفيديوهات وأعدادها للمنتج المعروض
   let gapConfirm = false;
   let asmConfirm = false;
   let gapPolls = 0;
@@ -102,6 +106,11 @@ export function buildBoardPanel(): BoardPanel {
         gap.settings = gp.body.settings ?? gap.settings;
         gap.products = cur ? gap.products.map((p) => (p.product === cur.product ? cur : p)) : gap.products.filter((p) => p.product !== gapProduct); // انحذف المنتج: بنشيله
       } else gap = gp.body;
+    }
+    const shown = gapProduct || gap?.products[0]?.product || '';
+    if (shown) {
+      const [cl, cn] = await Promise.all([call<{ combos: Card[] }>('GET', `/api/pieces/combos?product=${encodeURIComponent(shown)}&limit=${CARDS_SHOWN}`), call<Counts>('GET', `/api/pieces/combos/counts?product=${encodeURIComponent(shown)}`)]);
+      cards = cl.body ? { product: shown, list: cl.body.combos.filter((c) => c.state !== 'canceled'), counts: cn.body ?? null } : null;
     }
     gapConfirm = false; // التأكيد بينتهي مع أول تحديث: ما بيضل جاهز لضغطة غلط
     render();
@@ -222,6 +231,12 @@ export function buildBoardPanel(): BoardPanel {
       void load();
     });
     box.append(plan);
+    const mine = cards?.product === cur.product ? cards : null;
+    if (mine?.counts) {
+      const n = (v: string): string => v.replace(/\B(?=(\d{3})+(?!\d))/g, ','); // أرقام غربية بفواصل الآلاف (نص BigInt)
+      box.append(el('p', { class: 'hint', text: A.threeCounts(n(mine.counts.all), n(mine.counts.meaningful), n(mine.counts.noRepeat)) }));
+      if (mine.counts.limiting.length) box.append(el('p', { class: 'hint', text: A.limiting(mine.counts.limiting.map((l) => `${l.label} (${l.have})`).join('، ')) }));
+    }
     if (review > 0) {
       const seen = el('button', { class: 'ghost', type: 'button', text: A.watched(review) });
       seen.addEventListener('click', async () => {
@@ -248,6 +263,11 @@ export function buildBoardPanel(): BoardPanel {
         void load();
       });
       box.append(send);
+    }
+    if (mine?.list.length) {
+      const grid = el('div', { class: 'conn-cards' });
+      for (const c of mine.list) grid.append(el('div', { class: 'conn-src' }, el('b', { text: c.code }), el('span', { class: 'hint', text: ` ${A.series(c.batch)} · ${A.states[c.state] ?? c.state}` })));
+      box.append(el('h4', { text: A.cardsTitle }), grid);
     }
     return box;
   }

@@ -61,6 +61,11 @@ export const T = {
     assembler: {
       title: 'تركيبات الفيديو',
       counts: (planned: number, queued: number, review: number, done: number) => `${planned} مخطّطة · ${queued} بالمونتاج · ${review} بيستنى مشاهدة · ${done} تم`,
+      threeCounts: (all: string, meaningful: string, noRepeat: string) => `كل الاحتمالات ${all} · اللي إلها معنى ${meaningful} · بلا تكرار (حدّ أقصى) ${noRepeat}`,
+      limiting: (names: string) => `اللي بيوقف العدد: ${names}`,
+      cardsTitle: 'الفيديوهات',
+      series: (n: number) => `سلسلة ${n}`,
+      states: { planned: 'مخطّط', queued: 'بالمونتاج', review: 'بيستنى مشاهدة', done: 'تم' } as Record<string, string>,
       watched: (n: number) => `شفتها كلها (${n}): تم`,
       watchedDone: (n: number) => (n ? `علّمنا ${n} فيديو «تم»` : 'ما في شي ينعلّم هلق'),
       plan: 'حضّر الخطة',

@@ -25,6 +25,33 @@ export const recipeKey = (ids) => createHash('sha256').update([...ids].sort().jo
  * الاختيار: لكل مكان بالتركيبة أعلى (درجة − وزن التنويع × مرات الاستخدام)؛ القطعة اللي وصلت سقفها ما بتنختار (الهوك سقفه 1).
  * تركيبة مكرّرة ← بنزحزح الاختيار بمكان ثاني. بيرجّع [{ pieceIds, score }] بالترتيب (الأفضل أول).
  */
+/** عدد توليفات k من n بلا ترتيب (BigInt عشان ما يفيض). */
+const choose = (n, k) => {
+  if (k < 0 || n < k) return 0n; // تقني: عدّ توليفات (صفر وواحد BigInt)
+  let r = 1n; // تقني: عدّ توليفات (صفر وواحد BigInt)
+  for (let i = 1; i <= k; i += 1) r = (r * BigInt(n - k + i)) / BigInt(i);
+  return r;
+};
+
+/**
+ * التلات أعداد (ح6) من القطع الجاهزة للمنتج. all = كل القطع الجاهزة (حتى غير النظيفة) بكل التوليفات بين الأنواع؛
+ * meaningful = بالقطع النظيفة بس (اللي بتصلح للتجميع)؛ noRepeat = سقف الفيديوهات بلا ما قطعة تعدّي سقف استخدامها (أقل من meaningful وأقل من قدرة كل نوع).
+ * limiting = الأنواع اللي قدرتها هي الأقل (هي اللي بتوقف العدد). الأعداد نصوص (BigInt).
+ * poolsAll/pools: { type: عدد القطع } · shape: [{ type, n }] · caps: { type: سقف استخدام القطعة }
+ */
+export function counts({ poolsAll, pools, shape, caps }) {
+  let all = 1n; // تقني: عدّ توليفات (صفر وواحد BigInt)
+  let meaningful = 1n; // تقني: عدّ توليفات (صفر وواحد BigInt)
+  for (const { type, n } of shape) {
+    all *= choose(poolsAll[type] ?? 0, n);
+    meaningful *= choose(pools[type] ?? 0, n);
+  }
+  const capacity = shape.map(({ type, n }) => ({ type, capacity: Math.floor(((pools[type] ?? 0) * caps[type]) / n) }));
+  const low = capacity.reduce((a, c) => Math.min(a, c.capacity), Number.MAX_SAFE_INTEGER);
+  const noRepeat = meaningful < BigInt(low) ? meaningful : BigInt(low);
+  return { all: String(all), meaningful: String(meaningful), noRepeat: String(noRepeat), limiting: capacity.filter((c) => c.capacity === low).map((c) => c.type), capacity };
+}
+
 export function plan({ pools, shape, caps, usage, existingKeys, count, neutral, weight }) {
   const used = new Map(usage);
   const keys = new Set(existingKeys);
@@ -67,7 +94,18 @@ export function createAssembler({ pool, jobs, types, config }) {
   const TYPES = types.types;
   const shape = Object.entries(TYPES).filter(([, t]) => !t.raw && Number.isInteger(t.perVideo) && t.perVideo > 0).map(([type, t]) => ({ type, n: t.perVideo }));
 
-  const comboView = (r, pieces) => ({ id: r.id, product: r.product_code, rank: r.rank, batch: r.batch, score: r.score, state: r.state, jobId: r.job_id, pieces });
+  const VIDEO = types.video ?? { prefix: 'V', digits: 3 }; // تقني: قيمة احتياطية لو غاب video من piecetypes.json
+  /** رقم الفيديو بالمنتج: هو ترتيبه (rank)، من الموقع، ما بيتكرر ولا بينعطى مرة تانية (تقني: فهرس فريد على المنتج والترتيب) */
+  const videoCode = (rank) => `${VIDEO.prefix}${String(rank).padStart(VIDEO.digits, '0')}`;
+  const comboView = (r, pieces) => ({ id: r.id, product: r.product_code, rank: r.rank, videoNo: r.rank, code: videoCode(r.rank), batch: r.batch, score: r.score, state: r.state, jobId: r.job_id, pieces });
+  /** ملف نصي صغير جنب الفيديو: رقمه وسلسلته وكل قطعة بترتيبها ونوعها (نفس الكلام اللي على بطاقته). */
+  const sidecarOf = (v) => [`${v.code} · ${v.product} · سلسلة ${v.batch}`, ...v.pieces.map((p) => `${p.pos}. ${p.code ?? ''} ${p.label} (${p.sourceLabel ?? p.source})${p.name ? ` — ${p.name}` : ''}`)].join('\n');
+
+  /** الأنواع اللي بتوقف عدد الفيديوهات (قدرتها الأقل) بأسمائها بالواجهة */
+  const limitingOf = (pools, shape, caps, defs) => {
+    const sizes = Object.fromEntries(shape.map(({ type }) => [type, pools[type].length]));
+    return counts({ poolsAll: sizes, pools: sizes, shape, caps }).limiting.map((type) => ({ type, label: defs[type]?.label ?? type, have: sizes[type] }));
+  };
 
   async function product(client, code) {
     if (typeof code !== 'string' || !CODE_RE.test(code)) throw err(BAD_INPUT, 'bad_product');
@@ -117,7 +155,8 @@ export function createAssembler({ pool, jobs, types, config }) {
           for (let i = 0; i < o.pieceIds.length; i += 1) await c.query('INSERT INTO combo_piece (combo_id, pos, piece_id) VALUES ($1, $2, $3)', [id, i + 1, o.pieceIds[i]]); // تقني: ترتيب القطعة من 1
         }
         if (out.length) await recordEvent(c, { actor, verb: 'combo.plan', entity: 'combo', entityId: '', summary: `${out.length} combos ${p.code}` });
-        return { planned: out.length, total: have.n + out.length, target, ...(out.length < want ? { reason: 'not_enough_pieces' } : want < missing ? { reason: 'call_limit' } : {}) };
+        const notEnough = out.length < want;
+        return { planned: out.length, total: have.n + out.length, target, ...(notEnough ? { reason: 'not_enough_pieces', limiting: limitingOf(pools, shape, caps, TYPES) } : want < missing ? { reason: 'call_limit' } : {}) };
       }),
 
     /** بيبعت السلسلة الجاية (أول bank.seriesSize مخطّطة بالترتيب) لشغلات مونتاج. expectJobs = كم شغلة شافها أحمد: لو أكتر منها ما بينفّذ. */
@@ -149,6 +188,30 @@ export function createAssembler({ pool, jobs, types, config }) {
       const n = Number.isFinite(limit) ? Math.min(Math.max(limit, 1), MAX_LIST) : 50; // تقني: العدد الافتراضي
       const rows = (await pool.query('SELECT cb.*, pr.code AS product_code FROM combo cb JOIN product pr ON pr.id = cb.product_id WHERE ($1::text IS NULL OR lower(pr.code) = lower($1)) AND ($2::text IS NULL OR cb.state = $2) ORDER BY pr.code, cb.rank LIMIT $3', [code || null, state || null, n])).rows;
       return rows.map((r) => comboView(r, undefined));
+    },
+
+    /** التلات أعداد لمنتج (كل الاحتمالات · اللي إلها معنى · بلا تكرار) والنوع اللي بيحدّد العدد؛ قراءة بس. */
+    async counts({ product: code }) {
+      const c = await pool.connect();
+      try {
+        const p = await product(c, code);
+        const [, , , , caps] = await config.assembler();
+        const typesList = shape.map((x) => x.type);
+        const poolsAll = {};
+        const pools = {};
+        for (const t of typesList) {
+          poolsAll[t] = 0;
+          pools[t] = 0;
+        }
+        for (const r of (await c.query("SELECT type, count(*)::int AS n, count(*) FILTER (WHERE clean IS DISTINCT FROM false)::int AS ok FROM piece WHERE product_id = $1 AND state = 'ready' AND type = ANY($2) GROUP BY type", [p.id, typesList])).rows) {
+          poolsAll[r.type] = r.n;
+          pools[r.type] = r.ok;
+        }
+        const r = counts({ poolsAll, pools, shape, caps });
+        return { product: p.code, all: r.all, meaningful: r.meaningful, noRepeat: r.noRepeat, limiting: r.limiting.map((type) => ({ type, label: TYPES[type]?.label ?? type, have: pools[type] })), perType: r.capacity.map((x) => ({ type: x.type, label: TYPES[x.type]?.label ?? x.type, perVideo: TYPES[x.type].perVideo, have: pools[x.type], haveAll: poolsAll[x.type], cap: caps[x.type], capacity: x.capacity })) };
+      } finally {
+        c.release();
+      }
     },
 
     /** إلغاء تركيبة (بتتحرّر قطعها): المخطّطة، أو المنطلقة اللي شغلتها انلغت. */
@@ -192,9 +255,10 @@ export function createAssembler({ pool, jobs, types, config }) {
       const cb = (await pool.query('SELECT cb.*, pr.code AS product_code FROM combo cb JOIN product pr ON pr.id = cb.product_id WHERE cb.job_id = $1', [jobId])).rows[0];
       if (!cb) throw err(NOT_FOUND, 'not_found');
       const cid = cb.id;
-      const pieces = (await pool.query('SELECT cp.pos, p.state, p.id, p.type, p.source, p.name, p.from_ms, p.to_ms, p.duration_ms, p.drive_url FROM combo_piece cp JOIN piece p ON p.id = cp.piece_id WHERE cp.combo_id = $1 ORDER BY cp.pos', [cid])).rows;
+      const pieces = (await pool.query('SELECT cp.pos, p.state, p.id, p.seq, p.type, p.source, p.name, p.description, p.spoken_text, p.shot_desc, p.from_ms, p.to_ms, p.duration_ms, p.drive_url FROM combo_piece cp JOIN piece p ON p.id = cp.piece_id WHERE cp.combo_id = $1 ORDER BY cp.pos', [cid])).rows;
       if (pieces.some((r) => r.state !== 'ready')) throw err(CONFLICT, 'piece_retired'); // قطعة انسحبت من البنك بعد الخطة
-      return comboView(cb, pieces.map((r) => ({ pos: r.pos, id: r.id, type: r.type, label: TYPES[r.type]?.label ?? r.type, source: r.source, name: r.name ?? null, fromMs: r.from_ms, toMs: r.to_ms, durationMs: r.duration_ms, driveUrl: r.drive_url })));
+      const v = comboView(cb, pieces.map((r) => ({ pos: r.pos, id: r.id, code: `P${r.seq}`, type: r.type, label: TYPES[r.type]?.label ?? r.type, source: r.source, sourceLabel: types.sources?.[r.source] ?? r.source, name: r.name ?? null, description: r.description ?? null, spokenText: r.spoken_text ?? null, shotDesc: r.shot_desc ?? null, fromMs: r.from_ms, toMs: r.to_ms, durationMs: r.duration_ms, driveUrl: r.drive_url })));
+      return { ...v, sidecar: sidecarOf(v) };
     },
 
     /** درجة قطعة 0-100 (أحمد/الحكم لاحقاً)؛ null = محايدة. */
