@@ -47,12 +47,17 @@ void main() {
 
   test('every door the code calls is one the site\'s server already has', () {
     // new doors go to docs/STATE.md under «بيستنى», never into the app first
-    const known = {'/api/login', '/api/logout', '/api/me'};
-    final path = RegExp(r"'(/api/[a-z0-9/_:-]*)'");
+    // a `$id` inside a path is written `:id` here
+    const known = {
+      '/api/login', '/api/logout', '/api/me',
+      // phase 2: the work board
+      '/api/jobs/summary', '/api/jobs', '/api/jobs/:id/requeue', '/api/jobs/:id/done', '/api/jobs/:id/cancel',
+    };
+    final path = RegExp(r"'(/api/[^']*)'");
     final used = <String>{};
     for (final f in hand) {
       for (final m in path.allMatches(f.readAsStringSync())) {
-        used.add(m.group(1)!);
+        used.add(m.group(1)!.replaceAll(RegExp(r'\$\{[^}]*\}|\$\w+'), ':id'));
       }
     }
     expect(used.difference(known), isEmpty);

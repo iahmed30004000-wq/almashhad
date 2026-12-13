@@ -27,6 +27,12 @@ abstract class MashhadApi {
   /// POST /api/logout (best effort: the phone forgets the session either way).
   Future<ApiResult<void>> logout();
 
+  /// GET a JSON door of the site (the same doors the site's own pages use). Never throws; a 401 comes back as a `signedOut` failure.
+  Future<ApiResult<Map<String, dynamic>>> getJson(String path, {Map<String, String>? query});
+
+  /// POST a JSON door of the site (session-only writes; the `Origin` header is the site's own).
+  Future<ApiResult<Map<String, dynamic>>> postJson(String path, Map<String, Object?> body);
+
   /// Is there a session cookie on the phone? (offline start: stay in, say so)
   Future<bool> hasSession();
 

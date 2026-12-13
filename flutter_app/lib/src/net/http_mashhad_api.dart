@@ -50,7 +50,9 @@ class HttpMashhadApi implements MashhadApi {
     try {
       final res = await (within == null ? request() : request().timeout(within));
       final status = res.statusCode ?? 0;
-      if (status < 200 || status >= 300) return Err(failureOfStatus(status == 0 ? 599 : status, login: login, retryAfter: res.headers.value('retry-after')));
+      if (status < 200 || status >= 300) {
+        return Err(failureOfStatus(status == 0 ? 599 : status, login: login, retryAfter: res.headers.value('retry-after'), code: _codeOf(res.data)));
+      }
       final raw = res.data;
       if (raw == null || raw.isEmpty) return const Ok(<String, dynamic>{});
       final decoded = jsonDecode(raw);
@@ -61,6 +63,18 @@ class HttpMashhadApi implements MashhadApi {
       return Err(failureOfNetwork(FailureKind.unreadable, login: login));
     } on DioException catch (e) {
       return Err(failureOfNetwork(_kindOf(e), login: login));
+    }
+  }
+
+  /// The server's `{"error":"code"}`, or null when the body is anything else.
+  static String? _codeOf(String? raw) {
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final d = jsonDecode(raw);
+      final e = d is Map<String, dynamic> ? d['error'] : null;
+      return e is String && RegExp(r'^[a-z0-9_]{1,40}$').hasMatch(e) ? e : null;
+    } on FormatException {
+      return null;
     }
   }
 
@@ -97,6 +111,14 @@ class HttpMashhadApi implements MashhadApi {
     final r = await _call(() => _dio.post<String>('/api/logout', data: jsonEncode(<String, String>{}), options: _json));
     return switch (r) { Ok() => const Ok<void>(null), Err(:final failure) => Err<void>(failure) };
   }
+
+  @override
+  Future<ApiResult<Map<String, dynamic>>> getJson(String path, {Map<String, String>? query}) =>
+      _call(() => _dio.get<String>(path, queryParameters: query, options: Options(headers: const <String, String>{'Cache-Control': 'no-cache'})));
+
+  @override
+  Future<ApiResult<Map<String, dynamic>>> postJson(String path, Map<String, Object?> body) =>
+      _call(() => _dio.post<String>(path, data: jsonEncode(body), options: _json));
 
   @override
   Future<bool> hasSession() async => (await jar.loadForRequest(Uri.parse(config.baseUrl))).any((c) => c.name.endsWith('mashhad_session') && c.value.isNotEmpty);

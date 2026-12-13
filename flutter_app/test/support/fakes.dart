@@ -49,6 +49,35 @@ class FakeApi implements MashhadApi {
     return const Ok<void>(null);
   }
 
+  /// Scripted doors: path → answer (a Map is a 200; an Err is that failure). A path not in the script is a 404-like failure.
+  final Map<String, Object> doors = <String, Object>{};
+  final List<String> asked = <String>[];
+  final List<Map<String, Object?>> posted = <Map<String, Object?>>[];
+
+  Object? _door(String path) => doors[path];
+
+  @override
+  Future<ApiResult<Map<String, dynamic>>> getJson(String path, {Map<String, String>? query}) async {
+    final key = query == null || query.isEmpty ? path : '$path?${(query.entries.map((e) => '${e.key}=${e.value}').toList()..sort()).join('&')}';
+    asked.add(key);
+    final r = _door(key) ?? _door(path);
+    if (r is Completer<ApiResult<Map<String, dynamic>>>) return r.future;
+    if (r is ApiResult<Map<String, dynamic>>) return r;
+    if (r is Map<String, dynamic>) return Ok<Map<String, dynamic>>(r);
+    return Err<Map<String, dynamic>>(failure(FailureKind.other));
+  }
+
+  @override
+  Future<ApiResult<Map<String, dynamic>>> postJson(String path, Map<String, Object?> body) async {
+    asked.add('POST $path');
+    posted.add(body);
+    final r = _door('POST $path') ?? _door(path);
+    if (r is Completer<ApiResult<Map<String, dynamic>>>) return r.future;
+    if (r is ApiResult<Map<String, dynamic>>) return r;
+    if (r is Map<String, dynamic>) return Ok<Map<String, dynamic>>(r);
+    return Err<Map<String, dynamic>>(failure(FailureKind.other));
+  }
+
   @override
   Future<bool> hasSession() async {
     if (throwOnHasSession) throw StateError('keystore');
