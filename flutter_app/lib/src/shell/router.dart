@@ -1,0 +1,57 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../auth/session.dart';
+import '../auth/sign_in_screen.dart';
+import '../i18n/strings.g.dart';
+import 'coming_screen.dart';
+import 'me_screen.dart';
+import 'nav_shell.dart';
+import 'splash.dart';
+
+const String splashPath = '/splash';
+const String signInPath = '/sign-in';
+const String homePath = '/universe';
+
+/// Which address a person may be on, by where they stand. Pure: a test pins every row.
+String? gateRedirect(Gate gate, String location) {
+  switch (gate) {
+    case Gate.starting:
+      return location == splashPath ? null : splashPath;
+    case Gate.signedOut:
+      return location == signInPath ? null : signInPath;
+    case Gate.inside:
+      return (location == splashPath || location == signInPath || location == '/') ? homePath : null;
+  }
+}
+
+/// The router follows the session: every change of the gate re-decides the address.
+final routerProvider = Provider<GoRouter>((ref) {
+  final changes = ValueNotifier<int>(0);
+  ref.listen<SessionState>(sessionProvider, (previous, next) {
+    if (previous?.gate != next.gate) changes.value++;
+  });
+  ref.onDispose(changes.dispose);
+  final router = GoRouter(
+    initialLocation: splashPath,
+    refreshListenable: changes,
+    redirect: (context, state) => gateRedirect(ref.read(sessionProvider).gate, state.uri.path),
+    routes: <RouteBase>[
+      GoRoute(path: splashPath, builder: (context, state) => const SplashScreen()),
+      GoRoute(path: signInPath, builder: (context, state) => const SignInScreen()),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) => NavShell(shell: shell),
+        branches: <StatefulShellBranch>[
+          StatefulShellBranch(routes: [GoRoute(path: '/universe', builder: (context, state) => ComingScreen(title: S.phoneTabsUniverse, icon: Icons.hub_outlined))]),
+          StatefulShellBranch(routes: [GoRoute(path: '/board', builder: (context, state) => ComingScreen(title: S.phoneTabsBoard, icon: Icons.checklist_outlined))]),
+          StatefulShellBranch(routes: [GoRoute(path: '/bank', builder: (context, state) => ComingScreen(title: S.phoneTabsBank, icon: Icons.inventory_2_outlined))]),
+          StatefulShellBranch(routes: [GoRoute(path: '/assembler', builder: (context, state) => ComingScreen(title: S.phoneTabsAssembler, icon: Icons.movie_filter_outlined))]),
+          StatefulShellBranch(routes: [GoRoute(path: '/me', builder: (context, state) => const MeScreen())]),
+        ],
+      ),
+    ],
+  );
+  ref.onDispose(router.dispose);
+  return router;
+});

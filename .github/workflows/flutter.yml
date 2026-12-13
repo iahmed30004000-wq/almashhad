@@ -1,0 +1,109 @@
+# تطبيق جوال المشهد (flutter_app/) بينبني وبينفحص هون، مش على جهاز حدا (الـCI هو الحَكَم).
+# على طلب الدمج ما بينشر شي: بيحلّل، وبيشغّل الاختبارات، وبيتأكد إن ملفات Dart المولّدة (الألوان والكلمات) مطابقة للموقع، وبيبني APK تجريبي.
+# نسخة Flutter مثبّتة: إصدار جديد ما بيغيّر البناء لحاله. ارفعها بطلب دمج لحاله.
+# كل مرحلة مكتوب عليها «مش مفحوص على جوال حقيقي» لحد ما أحمد يجرّبها على جواله.
+name: Flutter
+
+on:
+  pull_request:
+    paths:
+      - 'flutter_app/**'
+      - 'scripts/build-flutter-generated.mjs'
+      - 'src/i18n/**'
+      - 'src/styles/base.css'
+      - 'server/login/**'
+      - '.github/workflows/flutter.yml'
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'flutter_app/**'
+      - 'scripts/build-flutter-generated.mjs'
+      - 'src/i18n/**'
+      - 'src/styles/base.css'
+      - 'server/login/**'
+      - '.github/workflows/flutter.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flutter-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  FLUTTER_VERSION: '3.50.2'
+
+jobs:
+  test:
+    name: analyze · test · generated files
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: The generated Dart files are the site's (colours and words)
+        run: node --experimental-strip-types --no-warnings scripts/build-flutter-generated.mjs --check
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Packages (the lock file is committed, so the versions are the same everywhere)
+        working-directory: flutter_app
+        run: flutter pub get --enforce-lockfile
+
+      - name: Analyze (any finding is a failure)
+        working-directory: flutter_app
+        run: flutter analyze --fatal-infos
+
+      - name: Unit and widget tests
+        working-directory: flutter_app
+        run: flutter test
+
+  apk:
+    name: debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+          cache: true
+
+      - name: Accept the Android SDK licences
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Packages
+        working-directory: flutter_app
+        run: flutter pub get --enforce-lockfile
+
+      # debug-signed on purpose: this proves the app BUILDS. A signed release needs a key that lives in the repository's secrets: a later phase.
+      - name: Build the debug APK
+        working-directory: flutter_app
+        run: flutter build apk --debug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mashhad-debug-apk
+          path: flutter_app/build/app/outputs/flutter-apk/app-debug.apk
+          retention-days: 7
