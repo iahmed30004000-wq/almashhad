@@ -86,7 +86,10 @@ class HttpMashhadApi implements MashhadApi {
   @override
   Future<ApiResult<Me>> me() async {
     final r = await _call(() => _dio.get<String>('/api/me', options: Options(headers: const <String, String>{'Cache-Control': 'no-cache'})), within: startTimeout);
-    return switch (r) { Ok(:final value) => Ok(Me.fromJson(value)), Err(:final failure) => Err(failure) };
+    return switch (r) {
+      Ok(:final value) => Me.fromJson(value).valid ? Ok(Me.fromJson(value)) : Err(failureOfNetwork(FailureKind.unreadable)),
+      Err(:final failure) => Err(failure),
+    };
   }
 
   @override

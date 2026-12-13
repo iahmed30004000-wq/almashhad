@@ -6,7 +6,7 @@ import 'palette.g.dart';
 abstract final class MashhadSurface {
   /// A card: the site's glass over the page.
   static Color get card => Color.alphaBlend(MashhadColors.glass2, MashhadColors.bg);
-  static Color get raised => Color.alphaBlend(const Color(0x14FFFFFF), MashhadColors.bg);
+  static Color get raised => Color.alphaBlend(MashhadColors.ink.withValues(alpha: 0.08), MashhadColors.bg);
   static Color get bar => Color.alphaBlend(MashhadColors.glass, MashhadColors.bg);
 }
 
@@ -44,7 +44,7 @@ ThemeData mashhadTheme() {
     navigationBarTheme: NavigationBarThemeData(
       backgroundColor: MashhadSurface.bar,
       indicatorColor: MashhadColors.cyan.withValues(alpha: 0.16),
-      surfaceTintColor: const Color(0x00000000),
+      surfaceTintColor: MashhadColors.bg.withValues(alpha: 0),
       labelTextStyle: WidgetStateProperty.resolveWith(
         (states) => TextStyle(fontFamily: _font, fontSize: 12, fontWeight: FontWeight.w600, color: states.contains(WidgetState.selected) ? MashhadColors.cyan : MashhadColors.dim),
       ),

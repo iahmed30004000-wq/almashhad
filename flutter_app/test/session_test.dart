@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mashhad/src/auth/session.dart';
@@ -98,5 +100,61 @@ void main() {
     await c.read(sessionProvider.notifier).refresh();
     expect(c.read(sessionProvider).offline, isFalse);
     expect(c.read(sessionProvider).email, 'a@b.test');
+  });
+
+  test('a 401 at start clears the dead cookie, so an offline restart does not let it in', () async {
+    final api = FakeApi(meResult: Err(failure(FailureKind.signedOut)), saved: true);
+    final c = containerOf(api);
+    expect((await settled(c)).gate, Gate.signedOut);
+    expect(api.clears, 1);
+    expect(api.saved, isFalse);
+  });
+
+  test('the phone\'s storage failing at start never leaves the splash up', () async {
+    final api = FakeApi(meResult: Err(failure(FailureKind.offline)))..throwOnHasSession = true;
+    final c = containerOf(api);
+    expect((await settled(c)).gate, Gate.signedOut);
+  });
+
+  test('sign-out closes the gate even if forgetting the session throws', () async {
+    final api = FakeApi();
+    final c = containerOf(api);
+    await settled(c);
+    api.throwOnClear = true;
+    await c.read(sessionProvider.notifier).signOut();
+    expect(c.read(sessionProvider).gate, Gate.signedOut);
+  });
+
+  test('a refresh still in flight cannot bring a signed-out person back in', () async {
+    final api = FakeApi();
+    final c = containerOf(api);
+    await settled(c);
+    final gate = Completer<ApiResult<Me>>();
+    api.meGate = gate;
+    final pending = c.read(sessionProvider.notifier).refresh();
+    await c.read(sessionProvider.notifier).signOut();
+    gate.complete(const Ok(Me(email: 'late@example.test')));
+    await pending;
+    expect(c.read(sessionProvider).gate, Gate.signedOut);
+  });
+
+  test('a good login whose cookie did not stick (me says 401) does not let the person in', () async {
+    final api = FakeApi(meResult: Err(failure(FailureKind.signedOut)));
+    final c = containerOf(api);
+    await settled(c);
+    final r = await c.read(sessionProvider.notifier).signIn('a@b.test', 'pw');
+    expect(r, isA<Err<void>>());
+    expect(c.read(sessionProvider).gate, Gate.signedOut);
+  });
+
+  test('a good login then a network error lets the person in, offline', () async {
+    final api = FakeApi(meResult: Err(failure(FailureKind.signedOut)));
+    final c = containerOf(api);
+    await settled(c);
+    api.meResult = Err(failure(FailureKind.offline));
+    final r = await c.read(sessionProvider.notifier).signIn('a@b.test', 'pw');
+    expect(r, isA<Ok<void>>());
+    expect(c.read(sessionProvider).gate, Gate.inside);
+    expect(c.read(sessionProvider).offline, isTrue);
   });
 }

@@ -13,6 +13,9 @@ class FakeApi implements MashhadApi {
   ApiResult<void>? loginResult;
   bool saved;
   Completer<ApiResult<void>>? loginGate;
+  Completer<ApiResult<Me>>? meGate;
+  bool throwOnHasSession = false;
+  bool throwOnClear = false;
   int meCalls = 0;
   int loginCalls = 0;
   int logoutCalls = 0;
@@ -35,6 +38,8 @@ class FakeApi implements MashhadApi {
   @override
   Future<ApiResult<Me>> me() async {
     meCalls++;
+    final gate = meGate;
+    if (gate != null) return gate.future;
     return meResult ?? const Ok<Me>(Me(email: 'owner@example.test'));
   }
 
@@ -45,11 +50,15 @@ class FakeApi implements MashhadApi {
   }
 
   @override
-  Future<bool> hasSession() async => saved;
+  Future<bool> hasSession() async {
+    if (throwOnHasSession) throw StateError('keystore');
+    return saved;
+  }
 
   @override
   Future<void> clearSession() async {
     clears++;
+    if (throwOnClear) throw StateError('keystore');
     saved = false;
   }
 }

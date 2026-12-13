@@ -45,12 +45,12 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
       _busy = true;
       _error = null;
     });
-    TextInput.finishAutofillContext();
     final r = await ref.read(sessionProvider.notifier).signIn(email, _password.text);
     if (!mounted) return;
     switch (r) {
       case Ok():
-        // the router moves on by itself when the gate opens
+        // the router moves on by itself when the gate opens; only a good password is offered to the system's saver
+        TextInput.finishAutofillContext();
         setState(() => _busy = false);
       case Err(:final failure):
         setState(() {
@@ -67,8 +67,8 @@ class _SignInScreenState extends ConsumerState<SignInScreen> {
     final message = _error ?? ended;
     return Scaffold(
       body: Container(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(center: Alignment(0, -0.9), radius: 1.2, colors: [Color(0xFF0B1330), MashhadColors.bg]),
+        decoration: BoxDecoration(
+          gradient: RadialGradient(center: const Alignment(0, -0.9), radius: 1.2, colors: [Color.alphaBlend(MashhadColors.cyan.withValues(alpha: 0.07), MashhadColors.bg), MashhadColors.bg]),
         ),
         child: SafeArea(
           child: Center(

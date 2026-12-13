@@ -31,6 +31,10 @@
 - الخروج: `POST /api/logout` ثم بينمسح كل شي من الجوال.
 - العنوان: `https://mashhad.zakiai.io`، وبيتغيّر وقت البناء بـ`--dart-define=MASHHAD_ORIGIN=https://…` (https بس).
 
+## الإصدار (release)
+
+ما في مفتاح توقيع لسا (مرحلة لاحقة، بيتحط كسر بالمستودع مش ملف): `flutter build apk --release` بيطلّع APK غير موقّع ما بينثبّت. ما منوقّع بمفتاح التطوير عن قصد. الـCI بيبني debug بس.
+
 ## الأوامر
 
 ```bash

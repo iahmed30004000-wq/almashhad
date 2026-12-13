@@ -9,6 +9,9 @@ class Me {
     return Me(email: email is String && email.isNotEmpty ? email : null, open: json['open'] == true);
   }
 
+  /// The server's real answers are `{email}` or `{open:true}`; anything else (a captive portal answering 200 with `{}`) is not a session.
+  bool get valid => email != null || open;
+
   final String? email;
   final bool open;
 }

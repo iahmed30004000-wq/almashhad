@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../net/api_result.dart';
-import '../net/mashhad_api.dart';
 import '../providers.dart';
 
 /// Where the person stands: the session not read yet (the splash stays) · not signed in · in.
@@ -33,24 +32,40 @@ class SessionController extends Notifier<SessionState> {
     return const SessionState();
   }
 
+  /// Each sign-in starts a new generation: an answer from a call that began before it (a late 401, a late `me`) must not undo it.
+  int _generation = 0;
+
   Future<void> _start() async {
     final api = ref.read(mashhadApiProvider);
-    final r = await api.me();
-    if (!ref.mounted || state.gate != Gate.starting) return;
-    switch (r) {
-      case Ok(:final value):
-        state = SessionState(gate: Gate.inside, email: value.email);
-      case Err(:final failure):
-        final saved = !failure.signedOut && await api.hasSession();
-        if (!ref.mounted || state.gate != Gate.starting) return;
-        state = saved ? const SessionState(gate: Gate.inside, offline: true) : const SessionState(gate: Gate.signedOut);
+    try {
+      final r = await api.me();
+      if (!ref.mounted || state.gate != Gate.starting) return;
+      switch (r) {
+        case Ok(:final value):
+          state = SessionState(gate: Gate.inside, email: value.email);
+        case Err(:final failure):
+          if (failure.signedOut) {
+            // a dead cookie must not let the next offline start in
+            await api.clearSession();
+            if (!ref.mounted || state.gate != Gate.starting) return;
+            state = const SessionState(gate: Gate.signedOut);
+            return;
+          }
+          final saved = await api.hasSession();
+          if (!ref.mounted || state.gate != Gate.starting) return;
+          state = saved ? const SessionState(gate: Gate.inside, offline: true) : const SessionState(gate: Gate.signedOut);
+      }
+    } catch (_) {
+      // the phone's secure storage failed: never leave the splash up
+      if (ref.mounted && state.gate == Gate.starting) state = const SessionState(gate: Gate.signedOut);
     }
   }
 
   /// Reads who the person is again (after a retry from the offline banner).
   Future<ApiResult<void>> refresh() async {
+    final generation = _generation;
     final r = await ref.read(mashhadApiProvider).me();
-    if (!ref.mounted) return const Ok<void>(null);
+    if (!ref.mounted || generation != _generation || state.gate != Gate.inside) return const Ok<void>(null);
     switch (r) {
       case Ok(:final value):
         state = SessionState(gate: Gate.inside, email: value.email);
@@ -65,19 +80,39 @@ class SessionController extends Notifier<SessionState> {
     final api = ref.read(mashhadApiProvider);
     final r = await api.login(email, password);
     if (r is Err<void>) return r;
+    _generation++;
     final me = await api.me();
     if (!ref.mounted) return const Ok<void>(null);
-    state = SessionState(gate: Gate.inside, email: me is Ok<Me> ? me.value.email : null);
+    switch (me) {
+      case Ok(:final value):
+        state = SessionState(gate: Gate.inside, email: value.email);
+      case Err(:final failure):
+        // the cookie did not stick (or the server says no): stay out and say so; a network error after a good login lets the person in
+        if (failure.signedOut) {
+          await api.clearSession();
+          return Err<void>(failure);
+        }
+        state = const SessionState(gate: Gate.inside, offline: true);
+    }
     return const Ok<void>(null);
   }
 
-  /// Signing out on purpose: the server is told (best effort), then nothing of this person stays on the phone.
+  /// Signing out on purpose: the server is told (best effort), then nothing of this person stays on the phone. The gate closes whatever fails.
   Future<void> signOut() async {
     final api = ref.read(mashhadApiProvider);
-    await api.logout();
-    await api.clearSession();
-    if (!ref.mounted) return;
-    state = const SessionState(gate: Gate.signedOut);
+    _generation++;
+    try {
+      await api.logout();
+    } catch (_) {
+      // best effort
+    }
+    try {
+      await api.clearSession();
+    } catch (_) {
+      // the gate closes anyway
+    } finally {
+      if (ref.mounted) state = const SessionState(gate: Gate.signedOut);
+    }
   }
 
   /// The server no longer honours the session.

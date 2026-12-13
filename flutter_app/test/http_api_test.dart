@@ -75,6 +75,11 @@ void main() {
     expect((r as Err<Me>).failure.kind, FailureKind.slow);
   });
 
+  test('a 200 that is not a session (a captive portal answering {}) is not signed in', () async {
+    final r = await apiOf(ScriptedAdapter([const Answer(200, '{}')])).me();
+    expect((r as Err<Me>).failure.kind, FailureKind.unreadable);
+  });
+
   test('an unreadable answer is a failure, never a crash', () async {
     final r = await apiOf(ScriptedAdapter([const Answer(200, '<html>not json</html>')])).me();
     expect((r as Err).failure.kind, FailureKind.unreadable);

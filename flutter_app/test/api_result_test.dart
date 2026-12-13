@@ -5,10 +5,13 @@ import 'package:mashhad/src/net/api_result.dart';
 void main() {
   group('sign-in answers use the login page\'s words', () {
     test('wrong email or password', () {
-      for (final status in [400, 401, 403]) {
-        final f = failureOfStatus(status, login: true);
-        expect(f.kind, FailureKind.badCredentials);
-        expect(f.message, S.loginBad);
+      final f = failureOfStatus(401, login: true);
+      expect(f.kind, FailureKind.badCredentials);
+      expect(f.message, S.loginBad);
+      // a refused guard (400) or a proxy (403) is not «wrong password»
+      for (final status in [400, 403]) {
+        expect(failureOfStatus(status, login: true).kind, FailureKind.other);
+        expect(failureOfStatus(status, login: true).message, S.loginServer);
       }
     });
     test('too many tries (with the wait)', () {

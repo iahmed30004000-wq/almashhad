@@ -23,12 +23,10 @@ void main() {
     expect(offenders, isEmpty);
   });
 
-  test('no colour is written by hand outside the site\'s palette and the theme\'s own blends', () {
+  test('no colour is written by hand: every colour is a token of the site (palette.g.dart) or a blend of them', () {
     final raw = RegExp(r'Color\(0x[0-9A-Fa-f]{8}\)');
-    final allowed = <String>['mashhad_theme.dart', 'sign_in_screen.dart'];
     final offenders = <String>[];
     for (final f in hand) {
-      if (allowed.any(f.path.endsWith)) continue;
       for (final line in f.readAsLinesSync()) {
         if (raw.hasMatch(codeOf(line))) offenders.add('${f.path}: ${line.trim()}');
       }
@@ -61,8 +59,13 @@ void main() {
   });
 
   test('the generated files are the site\'s: the script says they are up to date', () async {
-    final result = await Process.run('node', ['--experimental-strip-types', '--no-warnings', '../scripts/build-flutter-generated.mjs', '--check']);
-    if (result.exitCode == 127) return; // no node on this machine: CI runs the same check
+    final ProcessResult result;
+    try {
+      result = await Process.run('node', ['--experimental-strip-types', '--no-warnings', '${Directory.current.parent.path}/scripts/build-flutter-generated.mjs', '--check']);
+    } on ProcessException {
+      // no node on this machine: the CI runs the same check as its own step
+      return;
+    }
     expect(result.exitCode, 0, reason: '${result.stdout}${result.stderr}');
-  }, skip: Platform.environment['NO_NODE'] == '1');
+  });
 }

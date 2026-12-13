@@ -40,8 +40,8 @@ ApiFailure failureOfStatus(int status, {bool login = false, String? retryAfter})
   if (status == 429) return ApiFailure(FailureKind.throttled, login ? S.loginThrottled : S.phoneNetServer, status: status, retryAfterSeconds: wait);
   if (status >= 500) return ApiFailure(FailureKind.server, login ? S.loginServer : S.phoneNetServer, status: status);
   if (login) {
-    if (status == 400 || status == 401 || status == 403) return ApiFailure(FailureKind.badCredentials, S.loginBad, status: status);
-    return ApiFailure(FailureKind.server, S.loginServer, status: status);
+    if (status == 401) return ApiFailure(FailureKind.badCredentials, S.loginBad, status: status);
+    return ApiFailure(FailureKind.other, S.loginServer, status: status);
   }
   if (status == 401) return ApiFailure(FailureKind.signedOut, S.phoneSessionEnded, status: status);
   if (status == 403) return ApiFailure(FailureKind.forbidden, S.phoneNetForbidden, status: status);
