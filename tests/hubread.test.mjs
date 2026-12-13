@@ -132,6 +132,48 @@ describe('قارئ الميديا باير (hub-read.v1)', () => {
   });
 });
 
+describe('قارئ الميديا باير: تشدّد إضافي', () => {
+  it('أكتر من 200 صف = رد غلط، والتواريخ المستحيلة مرفوضة، وskipped الضخم بيتجاهل', async () => {
+    const many = Array.from({ length: 201 }, () => videoRow());
+    expect(await make({ answer: reply(200, page(many)) }).hub.videos({}).catch((e) => e.message)).toBe('hub_bad_answer');
+    const { hub } = make({ answer: reply(200, page([videoRow()], { skipped: 1e300 })) });
+    await expect(hub.videos({ since: '2026-02-31' })).rejects.toMatchObject({ status: 400 });
+    expect((await hub.videos({})).skipped).toBe(0);
+    const r = await make({ answer: reply(200, page([resultRow({ decidedOn: '2026-02-31' })])) }).hub.testResults({});
+    expect(r.items).toEqual([]); // يوم مستحيل = صف تالف
+    expect(r.skipped).toBe(1);
+    const long = await make({ answer: reply(200, page([], { generatedAt: `2026-12-13T${'1'.repeat(100)}Z` })) }).hub.videos({});
+    expect(long.generatedAt).toBeNull();
+  });
+
+  it('الكاش بيتفرّغ لما العنوان أو المفتاح بيتغيّر أو بيتلغى، وجواب 404 بينخزّن', async () => {
+    const values = { 'hub.baseUrl': 'https://buyer.example.test/', 'hub.token': KEY };
+    let n = 0;
+    const get = async () => (n++, reply(200, page([videoRow()])));
+    const hub = createHubRead({ vault: vaultOf(values), settings: settingsOf(300), get });
+    await hub.videos({});
+    await hub.videos({});
+    expect(n).toBe(1);
+    values['hub.token'] = 'hubkey_zzzzzzzzzzzzzzzzzzzz'; // مفتاح جديد: كاش المفتاح القديم ما بيخدم
+    await hub.videos({});
+    expect(n).toBe(2);
+    delete values['hub.token']; // انلغى: ساكت، وما بيطلع شي من الكاش
+    expect(await hub.videos({})).toEqual({ linked: false });
+    let m = 0;
+    const down = createHubRead({ vault: vaultOf({ 'hub.baseUrl': 'https://buyer.example.test/', 'hub.token': KEY }), settings: settingsOf(300), get: async () => (m++, reply(404, '')) });
+    await down.videos({});
+    await down.videos({});
+    expect(m).toBe(1);
+  });
+
+  it('مفتاح موجود بس ما بينفتح (AUTH_SECRET اتغيّر) = key_unreadable مش «ما انربط» الصامت', async () => {
+    const vault = { get: async () => null, state: async () => 'unreadable' };
+    const hub = createHubRead({ vault, settings: settingsOf(0), get: async () => reply(200, page([])) });
+    expect(await hub.status()).toEqual({ linked: false, reason: 'key_unreadable' });
+    expect(await hub.videos({})).toEqual({ linked: false, reason: 'key_unreadable' });
+  });
+});
+
 describe.skipIf(!DB)('أبواب القراءة بالموقع (/api/hub/*)', () => {
   let pool, server, base, cookie, token, seen;
   const call = async (path, { auth = 'cookie', method = 'GET' } = {}) => {

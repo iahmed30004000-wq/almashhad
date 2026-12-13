@@ -2,13 +2,15 @@
 // العقد: docs/MASHHAD_READ_HUB.md (الأصل: HUB_READ_CONTRACT_AR.md بمستودع الميديا باير). العنوان والمفتاح من الخزنة، فاضيين لحد ما أحمد يحطهم.
 // الباب عندهم (H4) لسا ما نزل: القارئ بيضل ساكت وبيقول «ما انربط لسا» (ما في مفتاح) أو «الباب ما نزل» (404)، ولا بيعتبرها عطل.
 // الحكم (verdict) للعرض بس: بنمرّره زي ما إجا ولا بنحسبه ولا بنبني عليه قرار. الناقص null مش صفر.
+import { createHash } from 'node:crypto';
 import { httpsGet } from './adsync.mjs';
 
 export const SCHEMA = 'hub-read.v1';
 const PATHS = { videos: '/api/v1/hub/videos', results: '/api/v1/hub/test-results' };
 const PLAIN = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,59}$/; // تقني: نمط العقد (حرف أو رقم أول، حروف إنجليزية وأرقام و_ . -، لحد 60)
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
-const ISO = /^\d{4}-\d{2}-\d{2}T[\d:.]+(Z|[+-]\d{2}:\d{2})$/;
+const ISO = /^\d{4}-\d{2}-\d{2}T[\d:.]{1,40}(Z|[+-]\d{2}:\d{2})$/; // تقني: طول الوقت محدود (ما بنمرّر نص طويل)
+const realDay = (v) => typeof v === 'string' && DAY.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v; // يوم حقيقي (ما في 31 شباط)
 const CURSOR = /^[A-Za-z0-9_.=-]{1,300}$/; // تقني: المؤشر مبهم، بنمرّره بس لو شكله آمن
 const VIDEO_STATUS = ['bank', 'requested', 'ready', 'uploaded', 'testing', 'winner', 'fatigued', 'dropped'];
 const VERDICTS = ['new', 'running', 'wronged', 'wronged_twice', 'succeeded', 'failed'];
@@ -42,7 +44,7 @@ function queryOf(kind, q) {
     out.set('country', q.country);
   }
   if (q.since !== undefined) {
-    if (!DAY.test(String(q.since)) || Number.isNaN(Date.parse(`${q.since}T00:00:00Z`))) throw bad();
+    if (!realDay(String(q.since))) throw bad();
     out.set('since', q.since);
   }
   if (q.limit !== undefined) {
@@ -69,7 +71,7 @@ function cleanVideo(r) {
 function cleanResult(r) {
   if (!r || typeof r !== 'object') return null;
   const verdict = orNull(r.verdict, (v) => VERDICTS.includes(v));
-  const decidedOn = orNull(r.decidedOn, (v) => typeof v === 'string' && DAY.test(v));
+  const decidedOn = orNull(r.decidedOn, realDay);
   const basis = orNull(r.basis, (v) => typeof v === 'string' && BASIS.test(v));
   const confirmedOrders = orNull(r.confirmedOrders, (v) => Number.isInteger(v) && v >= 0 && v <= MAX_COUNT);
   if (![r.number, r.productCode].every((v) => typeof v === 'string' && PLAIN.test(v)) || !COUNTRIES.includes(r.country) || [verdict, decidedOn, basis, confirmedOrders].includes(undefined)) return null;
@@ -79,16 +81,32 @@ function cleanResult(r) {
 export function createHubRead({ vault, settings, get = httpsGet, now = () => Date.now() }) {
   const cache = new Map(); // مفتاح الباب+المدخلات ← { at, body }
 
+  let linkedTo = ''; // بصمة العنوان+المفتاح اللي انحفظ عليهم الكاش (هاش، مش القيم)
+
   async function target() {
     const base = await vault.get('hub.baseUrl');
     const token = await vault.get('hub.token');
-    return base && token ? { base, token } : null;
+    if (!base || !token) {
+      cache.clear();
+      linkedTo = '';
+      return null;
+    }
+    const print = createHash('sha256').update(`${base}\0${token}`).digest('hex');
+    if (print !== linkedTo) cache.clear(); // العنوان أو المفتاح اتغيّر (أو اتلغى): ما بنقدّم ردود الإعداد القديم
+    linkedTo = print;
+    return { base, token };
+  }
+
+  /** ليش مش مربوط: مفتاح موجود بس ما بينفتح (AUTH_SECRET اتغيّر) ولا فاضي. */
+  async function unlinked() {
+    const unreadable = (await vault.state?.('hub.baseUrl')) === 'unreadable' || (await vault.state?.('hub.token')) === 'unreadable';
+    return unreadable ? { linked: false, reason: 'key_unreadable' } : { linked: false };
   }
 
   async function call(kind, q) {
     const params = queryOf(kind, q);
     const t = await target();
-    if (!t) return { linked: false }; // ما انربط لسا: ساكت، مش خطأ
+    if (!t) return unlinked(); // ما انربط لسا: ساكت، مش خطأ
     const key = `${kind}?${params.toString()}`;
     const ttl = (await settings.get('hub.cacheSeconds')) * MS_PER_SECOND;
     const hit = cache.get(key);
@@ -101,7 +119,11 @@ export function createHubRead({ vault, settings, get = httpsGet, now = () => Dat
     } catch (e) {
       throw upstream(e?.code === 'mediabuyer_private_address' ? 'hub_private_address' : e?.code === 'mediabuyer_too_big' ? 'hub_too_big' : 'hub_unreachable');
     }
-    if (res.status === 404) return { linked: true, available: false, reason: 'not_ready' }; // الباب (H4) لسا ما نزل عندهم
+    if (res.status === 404) {
+      const body = { linked: true, available: false, reason: 'not_ready' }; // الباب (H4) لسا ما نزل عندهم: بنخزّنها كمان حتى شاشة بتسأل كتير ما تتعدّى حدّهم
+      store(key, body);
+      return body;
+    }
     if (res.status === 401 || res.status === 403) throw upstream('hub_denied');
     if (res.status === 429) throw upstream('hub_throttled');
     if (res.status !== 200) throw upstream('hub_error'); // أي 3xx بيجي هون: ما بنتبع تحويل
@@ -112,10 +134,11 @@ export function createHubRead({ vault, settings, get = httpsGet, now = () => Dat
       throw upstream('hub_bad_answer');
     }
     if (!j || j.schema !== SCHEMA || !Array.isArray(j.items)) throw upstream('hub_bad_answer'); // نسخة غير معروفة = ما بنفهمها
+    if (j.items.length > MAX_LIMIT) throw upstream('hub_bad_answer'); // أكتر من صفحة العقد (200)
     const clean = kind === 'videos' ? cleanVideo : cleanResult;
     const items = j.items.map(clean).filter(Boolean);
     const cursor = typeof j.nextCursor === 'string' && CURSOR.test(j.nextCursor) ? j.nextCursor : null;
-    const theirs = Number.isInteger(j.skipped) && j.skipped >= 0 ? j.skipped : 0;
+    const theirs = Number.isInteger(j.skipped) && j.skipped >= 0 && j.skipped <= MAX_LIMIT ? j.skipped : 0;
     const body = {
       linked: true,
       available: true,
@@ -126,16 +149,21 @@ export function createHubRead({ vault, settings, get = httpsGet, now = () => Dat
       skipped: theirs + (j.items.length - items.length), // اللي رفضوه + اللي رفضناه
       ...(kind === 'results' ? { displayOnly: true } : {}), // الحكم للعرض بس: ممنوع نبني عليه قرار
     };
+    store(key, body);
+    return body;
+  }
+
+  function store(key, body) {
     if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
     cache.set(key, { at: now(), body });
-    return body;
   }
 
   return {
     SCHEMA,
     /** ما انربط لسا / مربوط (العنوان والمفتاح موجودين). ما بيعمل نداء. */
     async status() {
-      return { linked: Boolean(await target()) };
+      const t = await target();
+      return t ? { linked: true } : unlinked();
     },
     videos: (q = {}) => call('videos', q),
     testResults: (q = {}) => call('results', q),
