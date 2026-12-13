@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../auth/session.dart';
@@ -75,6 +76,17 @@ class _MeScreenState extends ConsumerState<MeScreen> {
           _Row(label: S.accountSignedInAs, value: session.email ?? '—', ltr: true),
           _Row(label: S.phoneServer, value: config.host, ltr: true),
           _Row(label: S.phoneVersion, value: version.isEmpty ? '—' : version, ltr: true),
+          const SizedBox(height: 16),
+          CardSurface(
+            onTap: () => context.go('/me/hub'),
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            child: Row(children: [
+              const Icon(Icons.storefront_outlined, color: MashhadColors.cyan),
+              const SizedBox(width: 12),
+              Expanded(child: Text(S.hubTitle)),
+              const Icon(Icons.chevron_left, color: MashhadColors.faint),
+            ]),
+          ),
           const SizedBox(height: 24),
           OutlinedButton.icon(onPressed: _busy ? null : _signOut, icon: const Icon(Icons.logout), label: Text(S.accountSignOut)),
           const SizedBox(height: 24),
@@ -96,7 +108,7 @@ class _Row extends StatelessWidget {
   Widget build(BuildContext context) => CardSurface(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         child: Row(children: [
-          Text(label, style: const TextStyle(color: MashhadColors.dim)),
+          Flexible(child: Text(label, style: const TextStyle(color: MashhadColors.dim))),
           const SizedBox(width: 12),
           Expanded(child: Text(value, textAlign: TextAlign.end, textDirection: ltr ? TextDirection.ltr : null, overflow: TextOverflow.ellipsis)),
         ]),

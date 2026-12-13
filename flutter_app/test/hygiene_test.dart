@@ -57,6 +57,8 @@ void main() {
       '/api/products', '/api/links', '/api/jobs/downloads',
       // phase 3: the bank
       '/api/pieces/summary', '/api/pieces/gap', '/api/pieces',
+      // the media buyer's video bank and test results, read only, through the site
+      '/api/hub/videos', '/api/hub/test-results',
       '/api/jobs/summary', '/api/jobs', '/api/jobs/:id/requeue', '/api/jobs/:id/done', '/api/jobs/:id/cancel',
     };
     final path = RegExp(r"'(/api/[^']*)'");

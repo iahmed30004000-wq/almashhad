@@ -8,6 +8,7 @@ import '../auth/session.dart';
 import '../bank/bank_screen.dart';
 import '../board/board_screen.dart';
 import '../catalog/catalog_screen.dart';
+import '../hub/hub_screen.dart';
 import '../universe/cluster_screen.dart';
 import '../universe/library_screen.dart';
 import '../auth/sign_in_screen.dart';
@@ -72,7 +73,13 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [GoRoute(path: '/board', builder: (context, state) => const BoardScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/bank', builder: (context, state) => const BankScreen())]),
           StatefulShellBranch(routes: [GoRoute(path: '/assembler', builder: (context, state) => const AsmScreen())]),
-          StatefulShellBranch(routes: [GoRoute(path: '/me', builder: (context, state) => const MeScreen())]),
+          StatefulShellBranch(routes: [
+            GoRoute(
+              path: '/me',
+              builder: (context, state) => const MeScreen(),
+              routes: [GoRoute(path: 'hub', builder: (context, state) => const HubScreen())],
+            ),
+          ]),
         ],
       ),
     ],
