@@ -76,6 +76,7 @@ export function createJobs({ pool, settings, types, notify = null }) {
   const ROLES = types.roles;
   const HOSTS = new Set(types.driveHosts ?? []);
   const REASONS = types.reasons ?? {};
+  let gate = null; // معلّق من البوابات: { before(c,row), after(c,row) } (خطوة 4)
   const def = (t) => (typeof t === 'string' && Object.hasOwn(TYPES, t) ? TYPES[t] : null);
 
   // إيميل أحمد (من الجلسة) ما بيطلع للتوكنات: بس اسم توكن أو «owner»
@@ -151,6 +152,11 @@ export function createJobs({ pool, settings, types, notify = null }) {
     driveUrl: (u) => goodUrl(u),
     /** هل شغلات هالنوع بتصنّف وتسمّي قطع البنك (classify_piece)؟ */
     classifies: (type) => def(type)?.classifies === true,
+    /** هل هالنوع إله بوابة فحص قبل الإنهاء؟ */
+    gate: (type) => def(type)?.gate === true,
+    setGate(g) {
+      gate = g;
+    },
     /** هل شغلة هالنوع مونتاج تركيبة من المجمّع (مربوطة بالتركيبة بـcombo.job_id)؟ */
     assembles: (type) => def(type)?.assembles === true,
     /** مصدر القطع اللي بتطلّعها شغلة من هالنوع (real/ai) أو null */
@@ -231,8 +237,10 @@ export function createJobs({ pool, settings, types, notify = null }) {
         const open = cur.status === 'running' || (cur.status === 'needs_hand' && cur.hand_kind === 'stuck');
         if (cur.taken_by !== actor || !open) throw err(CONFLICT, 'not_yours');
         if (!url && def(cur.type)?.driveRequired) throw err(BAD_INPUT, 'drive_url_required');
+        if (gate && def(cur.type)?.gate) await gate.before(c, { id, type: cur.type });
         const r = (await c.query("UPDATE job SET status = 'done', finished_at = now(), drive_url = $2, result = $3, progress = NULL, hand_kind = NULL, hand_reason = NULL, hand_at = NULL WHERE id = $1 RETURNING *", [id, url || null, clip(result ?? '', MAX_RESULT) || null])).rows[0];
         await recordEvent(c, { actor, verb: 'job.finish', entity: 'job', entityId: id, summary: `${r.type}${r.ref ? ` ${r.ref}` : ''}` });
+        if (gate && def(r.type)?.gate && gate.after) await gate.after(c, { id, type: r.type });
         return view(r, { full: true });
       });
     },

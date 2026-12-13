@@ -3,6 +3,7 @@
 import { recordEvent } from './events.mjs';
 import { DEFS } from './settings.mjs';
 import { createAssembler } from './assembler.mjs';
+import { createGates } from './gates.mjs';
 
 const BAD_INPUT = 422; // تقني: رمز HTTP
 const CONFLICT = 409; // تقني: رمز HTTP
@@ -83,15 +84,20 @@ export function createBank({ pool, settings, jobs, types }) {
       let action = 'ok';
       if (have_ > 0 && sum.haveAi * PCT > cfg.aiShare * have_) action = 'pause_flow';
       else if (sum.toQueueAi > 0) action = 'queue_flow';
-      out.push({ product: p.code, combos: { planned: combos.get(`${p.id}|planned`) ?? 0, queued: combos.get(`${p.id}|queued`) ?? 0 }, ...(opts.names === false ? {} : { name: p.name }), types: rows, totals: { ...sum, credits: sum.toQueueAi * cfg.credits, aiSharePctNow: have_ ? Math.round((sum.haveAi * PCT) / have_) : null }, action });
+      out.push({ product: p.code, combos: { planned: combos.get(`${p.id}|planned`) ?? 0, queued: combos.get(`${p.id}|queued`) ?? 0, review: combos.get(`${p.id}|review`) ?? 0, done: combos.get(`${p.id}|done`) ?? 0 }, ...(opts.names === false ? {} : { name: p.name }), types: rows, totals: { ...sum, credits: sum.toQueueAi * cfg.credits, aiSharePctNow: have_ ? Math.round((sum.haveAi * PCT) / have_) : null }, action });
     }
     return { ...(opts.settings === false ? {} : { settings: { targetVideos: cfg.target, aiSharePct: cfg.aiShare, flowCreditsPerClip: cfg.credits, flowBatch: cfg.batch, seriesSize: cfg.series } }), truncated, products: out };
   }
 
   const assembler = createAssembler({ pool, jobs, types, config: { assembler: configAssembler } });
+  const gates = createGates({ pool, settings, jobs });
+  jobs.setGate?.(gates.hook);
 
   return {
     ...assembler,
+    checkScenario: gates.checkScenario,
+    checkMontage: gates.checkMontage,
+    checkClip: gates.checkClip,
     gap: (only, opts) => gap(only, pool, opts),
 
     /** بيحط شغلات «لقطات فلو» (شغل Claude) على قد الناقص بالذكاء الاصطناعي (ناقص بعد طرح اللي بالطريق والموجود)، دفعات بحجم bank.flowBatch.

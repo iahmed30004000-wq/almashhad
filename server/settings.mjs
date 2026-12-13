@@ -21,6 +21,13 @@ export const DEFS = [
   { key: 'bank.capProductClip', def: 8, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للقطة فيديو المنتج
   { key: 'bank.capIntrusive', def: 10, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للقطة دخيلة
   { key: 'bank.capEnding', def: 20, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للنهاية (افتراض مؤقت بانتظار رقم أحمد)
+  { key: 'scenario.maxSimilarityPct', def: 60, min: 1, max: 100, sessionOnly: true }, // أعلى تشابه مسموح بين سيناريو جديد وسيناريو قبله بنفس المنتج (بالمية)
+  { key: 'template.minCuts', def: 9, min: 1, max: 100, sessionOnly: true }, // قالب المونتاج: أقل عدد قطعات
+  { key: 'template.maxCuts', def: 12, min: 1, max: 100, sessionOnly: true }, // قالب المونتاج: أكتر عدد قطعات
+  { key: 'template.minCutMs', def: 2000, min: 200, max: 60000, sessionOnly: true }, // أقصر قطعة بالمونتاج (ميلي ثانية)
+  { key: 'template.maxCutMs', def: 3000, min: 200, max: 60000, sessionOnly: true }, // أطول قطعة بالمونتاج (ميلي ثانية)
+  { key: 'template.keywords', def: 1, min: 0, max: 10, sessionOnly: true }, // كم كلمة ملوّنة بتطلع بنص المونتاج العربي
+  { key: 'bank.clipRedoMax', def: 3, min: 0, max: 20, sessionOnly: true }, // كم مرة بتنطلب لقطة فلو بدال اللقطة الراسبة قبل ما نوقف
   { key: 'bank.capCta', def: 20, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للـCTA
   { key: 'sync.lookbackDays', def: 14, min: 1, max: 180, sessionOnly: true }, // كم يوم لورا بتسحب نتائج الإعلانات بكل مرة (الأرقام بتنضج بعد أيام فبنعيد سحب الأخيرة)
 ];

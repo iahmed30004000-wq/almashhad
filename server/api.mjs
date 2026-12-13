@@ -191,6 +191,13 @@ export async function route({ method, path, query, principal, body, settings, to
       const b = await body();
       return run(() => bank.queue({ product: b?.product, expectJobs: b?.expectJobs }, principal.name));
     }
+    if (path === '/api/pieces/combos/watched' && method === 'POST') {
+      if (!sessionOnly || !bank) return fail(403, 'forbidden');
+      const b = await body();
+      return run(() => bank.watched({ product: b?.product, expect: b?.expect }, principal.name));
+    }
+    const cw = new RegExp(`^/api/pieces/combos/(${UUID})/watched$`, 'i').exec(path);
+    if (cw && method === 'POST') return sessionOnly && bank ? run(() => bank.watched({ id: cw[1] }, principal.name)) : fail(403, 'forbidden');
     const cc = new RegExp(`^/api/pieces/combos/(${UUID})/cancel$`, 'i').exec(path);
     if (cc && method === 'POST') return sessionOnly && bank ? run(() => bank.cancel(cc[1], principal.name)) : fail(403, 'forbidden');
     const sc = new RegExp(`^/api/pieces/(${UUID})/score$`, 'i').exec(path);

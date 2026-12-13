@@ -1,16 +1,16 @@
 {
-  "_": "لوحة الشغل: بيانات مش كود. types: role = مين بيشتغلها، fallbackRole = مين بياخدها لو فشلت أو علقت، driveRequired = لازم رابط درايف عند الإنهاء، produces = الشغلة بتطلّع قطع بنك من هالمصدر (real/ai). roles: scope = صلاحية الدور، key = اسم وصلاحيات المفتاح اللي بينعمل من الإعدادات (صلاحية جديدة لازم تنضاف لقائمة tokens.mjs). driveHosts = أماكن رابط الملف المسموحة. reasons = نصوص إشعار أحمد.",
+  "_": "لوحة الشغل: بيانات مش كود. types: role = مين بيشتغلها، fallbackRole = مين بياخدها لو فشلت أو علقت، driveRequired = لازم رابط درايف عند الإنهاء، gate = ما بتنتهي إلا بعد فحص ناجح (scenario/clip_check/montage)، produces = الشغلة بتطلّع قطع بنك من هالمصدر (real/ai). roles: scope = صلاحية الدور، key = اسم وصلاحيات المفتاح اللي بينعمل من الإعدادات (صلاحية جديدة لازم تنضاف لقائمة tokens.mjs). driveHosts = أماكن رابط الملف المسموحة. reasons = نصوص إشعار أحمد.",
   "types": {
     "download": { "label": "تنزيل", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
     "cut": { "label": "قص قطع", "role": "hermes", "fallbackRole": "claude", "driveRequired": true, "produces": "real" },
     "classify_name": { "label": "تصنيف وتسمية القطع", "role": "hermes", "fallbackRole": "claude", "driveRequired": false, "classifies": true },
     "transcribe": { "label": "تفريغ", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
-    "scenario": { "label": "سيناريو", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
+    "scenario": { "label": "سيناريو", "role": "hermes", "fallbackRole": "claude", "driveRequired": true, "gate": true },
     "music": { "label": "موسيقى", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
-    "clip_check": { "label": "فحص جودة اللقطة", "role": "claude", "driveRequired": false },
+    "clip_check": { "label": "فحص جودة اللقطة", "role": "claude", "driveRequired": false, "gate": true },
     "flow_clip": { "label": "لقطات فلو", "role": "claude", "driveRequired": true, "produces": "ai" },
     "voiceover": { "label": "تعليق صوتي", "role": "claude", "driveRequired": true },
-    "montage": { "label": "مونتاج", "role": "claude", "driveRequired": true, "assembles": true }
+    "montage": { "label": "مونتاج", "role": "claude", "driveRequired": true, "assembles": true, "gate": true }
   },
   "roles": {
     "hermes": { "label": "هيرمز", "scope": "jobs:hermes", "key": { "name": "hermes", "scopes": ["jobs:hermes"] } },

@@ -47,6 +47,24 @@ const TOOLS = {
     pieces: true,
     bank: true,
   },
+  check_scenario: {
+    description: 'While you work on a scenario job you took: send the full scenario text. The server compares it with the earlier scenarios of the same product and answers ok, or too_similar with the similarity percent: then write a clearly different scenario and check again. finish_work is refused until a check passed.',
+    schema: obj({ job_id: str('the scenario job you took'), text: str('the full scenario text (Arabic), no customer names or phones') }, ['job_id', 'text']),
+    need: (_s, roles) => roles.length > 0,
+    bank: true,
+  },
+  check_montage: {
+    description: 'While you work on a montage job you took: report the finished video against the ad template: cuts_ms = the length in milliseconds of every cut, arabic_text, keywords = how many coloured pop-up keywords the text has, end_card, instruments = true if there are musical instruments (vocal sounds only). Answers ok or the failed reasons (cuts_count, cut_length, arabic_text, keyword, end_card, instruments): fix them and check again. finish_work is refused until a check passed; then the video waits for Ahmad to watch it.',
+    schema: obj({ job_id: str('the montage job you took'), cuts_ms: { type: 'array', items: { type: 'integer' }, description: 'length of each cut in milliseconds' }, arabic_text: { type: 'boolean' }, keywords: { type: 'integer', description: 'number of coloured pop-up keywords' }, end_card: { type: 'boolean' }, instruments: { type: 'boolean', description: 'true if the sound has instruments' } }, ['job_id', 'cuts_ms', 'arabic_text', 'keywords', 'end_card', 'instruments']),
+    need: (_s, roles) => roles.length > 0,
+    bank: true,
+  },
+  check_clip: {
+    description: 'While you work on a clip_check job you took: give your verdict on one AI bank piece (piece_id): pass, or fail with a short reason (mouth not matching the voice, face or hand artifacts, label changed). A failed clip is retired and a replacement flow_clip job is queued by the server (limited), then you can finish_work the check job. finish_work is refused until a verdict was sent.',
+    schema: obj({ job_id: str('the clip_check job you took'), piece_id: str('the bank piece you checked'), verdict: str('pass or fail'), reason: str('why it failed, one short line (required for fail)') }, ['job_id', 'piece_id', 'verdict']),
+    need: (_s, roles) => roles.length > 0,
+    bank: true,
+  },
   pieces_to_classify: {
     description: 'While you work on a classify_name job you took: the ready bank pieces of the job product that still have no name (up to 50), with their id, type, source, range and Drive link.',
     schema: obj({ job_id: str('the classify_name job you took') }, ['job_id']),
@@ -114,6 +132,12 @@ export function createMcp({ jobs, pieces = null, bank = null, version = 'dev', r
           return text(await pieces.add({ jobId: String(a.job_id ?? ''), type: a.type, fromMs: a.from_ms, toMs: a.to_ms, durationMs: a.duration_ms, driveUrl: a.drive_url, product: a.product, sourceRef: a.source_ref, name: a.name }, principal.name));
         case 'get_combo':
           return text(await bank.forJob({ jobId: String(a.job_id ?? '') }, principal.name));
+        case 'check_scenario':
+          return text(await bank.checkScenario({ jobId: String(a.job_id ?? ''), text: a.text }, principal.name));
+        case 'check_montage':
+          return text(await bank.checkMontage({ jobId: String(a.job_id ?? ''), cutsMs: a.cuts_ms, arabicText: a.arabic_text, keywords: a.keywords, endCard: a.end_card, instruments: a.instruments }, principal.name));
+        case 'check_clip':
+          return text(await bank.checkClip({ jobId: String(a.job_id ?? ''), pieceId: String(a.piece_id ?? ''), verdict: a.verdict, reason: a.reason }, principal.name));
         case 'pieces_to_classify':
           return text(await pieces.toClassify({ jobId: String(a.job_id ?? '') }, principal.name));
         case 'classify_piece':

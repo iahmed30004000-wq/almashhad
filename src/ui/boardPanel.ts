@@ -26,7 +26,7 @@ interface PieceSummary {
   sources: Record<string, string>;
 }
 interface GapRow { type: string; label: string; need: number; needReal: number; needAi: number; haveReal: number; haveAi: number; missingReal: number; missingAi: number; pendingAi: number; credits: number }
-interface GapProduct { product: string; name: string; combos?: { planned: number; queued: number }; types: GapRow[]; totals: { toQueueAi: number; credits: number; pendingAi: number }; action: string }
+interface GapProduct { product: string; name: string; combos?: { planned: number; queued: number; review?: number; done?: number }; types: GapRow[]; totals: { toQueueAi: number; credits: number; pendingAi: number }; action: string }
 interface Gap { settings?: { targetVideos: number; aiSharePct: number; seriesSize?: number }; products: GapProduct[] }
 interface RoleKey {
   role: string;
@@ -212,7 +212,8 @@ export function buildBoardPanel(): BoardPanel {
     const A = T.board.assembler;
     const planned = cur.combos?.planned ?? 0;
     const queued = cur.combos?.queued ?? 0;
-    const box = el('div', { class: 'conn-src' }, el('h4', { text: A.title }), el('p', { class: 'hint', text: A.counts(planned, queued) }));
+    const review = cur.combos?.review ?? 0;
+    const box = el('div', { class: 'conn-src' }, el('h4', { text: A.title }), el('p', { class: 'hint', text: A.counts(planned, queued, review, cur.combos?.done ?? 0) }));
     const plan = el('button', { class: 'ghost', type: 'button', text: A.plan });
     plan.addEventListener('click', async () => {
       plan.disabled = true;
@@ -221,6 +222,16 @@ export function buildBoardPanel(): BoardPanel {
       void load();
     });
     box.append(plan);
+    if (review > 0) {
+      const seen = el('button', { class: 'ghost', type: 'button', text: A.watched(review) });
+      seen.addEventListener('click', async () => {
+        seen.disabled = true;
+        const r = await call<{ watched: number; error?: string }>('POST', '/api/pieces/combos/watched', { product: cur.product, expect: review });
+        notes.set('gap', r.status === 200 && r.body ? A.watchedDone(r.body.watched) : (A.errors[r.body?.error ?? ''] ?? A.failed));
+        void load();
+      });
+      box.append(seen);
+    }
     if (planned > 0) {
       const jobs = Math.min(planned, gap?.settings?.seriesSize ?? planned);
       const send = el('button', { class: 'ghost', type: 'button', text: asmConfirm ? A.confirm(jobs) : A.send(jobs) });
