@@ -33,7 +33,7 @@ const cleanName = (n) => {
 const cleanText = (v, max, code) => {
   if (v === undefined || v === null) return null;
   if (typeof v !== 'string' || v.length > max * TEXT_PRE) throw err(BAD_INPUT, code);
-  const t = v.toWellFormed().normalize('NFKC').replace(/[^\S\n]+/g, ' ').replace(/[\p{Cc}\p{Cf}]/gu, (c) => (c === '\n' ? c : ' ')).replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  const t = v.toWellFormed().normalize('NFKC').replace(/[^\S\n]+/g, ' ').replace(/\p{Cf}/gu, '').replace(/\p{Cc}/gu, (c) => (c === '\n' ? c : ' ')).replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   if (!t || Array.from(t).length > max) throw err(BAD_INPUT, code);
   if (looksPhone(t)) throw err(BAD_INPUT, 'customer_data');
   return t;
@@ -62,7 +62,7 @@ export function createPieces({ pool, jobs, types }) {
   const SOURCES = types.sources;
   const has = (o, k) => typeof k === 'string' && Object.hasOwn(o, k);
 
-  const view = (r) => ({
+  const view = (r, withSpoken = true) => ({
     id: r.id,
     seq: r.seq === undefined ? null : Number(r.seq),
     code: r.seq === undefined ? null : `P${r.seq}`,
@@ -80,7 +80,7 @@ export function createPieces({ pool, jobs, types }) {
     jobId: r.job_id,
     uses: r.uses,
     description: r.description ?? null,
-    spokenText: r.spoken_text ?? null,
+    ...(withSpoken ? { spokenText: r.spoken_text ?? null } : {}), // القائمة بلا النص المسموع (طويل)؛ بيطلع مع القطعة الوحدة
     shotDesc: r.shot_desc ?? null,
     clean: r.clean ?? null,
     driveFileId: r.drive_file_id ?? null,
@@ -153,10 +153,15 @@ export function createPieces({ pool, jobs, types }) {
           if (dup) throw err(CONFLICT, `duplicate_piece:P${dup.seq}`);
         }
         let row;
+        await client.query('SAVEPOINT add_piece');
         try {
           row = (await client.query('INSERT INTO piece (product_id, type, source, source_ref, from_ms, to_ms, duration_ms, drive_url, job_id, made_by, name, description, spoken_text, shot_desc, clean, drive_file_id, fingerprint) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING *', [productId, type, src, ref, from, to, dur, url, jobId, actor, nm, desc, spoken, shot, isClean, fileId, fp])).rows[0];
         } catch (e) {
-          if (e.code === '23505') throw err(CONFLICT, 'duplicate_piece'); // نفس الملف أو نفس القص
+          if (e.code === '23505') {
+            await client.query('ROLLBACK TO SAVEPOINT add_piece');
+            const same = (await client.query("SELECT seq FROM piece WHERE state = 'ready' AND drive_url = $1", [url])).rows[0];
+            throw err(CONFLICT, same ? `duplicate_piece:P${same.seq}` : 'duplicate_piece'); // نفس الملف أو نفس القص
+          }
           throw e;
         }
         await recordEvent(client, { actor, verb: 'piece.add', entity: 'piece', entityId: row.id, summary: `${type} ${src}${code ? ` ${code}` : ''}` });
@@ -206,6 +211,7 @@ export function createPieces({ pool, jobs, types }) {
           if (e.code === '23505') throw err(CONFLICT, 'duplicate_piece'); // النوع الجديد بيتصادم مع قطعة بنفس القص
           throw e;
         }
+        if (isClean === false) await client.query("UPDATE combo SET state = 'canceled' WHERE state = 'planned' AND id IN (SELECT combo_id FROM combo_piece WHERE piece_id = $1)", [pieceId]); // غير نظيفة: خطط مخطّطة فيها القطعة بتنلغى (متل السحب)
         await recordEvent(client, { actor, verb: 'piece.classify', entity: 'piece', entityId: pieceId, summary: `${p.type}${newType !== p.type ? ` -> ${newType}` : ''}${nm ? ' named' : ''}${desc || spoken || shot || isClean !== null ? ' described' : ''}` });
         await client.query('COMMIT');
         return view({ ...row, product_code: p.product_code });
@@ -239,12 +245,12 @@ export function createPieces({ pool, jobs, types }) {
       const rows = (
         await pool.query(`${SELECT} WHERE ($1::text IS NULL OR lower(pr.code) = lower($1)) AND (NOT $2 OR p.product_id IS NULL) AND ($3::text IS NULL OR p.type = $3) AND ($4::text IS NULL OR p.source = $4) AND ($5::text IS NULL OR p.state = $5) ORDER BY p.created_at DESC, p.id LIMIT $6`, [general || !product ? null : product, general, type || null, source || null, state || null, n]) // تقني: ترتيب المعاملات بالاستعلام
       ).rows;
-      return rows.map(view);
+      return rows.map((r) => view(r, false));
     },
 
     /** عدد القطع الجاهزة لكل منتج (null = «عام») ونوع ومصدر. */
     async summary() {
-      const rows = (await pool.query(`SELECT pr.code AS product, p.type, p.source, count(*)::int AS n FROM piece p LEFT JOIN product pr ON pr.id = p.product_id WHERE p.state = 'ready' GROUP BY pr.code, p.type, p.source ORDER BY pr.code NULLS FIRST, p.type, p.source`)).rows;
+      const rows = (await pool.query(`SELECT pr.code AS product, p.type, p.source, count(*)::int AS n FROM piece p LEFT JOIN product pr ON pr.id = p.product_id WHERE p.state = 'ready' AND p.clean IS DISTINCT FROM false GROUP BY pr.code, p.type, p.source ORDER BY pr.code NULLS FIRST, p.type, p.source`)).rows;
       return rows;
     },
 

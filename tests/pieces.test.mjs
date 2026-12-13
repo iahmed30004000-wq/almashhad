@@ -164,7 +164,7 @@ describe.skipIf(!DB)('بنك القطع', () => {
     expect((await piece(hermes, { ...ok, job_id: 'not-a-uuid' })).v).toBe('not_found');
     expect((await piece(claude, ok)).v).toBe('not_yours'); // Claude مو آخذ الشغلة
     expect((await piece(hermes, ok)).v).toMatchObject({ id: expect.any(String) });
-    expect((await piece(hermes, ok)).v).toBe('duplicate_piece'); // نفس الملف
+    expect((await piece(hermes, ok)).v).toMatch(/^duplicate_piece:P\d+$/); // نفس الملف: بيسمّي الأولى
     expect((await piece(hermes, { ...ok, drive_url: 'https://drive.google.com/file/d/other/view' })).v).toBe('duplicate_piece'); // نفس القص من نفس المصدر
     // شغلة مونتاج (Claude) ما بتطلّع قطع
     const m = await start('montage', {}, claude);
@@ -222,7 +222,7 @@ describe.skipIf(!DB)('بنك القطع', () => {
     const w = await start('cut', { product: 'TRF01', source: 'has space' });
     expect((await piece(hermes, { ...ok, job_id: w.id, drive_url: 'https://drive.google.com/file/d/w1/view' })).v).toBe('bad_source_ref');
     // نفس الرابط مع ?usp=sharing = نفس القطعة
-    expect((await piece(hermes, { ...ok, from_ms: 5000, to_ms: 6000, drive_url: `${DRIVE}?usp=sharing` })).v).toBe('duplicate_piece');
+    expect((await piece(hermes, { ...ok, from_ms: 5000, to_ms: 6000, drive_url: `${DRIVE}?usp=sharing` })).v).toMatch(/^duplicate_piece/);
     // فيديو خام بلا مدى مقبول (مش قص)
     expect((await piece(hermes, { job_id: c.id, type: 'raw_related', drive_url: 'https://drive.google.com/file/d/rw9/view', duration_ms: 90000 })).v).toMatchObject({ durationMs: 90000 });
   });
@@ -235,7 +235,7 @@ describe.skipIf(!DB)('بنك القطع', () => {
     const a = { job_id: c.id, type: 'hook_related', from_ms: 0, to_ms: 1000, drive_url: 'https://drive.google.com/file/d/par1/view' };
     const rs = await Promise.all([piece(hermes, a), piece(hermes, a), piece(hermes, a)]);
     expect(rs.filter((r) => r.v?.id).length).toBe(1);
-    expect(rs.filter((r) => r.v === 'duplicate_piece').length).toBe(2);
+    expect(rs.filter((r) => String(r.v).startsWith('duplicate_piece')).length).toBe(2);
     // السحب بيحرّر القفل: نفس الملف بيرجع يتسجّل
     const first = rs.find((r) => r.v?.id).v;
     expect((await j('POST', `/api/pieces/${first.id}/retire`, { body: {} })).status).toBe(200);
@@ -405,7 +405,8 @@ describe.skipIf(!DB)('بنك القطع', () => {
     const ok = (await piece(hermes, { job_id: job.id, type: 'voiceover', drive_url: f(1), description: '  تعليق عن المنتج  ', spoken_text: 'سطر أول\n\n\n\nسطر تاني', shot_desc: 'لقطة قريبة لليد', clean: true })).v;
     expect(ok).toMatchObject({ type: 'voiceover', source: 'own', description: 'تعليق عن المنتج', spokenText: 'سطر أول\n\nسطر تاني', shotDesc: 'لقطة قريبة لليد', clean: true });
     expect((await piece(hermes, { job_id: job.id, type: 'ready_video', drive_url: f(2) })).v).toMatchObject({ type: 'ready_video', clean: null, description: null });
-    const bad = async (a) => (await piece(hermes, { job_id: job.id, type: 'product_clip', drive_url: f(Math.floor(Math.random() * 1e9)), ...a })).v;
+    let badN = 0;
+    const bad = async (a) => (await piece(hermes, { job_id: job.id, type: 'product_clip', drive_url: f(100 + (badN += 1)), ...a })).v;
     expect(await bad({ description: 'اتصل 0791234567 هلأ' })).toBe('customer_data');
     expect(await bad({ spoken_text: 'x'.repeat(8001) })).toBe('bad_spoken_text');
     expect(await bad({ shot_desc: 5 })).toBe('bad_shot_desc');
@@ -453,6 +454,12 @@ describe.skipIf(!DB)('بنك القطع', () => {
     expect((await cls({ spoken_text: 'الكلام', shot_desc: 'اللقطة', clean: false })).v).toMatchObject({ spokenText: 'الكلام', shotDesc: 'اللقطة', clean: false, description: 'وصف أول' });
     expect((await cls({ clean: true })).v).toBe('already_set');
     expect((await cls({ spoken_text: 'اتصل 0791234567' })).v).toBe('customer_data');
+    // «مش نضيفة» بتلغي الخطط المخطّطة اللي فيها القطعة (متل السحب)
+    const cb = (await pool.query("INSERT INTO combo (product_id, recipe_key, rank, batch, score, made_by) VALUES ((SELECT id FROM product WHERE code = 'TRF01'), repeat('a', 64), 1, 1, 50, 't') RETURNING id")).rows[0].id;
+    const p2 = (await piece(hermes, { job_id: job.id, type: 'product_clip', drive_url: 'https://drive.google.com/file/d/classifyTwo12345678/view' })).v;
+    await pool.query('INSERT INTO combo_piece (combo_id, pos, piece_id) VALUES ($1, 1, $2)', [cb, p2.id]);
+    expect((await tool(hermes, 'classify_piece', { job_id: k.id, piece_id: p2.id, clean: false })).v).toMatchObject({ clean: false });
+    expect((await pool.query('SELECT state FROM combo WHERE id = $1', [cb])).rows[0].state).toBe('canceled');
   });
 
   it('الأحداث: كل قطعة بتنسجّل باسم المفتاح، بلا رابط الدرايف', async () => {

@@ -2,6 +2,9 @@
 -- إضافة أعمدة بس، ولا شي موجود بيتغيّر. التراجع: server/migrations/down/013_piece_model.sql
 -- seq: رقم يتسحب من تسلسل بالقاعدة، فكاتبين بنفس اللحظة بياخدوا رقمين مختلفين، والرقم المسحوب ما بينعطى مرة تانية (حتى لو القطعة انسحبت).
 ALTER TABLE piece ADD COLUMN seq bigserial;
+-- القطع الموجودة: الرقم بترتيب الإنشاء (مش بترتيب الصفوف الفيزيائي)، والتسلسل بيكمّل من آخر رقم
+UPDATE piece SET seq = x.n FROM (SELECT id, row_number() OVER (ORDER BY created_at, id) AS n FROM piece) x WHERE piece.id = x.id;
+SELECT setval(pg_get_serial_sequence('piece', 'seq'), COALESCE((SELECT max(seq) FROM piece), 1), (SELECT count(*) > 0 FROM piece));
 CREATE UNIQUE INDEX piece_seq_key ON piece (seq);
 ALTER TABLE piece ADD COLUMN description text CHECK (description IS NULL OR length(description) BETWEEN 1 AND 600);   -- شو هي القطعة
 ALTER TABLE piece ADD COLUMN spoken_text text CHECK (spoken_text IS NULL OR length(spoken_text) BETWEEN 1 AND 2000);  -- الكلام المسموع فيها
