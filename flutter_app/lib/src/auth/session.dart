@@ -50,7 +50,8 @@ class SessionController extends Notifier<SessionState> {
 
   Future<void> _start() async {
     await _decide();
-    unawaited(_tellServerOfParkedLogout());
+    // only with no session on the phone: the server's sign-out ends every session of the owner, a live one included
+    if (ref.mounted && state.gate == Gate.signedOut) unawaited(_tellServerOfParkedLogout());
   }
 
   Future<void> _decide() async {
@@ -79,7 +80,7 @@ class SessionController extends Notifier<SessionState> {
     }
   }
 
-  /// One try each time the app starts or someone signs in (the moments the line is surely there): the server hears about a sign-out that never reached it.
+  /// One try each time the app starts, and before every sign-in (the moments the line is surely there; the sign-in waits for it, a few seconds at most): the server hears about a sign-out that never reached it.
   Future<void> _tellServerOfParkedLogout() async {
     try {
       await ref.read(mashhadApiProvider).retryParkedLogout();
@@ -105,6 +106,8 @@ class SessionController extends Notifier<SessionState> {
 
   Future<ApiResult<void>> signIn(String email, String password) async {
     final api = ref.read(mashhadApiProvider);
+    // the server's sign-out ends every session of the owner: a parked one must reach it BEFORE the new session exists, never after
+    await _tellServerOfParkedLogout();
     final r = await api.login(email, password);
     if (r is Err<void>) {
       // a late answer that was cancelled at the deadline may still have left a cookie behind: a failed sign-in leaves nothing
@@ -125,9 +128,11 @@ class SessionController extends Notifier<SessionState> {
         }
         state = const SessionState(gate: Gate.inside, offline: true);
     }
-    unawaited(_tellServerOfParkedLogout());
     return const Ok<void>(null);
   }
+
+  /// The server did not hear the sign-out: no line, or a proxy's 5xx / 429 in front of it. (An answer from the server itself, even a refusal, is heard.)
+  static bool _unreached(ApiFailure f) => f.network || (f.status ?? 0) >= 500 || f.status == 429;
 
   /// Signing out on purpose: the server is told (best effort), then nothing of this person stays on the phone. The gate closes whatever fails.
   Future<void> signOut() async {
@@ -136,7 +141,7 @@ class SessionController extends Notifier<SessionState> {
     try {
       final r = await api.logout();
       // no line: keep the old cookie aside (encrypted) to tell the server once when the line is back; the phone itself forgets it right away
-      if (r is Err<void> && r.failure.network) await api.parkLogout();
+      if (r is Err<void> && _unreached(r.failure)) await api.parkLogout().timeout(storageDeadline);
     } catch (_) {
       // best effort
     }

@@ -29,6 +29,7 @@ class FakeApi implements MashhadApi {
   @override
   Future<ApiResult<void>> login(String email, String password) async {
     loginCalls++;
+    events.add('login');
     lastEmail = email;
     lastPassword = password;
     final gate = loginGate;
@@ -86,10 +87,24 @@ class FakeApi implements MashhadApi {
   ApiResult<void>? logoutResult;
 
   @override
-  Future<void> parkLogout() async => parks++;
+  Future<void> parkLogout() async {
+    parks++;
+    if (hangOnPark) await Completer<void>().future;
+  }
+
+  bool hangOnPark = false;
+
+  /// The order of the calls that matter: `retry` and `login`.
+  final List<String> events = <String>[];
+  final List<Object?> gatesAtRetry = <Object?>[];
+  Object? Function()? gateNow;
 
   @override
-  Future<void> retryParkedLogout() async => retries++;
+  Future<void> retryParkedLogout() async {
+    retries++;
+    events.add('retry');
+    gatesAtRetry.add(gateNow?.call());
+  }
 
   @override
   Future<bool> hasSession() async {
@@ -159,13 +174,18 @@ class ScriptedAdapter implements HttpClientAdapter {
   void close({bool force = false}) {}
 }
 
-/// A cookie storage in memory; [stall] makes every call wait for ever (a stuck keystore).
+/// A cookie storage in memory; [stall] makes every call wait until [release] (a stuck keystore).
 class MemoryStorage implements Storage {
   final Map<String, String> data = <String, String>{};
-  bool stall = false;
+  Completer<void>? gate;
+
+  /// Every call waits until this is completed (a stuck keystore).
+  void stall() => gate = Completer<void>();
+  void release() => gate?.complete();
 
   Future<void> _maybeStall() async {
-    if (stall) await Completer<void>().future;
+    final g = gate;
+    if (g != null) await g.future;
   }
 
   @override
