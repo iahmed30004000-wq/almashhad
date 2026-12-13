@@ -182,7 +182,8 @@ export async function route({ method, path, query, principal, body, settings, to
       return run(() => bank.queueFlow({ product: b?.product, expectClips: b?.expectClips }, principal.name));
     }
     // المجمّع: التركيبات (قراءة بصلاحية القراءة، والباقي لجلسة أحمد)
-    if (path === '/api/pieces/combos' && method === 'GET') return canRead && bank ? run(() => bank.list({ product: query.get('product') ?? undefined, state: query.get('state') ?? undefined, limit: Number.parseInt(query.get('limit') ?? '', 10) }).then((combos) => ({ combos }))) : fail(403, 'forbidden');
+    if (path === '/api/pieces/combos' && method === 'GET') return canRead && bank ? run(() => bank.list({ product: query.get('product') ?? undefined, state: query.get('state') ?? undefined, limit: Number.parseInt(query.get('limit') ?? '', 10), newest: query.get('newest') === '1' }).then((combos) => ({ combos }))) : fail(403, 'forbidden');
+    if (path === '/api/pieces/combos/counts' && method === 'GET') return canRead && bank ? run(() => bank.counts({ product: query.get('product') ?? '' })) : fail(403, 'forbidden');
     if (path === '/api/pieces/combos/plan' && method === 'POST') {
       if (!sessionOnly || !bank) return fail(403, 'forbidden');
       const b = await body();

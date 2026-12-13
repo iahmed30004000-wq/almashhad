@@ -210,7 +210,7 @@ describe.skipIf(!DB)('الناقص ومزيج البنك', () => {
 
   it('بيانات الأنواع الغلط بترفض عند البناء (سقف ناقص أو إعداد مجهول)', async () => {
     const { createBank } = await import('../server/bank.mjs');
-    const mk = (t) => () => createBank({ pool, settings: {}, jobs: { setGate() {} }, types: { types: { x: { label: 'x', sources: ['real'], ...t } } } });
+    const mk = (t) => () => createBank({ pool, settings: {}, jobs: { setGate() {} }, types: { video: { prefix: 'V', digits: 3, seriesLabel: 's' }, types: { x: { label: 'x', sources: ['real'], ...t } } } });
     expect(mk({ perVideo: 1 })).toThrow(/سقف/);
     expect(mk({ perVideo: 1, cap: 0 })).toThrow(/سقف/);
     expect(mk({ perVideo: 1, cap: 3, capSetting: 'bank.capCta' })).toThrow(/سقف/);

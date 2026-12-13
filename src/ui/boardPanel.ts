@@ -27,6 +27,8 @@ interface PieceSummary {
 }
 interface GapRow { type: string; label: string; need: number; needReal: number; needAi: number; haveReal: number; haveAi: number; missingReal: number; missingAi: number; pendingAi: number; credits: number }
 interface GapProduct { product: string; name: string; combos?: { planned: number; queued: number; review?: number; done?: number }; types: GapRow[]; totals: { toQueueAi: number; credits: number; pendingAi: number }; action: string }
+interface Card { id: string; code: string; batch: number; state: string; score: number }
+interface Counts { product: string; all: string; meaningful: string; noRepeat: string; limiting: { type: string; label: string; have: number }[] }
 interface Gap { settings?: { targetVideos: number; aiSharePct: number; seriesSize?: number }; products: GapProduct[] }
 interface RoleKey {
   role: string;
@@ -37,9 +39,12 @@ interface RoleKey {
 const POLL_MS = 15000; // تقني: كل كم ثانية نحدّث اللوحة والدرج مفتوح (حدث واجهة)
 const RECENT = 10; // تقني: كم شغلة بنعرض بالقائمة الأخيرة
 const GAP_FULL_EVERY = 8; // تقني: كل كم تحديث نجيب «الناقص» لكل المنتجات (بين هيك المنتج المعروض بس)
+const CARDS_SHOWN = 60; // تقني: كم بطاقة فيديو بنعرض (الأحدث أول، بلا الملغية)
 const HAND_SHOWN = 30; // تقني: كم شغلة «بدّها إيد» بنعرض
 
-async function call<R>(method: string, path: string, body?: unknown): Promise<{ status: number; body: R | null }> {
+const thousands = (v: string): string => v.replace(/\B(?=(\d{3})+(?!\d))/g, ','); // أرقام غربية بفواصل الآلاف (نص BigInt)
+type ApiRes<R> = { status: number; body: R | null };
+async function call<R>(method: string, path: string, body?: unknown): Promise<ApiRes<R>> {
   try {
     const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}), credentials: 'same-origin' });
     return { status: r.status, body: (await r.json().catch(() => null)) as R | null };
@@ -67,6 +72,7 @@ export function buildBoardPanel(): BoardPanel {
   let pieces: PieceSummary | null = null;
   let gap: Gap | null = null;
   let gapProduct = '';
+  let cards: { product: string; list: Card[]; counts: Counts | null } | null = null; // بطاقات الفيديوهات وأعدادها للمنتج المعروض
   let gapConfirm = false;
   let asmConfirm = false;
   let gapPolls = 0;
@@ -79,16 +85,25 @@ export function buildBoardPanel(): BoardPanel {
     return !!a && body.contains(a) && (a.tagName === 'INPUT' || a.tagName === 'TEXTAREA' || a.tagName === 'SELECT');
   };
 
+  const cardsFor = (p: string) => Promise.all([call<{ combos: Card[] }>('GET', `/api/pieces/combos?product=${encodeURIComponent(p)}&state=live&newest=1&limit=${CARDS_SHOWN}`), call<Counts>('GET', `/api/pieces/combos/counts?product=${encodeURIComponent(p)}`)]);
+  /** رد قديم لمنتج تاني (تبديل المنتج بنص التحميل) بيتجاهل؛ والفشل بيخلّي القديم لنفس المنتج مكانه */
+  function applyCards(p: string, cl: ApiRes<{ combos: Card[] }>, cn: ApiRes<Counts>): void {
+    if (p !== (gapProduct || gap?.products[0]?.product || '')) return;
+    if (cl.body) cards = { product: p, list: cl.body.combos, counts: cn.body ?? (cards?.product === p ? cards.counts : null) };
+  }
+
   async function load(): Promise<void> {
     const single = gap !== null && gapProduct !== '' && gapPolls % GAP_FULL_EVERY !== 0; // كل كم تحديث نجيب كل المنتجات (منتج جديد أو انحذف)
     gapPolls += 1;
-    const [s, h, r, k, pc, gp] = await Promise.all([
+    const guess = gapProduct || gap?.products[0]?.product || '';
+    const [s, h, r, k, pc, gp, cd] = await Promise.all([
       call<{ summary: Record<string, number> }>('GET', '/api/jobs/summary'),
       call<{ jobs: Job[] }>('GET', `/api/jobs?status=needs_hand&limit=${HAND_SHOWN}`),
       call<{ jobs: Job[] }>('GET', `/api/jobs?limit=${RECENT}`),
       call<{ keys: RoleKey[] }>('GET', '/api/jobs/keys'),
       call<PieceSummary>('GET', '/api/pieces/summary'),
       call<Gap>('GET', single ? `/api/pieces/gap?product=${encodeURIComponent(gapProduct)}` : '/api/pieces/gap'), // أول مرة كل المنتجات، وبعدها المنتج المعروض بس
+      guess ? cardsFor(guess) : Promise.resolve(null), // البطاقات والأعداد بنفس الدفعة (مش بعدها)
     ]);
     failedLoad = !(s.body && h.body && r.body && k.body && pc.body && gp.body);
     if (s.body) summary = s.body.summary;
@@ -102,6 +117,12 @@ export function buildBoardPanel(): BoardPanel {
         gap.settings = gp.body.settings ?? gap.settings;
         gap.products = cur ? gap.products.map((p) => (p.product === cur.product ? cur : p)) : gap.products.filter((p) => p.product !== gapProduct); // انحذف المنتج: بنشيله
       } else gap = gp.body;
+    }
+    const shown = gapProduct || gap?.products[0]?.product || '';
+    if (cd) applyCards(guess, cd[0], cd[1]);
+    else if (shown) {
+      const [cl, cn] = await cardsFor(shown); // أول تحميل بس: المنتج ما كان معروف قبل الجلب
+      applyCards(shown, cl, cn);
     }
     gapConfirm = false; // التأكيد بينتهي مع أول تحديث: ما بيضل جاهز لضغطة غلط
     render();
@@ -222,6 +243,11 @@ export function buildBoardPanel(): BoardPanel {
       void load();
     });
     box.append(plan);
+    const mine = cards?.product === cur.product ? cards : null;
+    if (mine?.counts) {
+      box.append(el('p', { class: 'hint', text: A.threeCounts(thousands(mine.counts.all), thousands(mine.counts.meaningful), thousands(mine.counts.noRepeat)) }));
+      if (mine.counts.limiting.length) box.append(el('p', { class: 'hint', text: A.limiting(mine.counts.limiting.map((l) => `${l.label} (${l.have})`).join('، ')) }));
+    }
     if (review > 0) {
       const seen = el('button', { class: 'ghost', type: 'button', text: A.watched(review) });
       seen.addEventListener('click', async () => {
@@ -248,6 +274,11 @@ export function buildBoardPanel(): BoardPanel {
         void load();
       });
       box.append(send);
+    }
+    if (mine?.list.length) {
+      const grid = el('div', { class: 'conn-cards' });
+      for (const c of mine.list) grid.append(el('div', { class: 'conn-src' }, el('b', { text: c.code }), el('span', { class: 'hint', text: ` ${A.series(c.batch)} · ${A.states[c.state] ?? c.state}` })));
+      box.append(el('h4', { text: A.cardsTitle }), grid);
     }
     return box;
   }
