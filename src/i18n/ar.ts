@@ -430,6 +430,15 @@ export const T = {
       gone: 'الفيديو تغيّر: حدّث وجرّب كمان مرة',
       hint: 'التخطيط والإرسال للمونتاج من الموقع؛ هون المشاهدة والحكم.',
     },
+    universe: {
+      crumb: '‹',
+      pieces: 'قطعة',
+      links: 'روابط',
+      videos: 'فيديو',
+      readyHint: 'الأرقام للقطع الجاهزة والنظيفة بس',
+      libraryNone: 'ما في قطع بهالمكتبة لسا',
+      noClusters: 'ما في منتجات لسا',
+    },
     catalog: {
       tabsProducts: 'المنتجات',
       tabsLinks: 'الروابط',

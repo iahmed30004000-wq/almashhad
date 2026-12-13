@@ -1,10 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../i18n/strings.g.dart';
-import '../theme/mashhad_theme.dart';
 import '../theme/palette.g.dart';
 import '../ui/format.dart';
-import '../ui/status_chip.dart';
 import 'catalog_data.dart';
 import 'catalog_labels.dart';
 
@@ -39,46 +37,6 @@ Future<void> showLinkSheet(BuildContext context, LinkView l, DownloadView? d, bo
       ] else
         Text(downloadsOk ? S.phoneCatalogNoDownload : S.phoneCatalogDownloadsMissing, style: const TextStyle(color: MashhadColors.dim)),
     ]);
-
-/// One product: its links among the newest, and how they downloaded.
-Future<void> showProductSheet(BuildContext context, ProductView p, CatalogData data, DateTime now) => _sheet(context, (context) {
-      final links = data.linksOf(p.code);
-      final byState = <String, int>{};
-      for (final l in links) {
-        final s = data.downloadOf(l.code)?.state;
-        if (s != null) byState[s] = (byState[s] ?? 0) + 1;
-      }
-      return [
-        Text(p.title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-        const SizedBox(height: 4),
-        Text('${links.length} ${S.phoneCatalogLinksOf}', style: const TextStyle(color: MashhadColors.dim)),
-        if (byState.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 10),
-            child: Wrap(spacing: 6, runSpacing: 6, children: [
-              for (final s in downloadStates)
-                if ((byState[s] ?? 0) > 0) StatusChip(text: '${downloadWord(s)} ${byState[s]}', color: downloadColor(s)),
-            ]),
-          ),
-        const SizedBox(height: 12),
-        if (links.isEmpty) Text(S.phoneCatalogProductLinksNone, style: const TextStyle(color: MashhadColors.dim)),
-        for (final l in links)
-          InkWell(
-            onTap: () => showLinkSheet(context, l, data.downloadOf(l.code), data.downloadsOk, now),
-            child: Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-              decoration: BoxDecoration(color: MashhadSurface.card, border: Border.all(color: MashhadColors.line), borderRadius: BorderRadius.circular(12)),
-              child: Row(children: [
-                Text(l.code, textDirection: TextDirection.ltr, style: const TextStyle(fontWeight: FontWeight.w700, color: MashhadColors.cyan)),
-                const SizedBox(width: 10),
-                Expanded(child: Text(platformWord(l.platform), style: const TextStyle(color: MashhadColors.dim))),
-                if (data.downloadOf(l.code) != null) Flexible(child: StatusChip(text: downloadWord(data.downloadOf(l.code)!.state), color: downloadColor(data.downloadOf(l.code)!.state))),
-              ]),
-            ),
-          ),
-      ];
-    });
 
 class _Line extends StatelessWidget {
   const _Line(this.label, this.value, {this.ltr = false});

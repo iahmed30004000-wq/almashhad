@@ -72,16 +72,6 @@ void main() {
     expect(find.text(S.phoneCatalogInactive), findsOneWidget);
   });
 
-  testWidgets('a product opens with its links and how they downloaded', (tester) async {
-    await openCatalog(tester, catalogApi());
-    await tester.tap(find.text('P1 · منتج تجريبي'));
-    await tester.pumpAndSettle();
-    expect(find.text('L3'), findsOneWidget);
-    expect(find.text('L2'), findsOneWidget);
-    expect(find.text('L4'), findsNothing, reason: 'a link without a product is not under P1');
-    expect(find.text(S.boardDownloadsStatesFailed), findsWidgets);
-  });
-
   testWidgets('links: the state of each, from the downloads door by code; «ما نزلوا» filters and the whole list comes back', (tester) async {
     await openLinks(tester, catalogApi());
     expect(find.text('L1'), findsOneWidget);
@@ -158,14 +148,10 @@ void main() {
     expect(find.text(S.phoneCatalogNoLinks), findsOneWidget);
   });
 
-  testWidgets('at twice the text size nothing overflows, on either tab or in a sheet', (tester) async {
+  testWidgets('at twice the text size nothing overflows, on either tab', (tester) async {
     tester.platformDispatcher.textScaleFactorTestValue = 2.0;
     addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
     await openCatalog(tester, catalogApi());
-    await tester.tap(find.text('P1 · منتج تجريبي'));
-    await tester.pumpAndSettle();
-    await tester.tapAt(const Offset(10, 10));
-    await tester.pumpAndSettle();
     await tester.tap(find.text(S.phoneCatalogTabsLinks));
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);

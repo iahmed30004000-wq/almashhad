@@ -518,6 +518,13 @@ abstract final class S {
   static const String phoneAsmStatesCanceled = 'ملغى';
   static const String phoneAsmGone = 'الفيديو تغيّر: حدّث وجرّب كمان مرة';
   static const String phoneAsmHint = 'التخطيط والإرسال للمونتاج من الموقع؛ هون المشاهدة والحكم.';
+  static const String phoneUniverseCrumb = '‹';
+  static const String phoneUniversePieces = 'قطعة';
+  static const String phoneUniverseLinks = 'روابط';
+  static const String phoneUniverseVideos = 'فيديو';
+  static const String phoneUniverseReadyHint = 'الأرقام للقطع الجاهزة والنظيفة بس';
+  static const String phoneUniverseLibraryNone = 'ما في قطع بهالمكتبة لسا';
+  static const String phoneUniverseNoClusters = 'ما في منتجات لسا';
   static const String phoneCatalogTabsProducts = 'المنتجات';
   static const String phoneCatalogTabsLinks = 'الروابط';
   static const String phoneCatalogInactive = 'موقوف';
