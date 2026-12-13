@@ -18,6 +18,7 @@ import { createJobs } from './jobs.mjs';
 import { createMcp } from './mcp.mjs';
 import { createPieces } from './pieces.mjs';
 import { createBank } from './bank.mjs';
+import { createReady } from './ready.mjs';
 import { createNotify } from './notify.mjs';
 import { API_PREFIXES, principalOfSession, route } from './api.mjs';
 
@@ -118,7 +119,7 @@ const sameOriginJson = (req) => isJson(req) && sameOrigin(req);
  * options.auth: مخرجات createAuth أو null (بدون دخول: تطوير وفحص المتصفح). options.pool: للـ health.
  * بدون auth الموقع مفتوح؛ وبالإنتاج loadConfig بيمنع هالحالة إلا بـ ALLOW_OPEN=1.
  */
-export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null, adsync = null, google = null, jobs = null, mcp = null, pieces = null, bank = null } = {}) {
+export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null, adsync = null, google = null, jobs = null, mcp = null, pieces = null, bank = null, ready = null } = {}) {
   let dbCache = { at: 0, v: 'off' };
   const dbState = async () => {
     if (!pool) return 'off';
@@ -222,6 +223,7 @@ export function createApp({ auth = null, pool = null, trustProxy = false, settin
             mcp,
             pieces,
             bank,
+            ready,
             body: async (limit) => {
               try {
                 return JSON.parse(await readBody(req, limit));
@@ -322,6 +324,11 @@ export async function startFromEnv(env = process.env) {
   }
   const pieces = createPieces({ pool, jobs, types: pieceTypes });
   const bank = createBank({ pool, settings, jobs, types: pieceTypes });
+  const readyTypes = JSON.parse(await readFile(join(here, 'readytypes.json'), 'utf8'));
+  for (const [kind, list] of Object.entries(readyTypes.kinds)) {
+    if (!['clip', 'hook', 'voice'].includes(kind) || !list.every((t) => Object.hasOwn(pieceTypes.types, t))) throw new Error(`readytypes.json: نوع قطعة مش معروف بـ${kind}`);
+  }
+  const ready = createReady({ pool, types: readyTypes, pieceTypes });
   const mcp = createMcp({ jobs, pieces, bank, version, roles: types.roles });
   for (const r of Object.values(types.roles)) {
     if (![r.scope, ...(r.key?.scopes ?? [])].every((s) => SCOPES.includes(s))) throw new Error(`jobtypes.json: صلاحية دور مش معروفة (${r.scope})`);
@@ -340,7 +347,7 @@ export async function startFromEnv(env = process.env) {
     });
   }, SWEEP_MS);
   sweeper.unref();
-  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync, google, jobs, mcp, pieces, bank }), pool, auth, config, settings, tokens, links, vault, google, importer, adsync, jobs, mcp, pieces, sweeper };
+  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync, google, jobs, mcp, pieces, bank, ready }), pool, auth, config, settings, tokens, links, vault, google, importer, adsync, jobs, mcp, pieces, ready, sweeper };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {

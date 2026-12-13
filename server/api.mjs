@@ -9,7 +9,7 @@ const DEFAULT_LIMIT = 50; // تقني: عدد الأحداث الافتراضي 
 const MAX_LIMIT = 200; // تقني: أقصى عدد بالرد
 
 const sameScopes = (a, b) => Array.isArray(a) && a.length === b.length && b.every((x) => a.includes(x));
-export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync', '/api/connect', '/api/jobs', '/api/mcp', '/api/pieces'];
+export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync', '/api/connect', '/api/jobs', '/api/mcp', '/api/pieces', '/api/v1/mashhad'];
 export const principalOfSession = (email) => ({ kind: 'session', name: email, scopes: SCOPES });
 
 const fail = (status, error) => ({ status, body: { error } });
@@ -17,7 +17,7 @@ const fail = (status, error) => ({ status, body: { error } });
 /** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
 const MCP_BODY = 40960; // تقني: حد جسم طلب MCP بالبايت (نص سيناريو 6000 حرف عربي، حتى 6 بايت للحرف لو انهرب)؛ باقي الطلبات 4096
 
-export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp, pieces, bank }) {
+export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp, pieces, bank, ready }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
   // (sessionOnly = الطالب هو جلسة أحمد)
@@ -158,6 +158,19 @@ export async function route({ method, path, query, principal, body, settings, to
       return mcp.parseError(e.status === 413); // JSON-RPC بكل الحالات
     }
     return mcp.handle(msg, principal);
+  }
+  // باب «جاهز» للميديا باير (mashhad-ready.v1): مفتاح بترويسة Authorization بصلاحية ready:read بس. جلسة أحمد (كوكي) ما بتفتحه: المفتاح هو الباب، ومطفي لحد ما أحمد يعمل مفتاح.
+  if (ready && path === '/api/v1/mashhad/ready') {
+    if (method !== 'GET') return fail(405, 'method_not_allowed');
+    if (principal.kind !== 'token' || !principal.scopes.includes('ready:read')) return fail(403, 'forbidden');
+    const extra = [...query.keys()].find((k) => !['doer', 'since', 'cursor'].includes(k));
+    if (extra !== undefined || query.getAll('doer').length > 1 || query.getAll('since').length > 1 || query.getAll('cursor').length > 1) return fail(400, 'bad_request');
+    try {
+      return { status: 200, body: await ready.read({ doer: query.get('doer'), since: query.get('since'), cursor: query.get('cursor') }) };
+    } catch (e) {
+      if (e.status) return fail(e.status, e.message);
+      throw e;
+    }
   }
   if (pieces && (path === '/api/pieces' || path.startsWith('/api/pieces/'))) {
     const sessionOnly = principal.kind === 'session';
