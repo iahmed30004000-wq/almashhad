@@ -9,7 +9,7 @@ const DEFAULT_LIMIT = 50; // تقني: عدد الأحداث الافتراضي 
 const MAX_LIMIT = 200; // تقني: أقصى عدد بالرد
 
 const sameScopes = (a, b) => Array.isArray(a) && a.length === b.length && b.every((x) => a.includes(x));
-export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync', '/api/connect', '/api/jobs', '/api/mcp', '/api/pieces'];
+export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync', '/api/connect', '/api/jobs', '/api/mcp', '/api/pieces', '/api/hub'];
 export const principalOfSession = (email) => ({ kind: 'session', name: email, scopes: SCOPES });
 
 const fail = (status, error) => ({ status, body: { error } });
@@ -17,7 +17,7 @@ const fail = (status, error) => ({ status, body: { error } });
 /** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
 const MCP_BODY = 40960; // تقني: حد جسم طلب MCP بالبايت (نص سيناريو 6000 حرف عربي، حتى 6 بايت للحرف لو انهرب)؛ باقي الطلبات 4096
 
-export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp, pieces, bank }) {
+export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp, pieces, bank, hub }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
   // (sessionOnly = الطالب هو جلسة أحمد)
@@ -158,6 +158,20 @@ export async function route({ method, path, query, principal, body, settings, to
       return mcp.parseError(e.status === 413); // JSON-RPC بكل الحالات
     }
     return mcp.handle(msg, principal);
+  }
+  // قراءة بنك الفيديو ونتائج التيست من الميديا باير (hub-read.v1): جلسة أحمد بس، قراءة بس. الحكم للعرض بس.
+  if (hub && (path === '/api/hub/status' || path === '/api/hub/videos' || path === '/api/hub/test-results')) {
+    if (method !== 'GET') return fail(405, 'method_not_allowed');
+    if (principal.kind !== 'session') return fail(403, 'forbidden');
+    try {
+      if (path === '/api/hub/status') return { status: 200, body: await hub.status() };
+      const q = Object.fromEntries(query.entries());
+      if ([...query.keys()].length !== Object.keys(q).length) return fail(400, 'bad_request'); // باراميتر مكرر
+      return { status: 200, body: await (path === '/api/hub/videos' ? hub.videos(q) : hub.testResults(q)) };
+    } catch (e) {
+      if (e.status) return fail(e.status, e.message);
+      throw e;
+    }
   }
   if (pieces && (path === '/api/pieces' || path.startsWith('/api/pieces/'))) {
     const sessionOnly = principal.kind === 'session';

@@ -32,6 +32,7 @@ export const DEFS = [
   { key: 'bank.clipRedoMax', def: 3, min: 0, max: 20, sessionOnly: true }, // كم مرة بتنطلب لقطة فلو بدال اللقطة الراسبة قبل ما نوقف
   { key: 'bank.capCta', def: 20, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للـCTA
   { key: 'sync.lookbackDays', def: 14, min: 1, max: 180, sessionOnly: true }, // كم يوم لورا بتسحب نتائج الإعلانات بكل مرة (الأرقام بتنضج بعد أيام فبنعيد سحب الأخيرة)
+  { key: 'hub.cacheSeconds', def: 300, min: 0, max: 3600, sessionOnly: true }, // كم ثانية بنخزّن رد الميديا باير (بنك الفيديو والنتائج) قبل ما نسأل من جديد؛ 0 = كل مرة
 ];
 
 export function checkValue(def, value) {
