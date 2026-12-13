@@ -33,7 +33,7 @@ function queryOf(kind, q) {
   if (q.status !== undefined) {
     const list = String(q.status).split(',');
     if (!list.length || !list.every((s) => VIDEO_STATUS.includes(s))) throw bad();
-    out.set('status', [...new Set(list)].join(','));
+    out.set('status', [...new Set(list)].sort().join(',')); // مرتّبة: نفس المجموعة = نفس مفتاح الكاش
   }
   if (q.product !== undefined) {
     if (!PLAIN.test(String(q.product))) throw bad();
@@ -79,7 +79,8 @@ function cleanResult(r) {
 }
 
 export function createHubRead({ vault, settings, get = httpsGet, now = () => Date.now() }) {
-  const cache = new Map(); // مفتاح الباب+المدخلات ← { at, body }
+  const cache = new Map(); // بصمة+الباب+المدخلات ← { at, body }
+  const inflight = new Map(); // نفس المفتاح ← وعد النداء الشغّال
 
   let linkedTo = ''; // بصمة العنوان+المفتاح اللي انحفظ عليهم الكاش (هاش، مش القيم)
 
@@ -94,7 +95,7 @@ export function createHubRead({ vault, settings, get = httpsGet, now = () => Dat
     const print = createHash('sha256').update(`${base}\0${token}`).digest('hex');
     if (print !== linkedTo) cache.clear(); // العنوان أو المفتاح اتغيّر (أو اتلغى): ما بنقدّم ردود الإعداد القديم
     linkedTo = print;
-    return { base, token };
+    return { base, token, print };
   }
 
   /** ليش مش مربوط: مفتاح موجود بس ما بينفتح (AUTH_SECRET اتغيّر) ولا فاضي. */
@@ -107,10 +108,17 @@ export function createHubRead({ vault, settings, get = httpsGet, now = () => Dat
     const params = queryOf(kind, q);
     const t = await target();
     if (!t) return unlinked(); // ما انربط لسا: ساكت، مش خطأ
-    const key = `${kind}?${params.toString()}`;
+    const key = `${t.print}|${kind}?${params.toString()}`; // البصمة بالمفتاح: رد مفتاح قديم ما بيدخل كاش جديد حتى لو وصل متأخر
     const ttl = (await settings.get('hub.cacheSeconds')) * MS_PER_SECOND;
     const hit = cache.get(key);
     if (hit && now() - hit.at < ttl) return hit.body;
+    if (inflight.has(key)) return inflight.get(key); // نفس الطلب شغّال: بنشاركه بدل نداء ثاني (حدّهم 30 بالدقيقة)
+    const run = fetchOnce(kind, params, t, key).finally(() => inflight.delete(key));
+    inflight.set(key, run);
+    return run;
+  }
+
+  async function fetchOnce(kind, params, t, key) {
     const url = new URL(`${PATHS[kind]}${params.size ? `?${params}` : ''}`, t.base);
     if (url.protocol !== 'https:' || `${url.origin}/` !== t.base) throw upstream('hub_bad_url'); // الأصل لازم يبقى نفس المخزّن، https بس
     let res;
@@ -137,8 +145,9 @@ export function createHubRead({ vault, settings, get = httpsGet, now = () => Dat
     if (j.items.length > MAX_LIMIT) throw upstream('hub_bad_answer'); // أكتر من صفحة العقد (200)
     const clean = kind === 'videos' ? cleanVideo : cleanResult;
     const items = j.items.map(clean).filter(Boolean);
-    const cursor = typeof j.nextCursor === 'string' && CURSOR.test(j.nextCursor) ? j.nextCursor : null;
-    const theirs = Number.isInteger(j.skipped) && j.skipped >= 0 && j.skipped <= MAX_LIMIT ? j.skipped : 0;
+    if (j.nextCursor !== undefined && j.nextCursor !== null && j.nextCursor !== '' && !(typeof j.nextCursor === 'string' && CURSOR.test(j.nextCursor))) throw upstream('hub_bad_answer'); // مؤشر بشكل غريب: ما بنقلبه null (بيوقف التقليب بصمت)
+    const cursor = typeof j.nextCursor === 'string' && j.nextCursor !== '' ? j.nextCursor : null;
+    const theirs = Number.isInteger(j.skipped) && j.skipped >= 0 ? Math.min(j.skipped, MAX_LIMIT) : 0; // سقف تقني: رقم ضخم ما بيطلع للشاشة
     const body = {
       linked: true,
       available: true,
@@ -154,6 +163,7 @@ export function createHubRead({ vault, settings, get = httpsGet, now = () => Dat
   }
 
   function store(key, body) {
+    cache.delete(key); // يرجع آخر الدور (أقدم واحد هو اللي بيطلع أول)
     if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value);
     cache.set(key, { at: now(), body });
   }

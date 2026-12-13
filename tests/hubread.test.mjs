@@ -138,7 +138,7 @@ describe('قارئ الميديا باير: تشدّد إضافي', () => {
     expect(await make({ answer: reply(200, page(many)) }).hub.videos({}).catch((e) => e.message)).toBe('hub_bad_answer');
     const { hub } = make({ answer: reply(200, page([videoRow()], { skipped: 1e300 })) });
     await expect(hub.videos({ since: '2026-02-31' })).rejects.toMatchObject({ status: 400 });
-    expect((await hub.videos({})).skipped).toBe(0);
+    expect((await hub.videos({})).skipped).toBe(200); // مقصوص بالسقف مش مخفي
     const r = await make({ answer: reply(200, page([resultRow({ decidedOn: '2026-02-31' })])) }).hub.testResults({});
     expect(r.items).toEqual([]); // يوم مستحيل = صف تالف
     expect(r.skipped).toBe(1);
@@ -164,6 +164,38 @@ describe('قارئ الميديا باير: تشدّد إضافي', () => {
     await down.videos({});
     await down.videos({});
     expect(m).toBe(1);
+  });
+
+  it('تغيير العنوان بيفرّغ الكاش، وحجم الكاش محدود، ونفس الطلب الشغّال بيتشارك، والمؤشر الغريب خطأ مش «آخر صفحة»', async () => {
+    const values = { 'hub.baseUrl': 'https://buyer.example.test/', 'hub.token': KEY };
+    let n = 0;
+    const get = async () => (n++, reply(200, page([videoRow()])));
+    const hub = createHubRead({ vault: vaultOf(values), settings: settingsOf(300), get });
+    await hub.videos({});
+    values['hub.baseUrl'] = 'https://other.example.test/';
+    await hub.videos({});
+    expect(n).toBe(2);
+    for (let i = 0; i < 80; i++) await hub.videos({ product: `P${i}` }); // أكتر من سقف الكاش
+    const before = n;
+    await hub.videos({ product: 'P79' });
+    expect(n).toBe(before); // الأحدث لسا بالكاش
+    await hub.videos({ product: 'P0' });
+    expect(n).toBe(before + 1); // الأقدم انطرد: الكاش مش بيكبر للأبد
+    // نفس الطلب الشغّال: نداء واحد
+    let gate;
+    const slow = new Promise((r) => (gate = r));
+    let m = 0;
+    const hub2 = createHubRead({ vault: vaultOf({ 'hub.baseUrl': 'https://buyer.example.test/', 'hub.token': KEY }), settings: settingsOf(0), get: async () => (m++, await slow, reply(200, page([]))) });
+    const a = hub2.videos({});
+    const b = hub2.videos({});
+    await new Promise((r) => setTimeout(r, 10));
+    gate();
+    await Promise.all([a, b]);
+    expect(m).toBe(1);
+    // مؤشر غريب
+    const weird = make({ answer: reply(200, page([], { nextCursor: 'has space!' })) });
+    await expect(weird.hub.videos({})).rejects.toMatchObject({ message: 'hub_bad_answer' });
+    expect((await make({ answer: reply(200, page([], { nextCursor: '' })) }).hub.videos({})).nextCursor).toBeNull();
   });
 
   it('مفتاح موجود بس ما بينفتح (AUTH_SECRET اتغيّر) = key_unreadable مش «ما انربط» الصامت', async () => {
