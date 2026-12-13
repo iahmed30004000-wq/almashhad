@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../net/api_result.dart';
+import '../net/mashhad_api.dart';
 import '../providers.dart';
 
 /// Where the person stands: the session not read yet (the splash stays) · not signed in · in.
@@ -35,6 +36,18 @@ class SessionController extends Notifier<SessionState> {
   /// Each sign-in starts a new generation: an answer from a call that began before it (a late 401, a late `me`) must not undo it.
   int _generation = 0;
 
+  /// The phone's secure storage can stall on some devices; the splash must not wait on it for ever. (تقني: عدّاد حماية مش رقم تجاري)
+  static const Duration storageDeadline = Duration(seconds: 5);
+
+  /// Forgetting the saved session never waits on a stalled keystore, and never throws: the gate is decided by the caller.
+  Future<void> _forget(MashhadApi api) async {
+    try {
+      await api.clearSession().timeout(storageDeadline);
+    } catch (_) {
+      // the gate closes anyway
+    }
+  }
+
   Future<void> _start() async {
     final api = ref.read(mashhadApiProvider);
     try {
@@ -46,12 +59,12 @@ class SessionController extends Notifier<SessionState> {
         case Err(:final failure):
           if (failure.signedOut) {
             // a dead cookie must not let the next offline start in
-            await api.clearSession();
+            await _forget(api);
             if (!ref.mounted || state.gate != Gate.starting) return;
             state = const SessionState(gate: Gate.signedOut);
             return;
           }
-          final saved = await api.hasSession();
+          final saved = await api.hasSession().timeout(storageDeadline);
           if (!ref.mounted || state.gate != Gate.starting) return;
           state = saved ? const SessionState(gate: Gate.inside, offline: true) : const SessionState(gate: Gate.signedOut);
       }
@@ -79,7 +92,11 @@ class SessionController extends Notifier<SessionState> {
   Future<ApiResult<void>> signIn(String email, String password) async {
     final api = ref.read(mashhadApiProvider);
     final r = await api.login(email, password);
-    if (r is Err<void>) return r;
+    if (r is Err<void>) {
+      // a late answer that was cancelled at the deadline may still have left a cookie behind: a failed sign-in leaves nothing
+      await _forget(api);
+      return r;
+    }
     _generation++;
     final me = await api.me();
     if (!ref.mounted) return const Ok<void>(null);
@@ -89,7 +106,7 @@ class SessionController extends Notifier<SessionState> {
       case Err(:final failure):
         // the cookie did not stick (or the server says no): stay out and say so; a network error after a good login lets the person in
         if (failure.signedOut) {
-          await api.clearSession();
+          await _forget(api);
           return Err<void>(failure);
         }
         state = const SessionState(gate: Gate.inside, offline: true);
@@ -107,9 +124,7 @@ class SessionController extends Notifier<SessionState> {
       // best effort
     }
     try {
-      await api.clearSession();
-    } catch (_) {
-      // the gate closes anyway
+      await _forget(api);
     } finally {
       if (ref.mounted) state = const SessionState(gate: Gate.signedOut);
     }
@@ -118,7 +133,7 @@ class SessionController extends Notifier<SessionState> {
   /// The server no longer honours the session.
   Future<void> expired(ApiFailure failure) async {
     if (state.gate == Gate.signedOut) return;
-    await ref.read(mashhadApiProvider).clearSession();
+    await _forget(ref.read(mashhadApiProvider));
     if (!ref.mounted) return;
     state = SessionState(gate: Gate.signedOut, endedBecause: failure.message);
   }

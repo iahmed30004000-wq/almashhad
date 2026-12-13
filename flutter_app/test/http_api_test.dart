@@ -75,6 +75,32 @@ void main() {
     expect((r as Err<Me>).failure.kind, FailureKind.slow);
   });
 
+  test('no call outlives its deadline: reads, writes and sign-in come back as «slow», and the request is told to stop', () async {
+    final adapter = ScriptedAdapter([])..silent = true;
+    HttpMashhadApi quiet({Duration? start}) => HttpMashhadApi(
+        config: AppConfig.parse('https://mashhad.example.test'),
+        jar: CookieJar(),
+        userAgent: 'x',
+        adapter: adapter,
+        deadline: const Duration(milliseconds: 50),
+        startTimeout: start ?? HttpMashhadApi.defaultStartTimeout);
+    expect(((await quiet().getJson('/api/jobs')) as Err<Map<String, dynamic>>).failure.kind, FailureKind.slow);
+    expect(((await quiet().postJson('/api/jobs/a/requeue', const <String, Object?>{})) as Err<Map<String, dynamic>>).failure.kind, FailureKind.slow);
+    expect(((await quiet().login('a@b.test', 'x')) as Err<void>).failure.kind, FailureKind.slow);
+    // a longer own limit (the start-up one) never lifts the whole-call deadline
+    expect(((await quiet(start: const Duration(seconds: 30)).me()) as Err<Me>).failure.kind, FailureKind.slow);
+    await Future<void>.delayed(Duration.zero);
+    expect(adapter.cancelled, 4, reason: 'every abandoned request was cancelled, none left running');
+  });
+
+  test('sign-out has its own short limit, shorter than a call\'s', () async {
+    // a call's deadline is far longer than the sign-out one: the sign-out one wins (the test would hang until the test timeout otherwise)
+    final api = HttpMashhadApi(
+        config: AppConfig.parse('https://mashhad.example.test'), jar: CookieJar(), userAgent: 'x', adapter: ScriptedAdapter([])..silent = true, deadline: const Duration(milliseconds: 50));
+    expect(((await api.logout()) as Err<void>).failure.kind, FailureKind.slow);
+    expect(HttpMashhadApi.logoutDeadline, lessThan(HttpMashhadApi.defaultDeadline));
+  });
+
   test('a 200 that is not a session (a captive portal answering {}) is not signed in', () async {
     final r = await apiOf(ScriptedAdapter([const Answer(200, '{}')])).me();
     expect((r as Err<Me>).failure.kind, FailureKind.unreadable);

@@ -15,6 +15,8 @@ class FakeApi implements MashhadApi {
   Completer<ApiResult<void>>? loginGate;
   Completer<ApiResult<Me>>? meGate;
   bool throwOnHasSession = false;
+  bool hangOnHasSession = false;
+  bool hangOnClear = false;
   bool throwOnClear = false;
   int meCalls = 0;
   int loginCalls = 0;
@@ -81,12 +83,14 @@ class FakeApi implements MashhadApi {
   @override
   Future<bool> hasSession() async {
     if (throwOnHasSession) throw StateError('keystore');
+    if (hangOnHasSession) await Completer<void>().future;
     return saved;
   }
 
   @override
   Future<void> clearSession() async {
     clears++;
+    if (hangOnClear) await Completer<void>().future;
     if (throwOnClear) throw StateError('keystore');
     saved = false;
   }
@@ -109,13 +113,19 @@ class ScriptedAdapter implements HttpClientAdapter {
   final List<Object> answers; // Answer or DioException
   /// When set, the answer never comes (a dead line).
   bool silent = false;
+
+  /// How many requests were told to stop (their `cancelFuture` completed).
+  int cancelled = 0;
   final List<RequestOptions> seen = <RequestOptions>[];
   final List<String> bodies = <String>[];
 
   @override
   Future<ResponseBody> fetch(RequestOptions options, Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
     seen.add(options);
-    if (silent) await Completer<void>().future;
+    if (silent) {
+      unawaited(cancelFuture?.then((_) => cancelled++));
+      await Completer<void>().future;
+    }
     if (requestStream != null) {
       final bytes = <int>[];
       await for (final chunk in requestStream) {
