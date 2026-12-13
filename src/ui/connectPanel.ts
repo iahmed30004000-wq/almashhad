@@ -58,7 +58,9 @@ const MISSING_PREFIX = 'missing:';
 async function call<R>(method: string, path: string, body?: unknown): Promise<{ status: number; body: R | null }> {
   try {
     const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: body === undefined ? (method === 'GET' ? undefined : '{}') : JSON.stringify(body), credentials: 'same-origin' });
-    return { status: r.status, body: (await r.json().catch(() => null)) as R | null };
+    const json = (await r.json().catch(() => null)) as R | null;
+    // a read that failed carries an error sentence, not the data: the screen must never take it for the data (it would throw halfway through drawing)
+    return { status: r.status, body: method === 'GET' && !r.ok ? null : json };
   } catch {
     return { status: 0, body: null };
   }
@@ -109,7 +111,7 @@ const UNLINKED_SHOWN = 20; // عدد الإعلانات بلا فيديو الل
 
 export function buildConnectPanel(): ConnectPanel {
   const root = el('section', { class: 'g open connect' }, el('div', { class: 'g-head static' }, el('span', { text: T.connect.title })));
-  const body = el('div', { class: 'g-body' });
+  const body = el('div', { class: 'g-body' }, el('p', { class: 'hint', role: 'status', text: T.connect.loading })); // قبل أول رد: كلمة، مش صفحة فاضية
   root.append(body);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let active = false;
@@ -121,6 +123,7 @@ export function buildConnectPanel(): ConnectPanel {
   const refusalCache = new Map<string, { rows: { row: number; reason: string; detail: string }[]; total: number }>(); // مرة لكل تشغيلة
   const notes = new Map<string, string>(); // رسائل الخطأ بتبقى بعد إعادة الرسم
   let sync: SyncData = { runs: [], counts: null, ads: [] };
+  let failedLoad = false; // آخر قراءة كاملة فشل منها شي
 
   const typing = (): boolean => {
     const a = document.activeElement;
@@ -143,6 +146,7 @@ export function buildConnectPanel(): ConnectPanel {
       const cs = sr.body.counts && sr.body.counts.rows > 0 ? await call<{ codes: CodeStats }>('GET', '/api/sync/codes') : null; // تشخيص الربط
       sync = { runs: sr.body.runs, counts: sr.body.counts, codes: cs?.body?.codes ?? null, ads: sr.body.counts?.unlinked ? (su?.body?.ads ?? sync.ads) : [] };
     } else sync = { runs: [], counts: null, ads: [] }; // ما قدرنا نقرا: ما نظل نظن إنها شغّالة
+    failedLoad = !(k.body && s.body && c.body && sr.body); // أي قراءة فشلت: بنحكي، ما بنخلّيها تبين «ما في شي»
     if (k.body) keys = k.body.keys;
     if (s.body) data = s.body;
     counts = c.body;
@@ -163,7 +167,7 @@ export function buildConnectPanel(): ConnectPanel {
 
   function render(): void {
     if (typing()) return; // ما نقطع على المستخدم وهو بيكتب (الجدولة بتكمّل لحالها)
-    body.replaceChildren(keysBox(keys), syncBox(), sourcesBox());
+    body.replaceChildren(...(failedLoad ? [el('p', { class: 'hint warn', role: 'status', text: T.connect.loadFailed })] : []), keysBox(keys), syncBox(), sourcesBox());
   }
 
   function keysBox(list: KeyRow[]): HTMLElement {

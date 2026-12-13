@@ -49,7 +49,9 @@ type ApiRes<R> = { status: number; body: R | null };
 async function call<R>(method: string, path: string, body?: unknown): Promise<ApiRes<R>> {
   try {
     const r = await fetch(path, { method, headers: { 'content-type': 'application/json' }, body: method === 'GET' ? undefined : JSON.stringify(body ?? {}), credentials: 'same-origin' });
-    return { status: r.status, body: (await r.json().catch(() => null)) as R | null };
+    const json = (await r.json().catch(() => null)) as R | null;
+    // a read that failed carries an error sentence, not the data: the screen must never take it for the data (it would throw halfway through drawing)
+    return { status: r.status, body: method === 'GET' && !r.ok ? null : json };
   } catch {
     return { status: 0, body: null };
   }
@@ -63,7 +65,7 @@ const ago = (iso: string | null): string => {
 
 export function buildBoardPanel(): BoardPanel {
   const root = el('section', { class: 'g open connect board' }, el('div', { class: 'g-head static' }, el('span', { text: T.board.title })));
-  const body = el('div', { class: 'g-body' });
+  const body = el('div', { class: 'g-body' }, el('p', { class: 'hint', role: 'status', text: T.board.loading })); // قبل أول رد: كلمة، مش صفحة فاضية
   root.append(body);
   let timer: ReturnType<typeof setTimeout> | null = null;
   let active = false;

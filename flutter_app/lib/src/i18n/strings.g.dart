@@ -34,6 +34,7 @@ abstract final class S {
   static const String ownPagesPlatformsX = 'إكس';
   static const String ownPagesPlatformsSnapchat = 'سناب شات';
   static const String boardTitle = 'لوحة الشغل (هيرمز وClaude)';
+  static const String boardLoading = 'لحظة…';
   static const String boardHelp = 'كل شغلة (تنزيل، قص قطع، تصنيف وتسمية، تفريغ، سيناريو، موسيقى، فحص لقطة، لقطات فلو، تعليق صوتي، مونتاج) بتنحط هون، والمنفّذ بياخدها وبيسجّل نتيجتها ورابط الدرايف. شغلة فشلت أو علقت بتصير «بدّه إيد».';
   static const String boardCountsQueued = 'منتظرة';
   static const String boardCountsRunning = 'شغّالة';
@@ -131,6 +132,8 @@ abstract final class S {
   static const String boardErrorsNotFound = 'الشغلة مش موجودة';
   static const String boardErrorsBadState = 'حالتها ما بتسمح';
   static const String boardErrorsNameTaken = 'في مفتاح بنفس الاسم: الغيه أول';
+  static const String connectLoading = 'لحظة…';
+  static const String connectLoadFailed = 'ما قدرنا نقرا كل شي، جرّب افتح اللوحة كمان مرة';
   static const String connectSyncTitle = 'نتائج الإعلانات (من الميديا باير)';
   static const String connectSyncHelp = 'بتسحب الصرف والطلبات لكل إعلان باليوم (قراءة بس) وبتربطها بالفيديو. الأرقام الأخيرة بتنضج بعد أيام، فبنعيد سحبها كل مرة.';
   static const String connectSyncRun = 'اسحب الآن';

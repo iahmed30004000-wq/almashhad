@@ -65,29 +65,30 @@ class _Counts extends StatelessWidget {
       (S.boardCountsNeedsHand, c.needsHand, c.needsHand > 0 ? MashhadColors.gold : MashhadColors.dim),
       (S.boardCountsDone, c.done, MashhadColors.ink),
     ];
-    // the tile grows with the person's text size (a fixed ratio would cut the numbers off)
-    final extent = MediaQuery.textScalerOf(context).scale(74) + 16;
-    return GridView(
-      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(crossAxisCount: 2, mainAxisSpacing: 10, crossAxisSpacing: 10, mainAxisExtent: extent),
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      children: [
-        for (final (label, n, color) in tiles)
-          Semantics(
-            label: '$label $n',
-            excludeSemantics: true,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(color: MashhadSurface.card, border: Border.all(color: MashhadColors.line), borderRadius: BorderRadius.circular(14)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.center, children: [
-                Text('$n', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: color, height: 1.1)),
-                const SizedBox(height: 2),
-                Text(label, style: const TextStyle(color: MashhadColors.dim, fontSize: 12)),
-              ]),
-            ),
+    // two tiles a row; a row is as tall as its tallest tile, so a long label that wraps at a large text size is never cut
+    Widget tile((String, int, Color) t) => Semantics(
+          label: '${t.$1} ${t.$2}',
+          excludeSemantics: true,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(color: MashhadSurface.card, border: Border.all(color: MashhadColors.line), borderRadius: BorderRadius.circular(14)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, mainAxisAlignment: MainAxisAlignment.center, children: [
+              Text('${t.$2}', style: TextStyle(fontSize: 26, fontWeight: FontWeight.w700, color: t.$3, height: 1.1)),
+              const SizedBox(height: 2),
+              Text(t.$1, style: const TextStyle(color: MashhadColors.dim, fontSize: 12)),
+            ]),
           ),
-      ],
-    );
+        );
+    Widget row(int i) => IntrinsicHeight(
+          child: Row(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+            Expanded(child: tile(tiles[i])),
+            const SizedBox(width: 10),
+            Expanded(child: i + 1 < tiles.length ? tile(tiles[i + 1]) : const SizedBox.shrink()),
+          ]),
+        );
+    return Column(children: [
+      for (var i = 0; i < tiles.length; i += 2) ...[if (i > 0) const SizedBox(height: 10), row(i)],
+    ]);
   }
 }
 
