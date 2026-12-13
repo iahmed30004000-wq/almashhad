@@ -27,6 +27,7 @@ interface PieceSummary {
 }
 interface GapRow { type: string; label: string; need: number; needReal: number; needAi: number; haveReal: number; haveAi: number; missingReal: number; missingAi: number; pendingAi: number; credits: number }
 interface GapProduct { product: string; name: string; combos?: { planned: number; queued: number; review?: number; done?: number }; types: GapRow[]; totals: { toQueueAi: number; credits: number; pendingAi: number }; action: string }
+interface DownloadState { counts: Record<string, number>; notDownloaded: { link: string; state: string; reason: string | null; attempts: number }[] }
 interface Card { id: string; code: string; batch: number; state: string; score: number }
 interface Counts { product: string; all: string; meaningful: string; noRepeat: string; limiting: { type: string; label: string; have: number }[] }
 interface Gap { settings?: { targetVideos: number; aiSharePct: number; seriesSize?: number }; products: GapProduct[] }
@@ -40,6 +41,7 @@ const POLL_MS = 15000; // تقني: كل كم ثانية نحدّث اللوحة
 const RECENT = 10; // تقني: كم شغلة بنعرض بالقائمة الأخيرة
 const GAP_FULL_EVERY = 8; // تقني: كل كم تحديث نجيب «الناقص» لكل المنتجات (بين هيك المنتج المعروض بس)
 const CARDS_SHOWN = 60; // تقني: كم بطاقة فيديو بنعرض (الأحدث أول، بلا الملغية)
+const DL_SHOWN = 10; // تقني: كم رابط «ما نزل» بنعرض
 const HAND_SHOWN = 30; // تقني: كم شغلة «بدّها إيد» بنعرض
 
 const thousands = (v: string): string => v.replace(/\B(?=(\d{3})+(?!\d))/g, ','); // أرقام غربية بفواصل الآلاف (نص BigInt)
@@ -67,6 +69,7 @@ export function buildBoardPanel(): BoardPanel {
   let active = false;
   let summary: Record<string, number> = {};
   let hand: Job[] = [];
+  let dl: DownloadState | null = null;
   let recent: Job[] = [];
   let keys: RoleKey[] = [];
   let pieces: PieceSummary | null = null;
@@ -96,7 +99,7 @@ export function buildBoardPanel(): BoardPanel {
     const single = gap !== null && gapProduct !== '' && gapPolls % GAP_FULL_EVERY !== 0; // كل كم تحديث نجيب كل المنتجات (منتج جديد أو انحذف)
     gapPolls += 1;
     const guess = gapProduct || gap?.products[0]?.product || '';
-    const [s, h, r, k, pc, gp, cd] = await Promise.all([
+    const [s, h, r, k, pc, gp, cd, dw] = await Promise.all([
       call<{ summary: Record<string, number> }>('GET', '/api/jobs/summary'),
       call<{ jobs: Job[] }>('GET', `/api/jobs?status=needs_hand&limit=${HAND_SHOWN}`),
       call<{ jobs: Job[] }>('GET', `/api/jobs?limit=${RECENT}`),
@@ -104,10 +107,12 @@ export function buildBoardPanel(): BoardPanel {
       call<PieceSummary>('GET', '/api/pieces/summary'),
       call<Gap>('GET', single ? `/api/pieces/gap?product=${encodeURIComponent(gapProduct)}` : '/api/pieces/gap'), // أول مرة كل المنتجات، وبعدها المنتج المعروض بس
       guess ? cardsFor(guess) : Promise.resolve(null), // البطاقات والأعداد بنفس الدفعة (مش بعدها)
+      call<DownloadState>('GET', '/api/jobs/downloads'),
     ]);
     failedLoad = !(s.body && h.body && r.body && k.body && pc.body && gp.body);
     if (s.body) summary = s.body.summary;
     if (h.body) hand = h.body.jobs;
+    if (dw.body) dl = dw.body;
     if (r.body) recent = r.body.jobs;
     if (k.body) keys = k.body.keys;
     if (pc.body) pieces = pc.body;
@@ -136,10 +141,28 @@ export function buildBoardPanel(): BoardPanel {
 
   function render(): void {
     if (!active || typing()) return;
-    body.replaceChildren(el('p', { class: 'hint', text: T.board.help }), ...(failedLoad ? [el('p', { class: 'hint warn', role: 'status', text: T.board.loadFailed })] : []), countsBox(), handBox(), piecesBox(), gapBox(), keysBox(), setupBox(), recentBox());
+    body.replaceChildren(el('p', { class: 'hint', text: T.board.help }), ...(failedLoad ? [el('p', { class: 'hint warn', role: 'status', text: T.board.loadFailed })] : []), countsBox(), downloadsBox(), handBox(), piecesBox(), gapBox(), keysBox(), setupBox(), recentBox());
   }
 
   const countsBox = (): HTMLElement => el('p', { class: 'hint', text: Object.entries(T.board.counts).map(([k, v]) => `${v} ${summary[k] ?? 0}`).join(' · ') });
+
+  /** حالة تنزيل الروابط، و«ما نزلوا» بسببهم (ولا رابط بيضيع ساكت). */
+  function downloadsBox(): HTMLElement {
+    const D = T.board.downloads;
+    const box = el('div', { class: 'conn-src' }, el('h4', { text: D.title }));
+    if (!dl) {
+      box.append(el('p', { class: 'hint', text: D.none }));
+      return box;
+    }
+    box.append(el('p', { class: 'hint', text: Object.entries(D.states).map(([k, v]) => `${v} ${dl?.counts[k] ?? 0}`).join(' · ') }));
+    if (dl.notDownloaded.length) {
+      box.append(el('p', { class: 'hint warn', text: D.failedTitle(dl.notDownloaded.length) }));
+      const ul = el('ul', { class: 'conn-unlinked' });
+      for (const l of dl.notDownloaded.slice(0, DL_SHOWN)) ul.append(el('li', { text: `${l.link} — ${D.states[l.state] ?? l.state}${l.reason ? `: ${l.reason}` : ''}` }));
+      box.append(ul);
+    }
+    return box;
+  }
 
   function handBox(): HTMLElement {
     const box = el('div', { class: 'conn-src' }, el('h4', { text: `${T.board.handTitle}${hand.length ? ` (${hand.length})` : ''}` }));

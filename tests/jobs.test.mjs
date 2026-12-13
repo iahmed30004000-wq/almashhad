@@ -573,6 +573,30 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     await expect(pool.query("INSERT INTO job (type, role, put_by, drive_url) VALUES ('music', 'hermes', 't', 'javascript:alert(1)')")).rejects.toThrow();
   });
 
+  it('حالة تنزيل كل رابط: آخر شغلة إلو، و«ما نزلوا» بتجمع الفاشل والعالق والملغي (ولا رابط بيضيع ساكت)', async () => {
+    await reset();
+    for (const code of ['L1', 'L2', 'L3', 'L4', 'L5']) await jobs.put({ type: 'download', ref: code, payload: { source: code } }, 'test');
+    const take = async () => (await tool(hermes, 'take_work', { types: ['download'] })).v;
+    const a = await take(); // L1: نزل
+    expect((await tool(hermes, 'finish_work', { id: a.id, drive_url: DRIVE })).v.status).toBe('done');
+    const b = await take(); // L2: فشل بسبب
+    await tool(hermes, 'fail_work', { id: b.id, reason: 'المنصة رفضت التنزيل' });
+    const c = await take(); // L3: عم ينزل
+    expect(c.status).toBe('running');
+    await jobs.cancel((await take()).id, 'test'); // L4: انلغى
+    const r = (await j('GET', '/api/jobs/downloads', { token: claude })).body;
+    const st = Object.fromEntries(r.links.map((l) => [l.link, l.state]));
+    expect(st).toEqual({ L1: 'done', L2: 'failed', L3: 'running', L4: 'canceled', L5: 'queued' });
+    expect(r.counts).toMatchObject({ done: 1, failed: 1, running: 1, canceled: 1, queued: 1 });
+    expect(r.notDownloaded.map((l) => l.link).sort()).toEqual(['L2', 'L4']);
+    expect(r.notDownloaded.find((l) => l.link === 'L2').reason).toBe('المنصة رفضت التنزيل');
+    // محاولة تانية (Claude بياخد الفاشل) بتغيّر حالته: آخر شغلة هي اللي بتحسب
+    const retry = (await tool(claude, 'take_work', { types: ['download'] })).v;
+    expect(retry).toMatchObject({ viaFallback: true });
+    expect((await j('GET', '/api/jobs/downloads')).body.links.find((l) => l.link === 'L2').state).toBe('running');
+    expect((await j('GET', '/api/jobs/downloads', { token: hermes })).status).toBe(403);
+  });
+
   // آخر اختبار: بيرسل إشعارات، وما بيعتمد على حدّها (5 بالدقيقة) ولا بيشغل غيره
   it('قاعدة أحمد: كل نوع إله منفّذ واحد (هيرمز أو Claude)، وشغل هيرمز بديله Claude: الفاشل والعالق بيروح لطابور Claude', async () => {
     await reset();

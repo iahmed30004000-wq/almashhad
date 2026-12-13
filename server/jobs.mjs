@@ -327,6 +327,25 @@ export function createJobs({ pool, settings, types, notify = null }) {
       const rows = (await pool.query('SELECT * FROM job WHERE ($1::text IS NULL OR status = $1) AND ($2::text IS NULL OR type = $2) ORDER BY put_at DESC, id LIMIT $3', [status || null, type || null, n])).rows;
       return rows.map((r) => view(r, { full: true }));
     },
+    /**
+     * حالة تنزيل كل رابط (من آخر شغلة `download` إلو: payload.source = كود الرابط): بالطابور · عم ينزل · نزل · فشل (ومعه السبب) · بدّه إيد (علق) · انلغى.
+     * «ما نزلوا» = اللي آخر شغلة إلهم فشلت أو علقت أو انلغت (ولا رابط بيضيع ساكت). الفاشل بياخده Claude تلقائياً كمحاولة تانية (قاعدة أحمد).
+     */
+    async downloads({ limit } = {}) {
+      const n = Number.isFinite(limit) ? Math.min(Math.max(limit, 1), MAX_LIST) : MAX_LIST;
+      const rows = (
+        await pool.query(
+          "SELECT * FROM (SELECT DISTINCT ON (payload->>'source') payload->>'source' AS link, id, status, hand_kind, hand_reason, attempts, put_at, finished_at FROM job WHERE type = 'download' AND payload ? 'source' ORDER BY payload->>'source', put_at DESC, id) l ORDER BY put_at DESC LIMIT $1",
+          [n],
+        )
+      ).rows;
+      const stateOf = (r) => (r.status === 'done' ? 'done' : r.status === 'running' ? 'running' : r.status === 'queued' ? 'queued' : r.status === 'canceled' ? 'canceled' : r.hand_kind === 'stuck' ? 'stuck' : 'failed');
+      const links = rows.map((r) => ({ link: r.link, state: stateOf(r), reason: r.status === 'needs_hand' && r.hand_kind === 'failed' ? (r.hand_reason ?? null) : null, attempts: r.attempts, jobId: r.id, at: r.finished_at ?? r.put_at }));
+      const counts = { queued: 0, running: 0, done: 0, failed: 0, stuck: 0, canceled: 0 };
+      for (const l of links) counts[l.state] += 1;
+      return { counts, notDownloaded: links.filter((l) => l.state === 'failed' || l.state === 'stuck' || l.state === 'canceled'), links };
+    },
+
     /** عدّادات: المفتوحة (منتظرة/شغّالة/بدّها إيد) من فهرسها، و«خلصت» لآخر 24 ساعة بس (ما بنعدّ التاريخ كله كل 15 ثانية) */
     async summary() {
       const open = (await pool.query("SELECT status, count(*)::int AS n FROM job WHERE status IN ('queued','running','needs_hand') GROUP BY status")).rows;
