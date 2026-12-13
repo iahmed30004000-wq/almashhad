@@ -89,19 +89,24 @@ class _GapTabState extends ConsumerState<_GapTab> {
       builder: (context, data) {
         if (data.products.isEmpty) return [EmptyView(message: S.boardGapNone, icon: Icons.inventory_2_outlined)];
         final product = data.products.firstWhere((p) => p.code == _picked, orElse: () => data.products.first);
+        final extra = data.truncated ? [Padding(padding: const EdgeInsets.only(top: 8), child: Text(S.phoneBankTruncated, style: const TextStyle(color: MashhadColors.gold, fontSize: 13)))] : const <Widget>[];
         final target = data.settings.targetVideos;
         final ai = data.settings.aiSharePct;
         return [
-          SizedBox(
-            height: 44,
-            child: ListView(scrollDirection: Axis.horizontal, children: [
-              for (final p in data.products)
-                Padding(
-                  padding: const EdgeInsetsDirectional.only(end: 8),
-                  child: ChoiceChip(label: Text(p.title), selected: p.code == product.code, onSelected: (_) => setState(() => _picked = p.code)),
-                ),
-            ]),
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 52),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(children: [
+                for (final p in data.products)
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(end: 8),
+                    child: ChoiceChip(label: Text(p.title), selected: p.code == product.code, onSelected: (_) => setState(() => _picked = p.code)),
+                  ),
+              ]),
+            ),
           ),
+          ...extra,
           if (target != null && ai != null)
             Padding(
               padding: const EdgeInsets.only(top: 10),
@@ -171,9 +176,9 @@ class _ListTab extends ConsumerWidget {
     final sources = feed.data?.sources ?? bank?.summary.sources ?? const <String, String>{};
     void setFilter(PieceFilter f) => ref.read(pieceFilterProvider.notifier).set(f);
     final header = <Widget>[
-      SizedBox(
-        height: 48,
-        child: ListView(scrollDirection: Axis.horizontal, children: [
+      ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52),
+        child: SingleChildScrollView(scrollDirection: Axis.horizontal, child: Row(children: [
           _FilterMenu(
             label: filter.product == null ? S.phoneAllProducts : (filter.product == '_general' ? S.general : (bank?.nameOf(filter.product!) ?? filter.product!)),
             active: filter.product != null,
@@ -192,8 +197,9 @@ class _ListTab extends ConsumerWidget {
             options: {null: S.phoneAnySource, ...sources},
             onPick: (v) => setFilter(v == null ? filter.copyWith(clearSource: true) : filter.copyWith(source: v)),
           ),
-        ]),
+        ])),
       ),
+      if (feed.loading && feed.hasData) LinearProgressIndicator(minHeight: 2, semanticsLabel: S.phoneLoading),
     ];
     return FeedView<PiecesData>(
       feed: feed,
@@ -204,9 +210,11 @@ class _ListTab extends ConsumerWidget {
         if (data.pieces.isEmpty) return [EmptyView(message: S.boardPiecesNone, icon: Icons.inventory_2_outlined)];
         final now = DateTime.now();
         return [
+          if (data.pieces.length >= pieceLimit)
+            Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(S.phoneBankNewestOnly, style: const TextStyle(color: MashhadColors.dim, fontSize: 12))),
           for (final p in data.pieces)
             Padding(
-              key: ValueKey(p.id),
+              key: ValueKey(p.id.isEmpty ? p.code : p.id),
               padding: const EdgeInsets.only(bottom: 8),
               child: Material(
                 color: MashhadSurface.card,
@@ -227,7 +235,7 @@ class _ListTab extends ConsumerWidget {
                       Text(p.code, textDirection: TextDirection.ltr, style: const TextStyle(color: MashhadColors.cyan, fontWeight: FontWeight.w700)),
                       if (p.clean == false) ...[
                         const SizedBox(width: 8),
-                        const Icon(Icons.block, size: 16, color: MashhadColors.red),
+                        Icon(Icons.block, size: 16, color: MashhadColors.red, semanticLabel: S.phoneBankPieceCleanNo),
                       ],
                     ]),
                   ),
@@ -246,15 +254,18 @@ class _FilterMenu extends StatelessWidget {
 
   final String label;
   final bool active;
+  /// `null` key = «all». A popup menu cannot return null (it means «dismissed»), so «all» travels as [_all].
   final Map<String?, String> options;
   final void Function(String? value) onPick;
+
+  static const String _all = '\u0000all';
 
   @override
   Widget build(BuildContext context) => Padding(
         padding: const EdgeInsetsDirectional.only(end: 8),
-        child: PopupMenuButton<String?>(
-          onSelected: onPick,
-          itemBuilder: (context) => [for (final e in options.entries) PopupMenuItem<String?>(value: e.key, child: Text(e.value))],
+        child: PopupMenuButton<String>(
+          onSelected: (v) => onPick(v == _all ? null : v),
+          itemBuilder: (context) => [for (final e in options.entries) PopupMenuItem<String>(value: e.key ?? _all, child: Text(e.value))],
           child: Chip(
             label: Text(label),
             avatar: Icon(Icons.arrow_drop_down, color: active ? MashhadColors.cyan : MashhadColors.dim),

@@ -486,8 +486,8 @@ abstract final class S {
   static const String phoneBankTabsReady = 'الجاهز';
   static const String phoneBankTabsGap = 'الناقص';
   static const String phoneBankTabsList = 'القطع';
-  static const String phoneBankNoGap = 'ما في منتجات لسا.';
   static const String phoneBankTruncated = 'في منتجات أكتر من اللي انعرض';
+  static const String phoneBankNewestOnly = 'بنعرض الأحدث بس؛ الباقي بالفلاتر';
   static const String phoneBankPieceCode = 'الرقم';
   static const String phoneBankPieceDescription = 'الوصف';
   static const String phoneBankPieceShot = 'وصف اللقطة';
