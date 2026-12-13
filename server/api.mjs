@@ -166,6 +166,7 @@ export async function route({ method, path, query, principal, body, settings, to
     const extra = [...query.keys()].find((k) => !['doer', 'since', 'cursor'].includes(k));
     if (extra !== undefined || query.getAll('doer').length > 1 || query.getAll('since').length > 1 || query.getAll('cursor').length > 1) return fail(400, 'bad_request');
     try {
+      await ready.throttle(principal.name);
       return { status: 200, body: await ready.read({ doer: query.get('doer'), since: query.get('since'), cursor: query.get('cursor') }) };
     } catch (e) {
       if (e.status) return fail(e.status, e.message);

@@ -328,7 +328,11 @@ export async function startFromEnv(env = process.env) {
   for (const [kind, list] of Object.entries(readyTypes.kinds)) {
     if (!['clip', 'hook', 'voice'].includes(kind) || !list.every((t) => Object.hasOwn(pieceTypes.types, t))) throw new Error(`readytypes.json: نوع قطعة مش معروف بـ${kind}`);
   }
-  const ready = createReady({ pool, types: readyTypes, pieceTypes });
+  if (!Number.isInteger(readyTypes.pageSize) || readyTypes.pageSize < 1 || !Array.isArray(readyTypes.videoStates) || !readyTypes.videoStates.every((x) => typeof x === 'string') || !pieceTypes.video || typeof pieceTypes.video.prefix !== 'string' || !Number.isInteger(pieceTypes.video.digits)) throw new Error('readytypes.json: حجم الصفحة أو حالات الفيديو أو ترقيم الفيديو غلط');
+  for (const [name, d] of Object.entries(readyTypes.doers)) {
+    if (!Array.isArray(d.tokens) || !d.tokens.every((n) => typeof n === 'string' && n)) throw new Error(`readytypes.json: المنفّذ ${name} بدون أسماء مفاتيح`);
+  }
+  const ready = createReady({ pool, types: readyTypes, pieceTypes, settings });
   const mcp = createMcp({ jobs, pieces, bank, version, roles: types.roles });
   for (const r of Object.values(types.roles)) {
     if (![r.scope, ...(r.key?.scopes ?? [])].every((s) => SCOPES.includes(s))) throw new Error(`jobtypes.json: صلاحية دور مش معروفة (${r.scope})`);

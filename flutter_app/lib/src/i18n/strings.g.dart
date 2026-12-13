@@ -291,6 +291,7 @@ abstract final class S {
   static const String serverLabelsAuthMaxFailsPerIp = 'محاولات دخول فاشلة قبل الإيقاف (لكل عنوان)';
   static const String serverLabelsAuthMaxFailsPerEmail = 'محاولات دخول فاشلة قبل الإيقاف (لكل إيميل)';
   static const String serverLabelsAuthWindowMinutes = 'نافذة العدّ (دقايق)';
+  static const String serverLabelsReadyCallsPerMinute = 'حد نداءات باب «جاهز» بالدقيقة لكل مفتاح';
   static const String serverLabelsSyncLookbackDays = 'سحب نتائج الإعلانات: كم يوم لورا بكل مرة';
   static const String serverLabelsJobsStuckMinutes = 'لوحة الشغل: شغلة شغّالة بلا نبضة كم دقيقة قبل ما تصير «بدّه إيد»';
   static const String serverLabelsBankTargetVideos = 'البنك: هدف عدد الفيديوهات لكل منتج';

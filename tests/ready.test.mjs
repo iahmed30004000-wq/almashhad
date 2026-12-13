@@ -25,7 +25,7 @@ describe('since (دالة نقية)', () => {
 });
 
 describe.skipIf(!DB)('باب جاهز على قاعدة', () => {
-  let pool, server, base, cookie, key, keyNoScope;
+  let pool, server, base, cookie, key, keyNoScope, settings;
   const get = async (path, { token = key, cookieAuth = false, headers = {} } = {}) => {
     const r = await fetch(base + path, { headers: { ...(cookieAuth ? { cookie } : token ? { authorization: `Bearer ${token}` } : {}), ...headers }, redirect: 'manual' });
     return { status: r.status, cache: r.headers.get('cache-control'), body: await r.json().catch(() => null) };
@@ -74,7 +74,8 @@ describe.skipIf(!DB)('باب جاهز على قاعدة', () => {
     pool = dbmod.createPool(DB);
     await pool.query('DROP SCHEMA public CASCADE; CREATE SCHEMA public');
     await dbmod.migrate(pool);
-    const settings = createSettings({ pool, ttlMs: 0 });
+    settings = createSettings({ pool, ttlMs: 0 });
+    await settings.set('ready.callsPerMinute', 600, 'test'); // الاختبارات بتنادي كتير: الحد الحقيقي بيتجرّب باختبار لحاله
     const auth = createAuth({ pool, config, settings });
     await auth.setOwner(EMAIL, PASSWORD);
     const readyTypes = JSON.parse(await readFile(new URL('../server/readytypes.json', import.meta.url), 'utf8'));
@@ -84,7 +85,7 @@ describe.skipIf(!DB)('باب جاهز على قاعدة', () => {
     const vault = createVault({ pool, secret: 'z'.repeat(40) });
     const google = { check: async () => ({ files: [] }), rows: async () => [], meta: async () => ({}), tabs: async () => [], invalidate() {} };
     // صفحة بحجم 3 عشان نمتحن المؤشر بدون مئات الصفوف
-    const ready = createReady({ pool, types: { ...readyTypes, pageSize: 3 }, pieceTypes });
+    const ready = createReady({ pool, types: { ...readyTypes, pageSize: 3 }, pieceTypes, settings });
     server = srvmod.createApp({ auth, pool, settings, tokens, links, vault, google, importer: createImporter({ pool, google, links }), adsync: createAdSync({ pool, vault, settings }), ready });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${server.address().port}`;
@@ -174,6 +175,59 @@ describe.skipIf(!DB)('باب جاهز على قاعدة', () => {
     // مؤشر من منفّذ تاني أو since تاني: مرفوض
     expect((await get(`/api/v1/mashhad/ready?doer=claude&since=2026-01-01&cursor=${first.nextCursor}`)).status).toBe(400);
     expect((await get(`/api/v1/mashhad/ready?doer=hermes&since=2026-02-01&cursor=${first.nextCursor}`)).status).toBe(400);
+  });
+
+  it('رتبة 1000 وفوق ما بتنقص ولا بتتصادم مع 100، والسيناريو برمز مش من المنتج أو بمرجع غريب ما بيطلع', async () => {
+    const p2 = (await pool.query("INSERT INTO product (code, name, kind) VALUES ('RNK02', 'منتج ثاني', 'exact') RETURNING id")).rows[0].id;
+    for (const rank of [100, 1000]) {
+      const mj = await job('montage', `combo-RNK02-${rank}`, claude, 40 + (rank === 1000 ? 1 : 0));
+      await pool.query("INSERT INTO combo (product_id, recipe_key, rank, batch, score, state, job_id, made_by) VALUES ($1, $2, $3, 1, 50, 'done', $4, 'test')", [p2, String(rank).padEnd(64, 'c'), rank, mj]);
+    }
+    const aj = await job('scenario', 'Ahmad-Khalil', claude, 42); // اسم شخص كمرجع: ما بيطلع
+    await pool.query("INSERT INTO scenario_text (job_id, product_id, body) VALUES ($1, $2, 'نص')", [aj, p2]);
+    const items = await drain('claude', at(40));
+    expect(items.map((i) => i.number)).toEqual(['RNK02_V100', 'RNK02_V1000']);
+  });
+
+  it('صفوف بنفس اللحظة عبر حدود الصفحات: ولا واحد بيضيع ولا بيتكرر، وصفحة كلها صفوف مشالة بتضل بمؤشر', async () => {
+    for (let i = 0; i < 7; i++) await piece(200 + i, 'hook_related', hermes, { min: 60 }); // 7 قطع بنفس الدقيقة، صفحة 3
+    const items = await drain('hermes', at(60));
+    expect(items.length).toBe(7);
+    expect(new Set(items.map((i) => i.number)).size).toBe(7);
+    // صفحة كلها صفوف بتنشال (سيناريو بمرجع مش من المنتج): الصفحة فاضية بس المؤشر بيكمّل للقطعة اللي بعدها
+    for (let i = 0; i < 3; i++) {
+      const sj = await job('scenario', `zzz-${i}`, hermes, 70);
+      await pool.query("INSERT INTO scenario_text (job_id, product_id, body) VALUES ($1, $2, 'نص')", [sj, pid]);
+    }
+    await piece(310, 'hook_related', hermes, { min: 71 });
+    const page = (await get(`/api/v1/mashhad/ready?doer=hermes&since=${encodeURIComponent(at(70))}`)).body;
+    expect(page.items).toEqual([]);
+    expect(typeof page.nextCursor).toBe('string');
+    expect((await drain('hermes', at(70))).length).toBe(1);
+  });
+
+  it('مؤشر مصنوع بإيد (تاريخ مستحيل، حرف NUL، قبل since) = 400 مش 500', async () => {
+    const since = '2026-01-01';
+    const sinceIso = parseSince(since);
+    const mk = (o) => Buffer.from(JSON.stringify({ d: 'hermes', s: sinceIso, t: '2026-12-01T10:00:00.000000Z', o: 1, k: 'abc', ...o })).toString('base64url');
+    for (const o of [{ t: '9999-99-99T99:99:99.000000Z' }, { k: 'a\u0000b' }, { k: 'a b' }, { t: '2025-01-01T00:00:00.000000Z' }, { o: 99 }, { t: '2026-12-01T10:00Z' }]) {
+      expect((await get(`/api/v1/mashhad/ready?doer=hermes&since=${since}&cursor=${mk(o)}`)).status, JSON.stringify(o)).toBe(400);
+    }
+    expect((await get(`/api/v1/mashhad/ready?doer=hermes&since=${since}&cursor=${mk({})}`)).status).toBe(200);
+  });
+
+  it('حد النداءات بالدقيقة لكل مفتاح (إعداد): بعده 429، والمفتاح التاني ما بيتأثر', async () => {
+    await settings.set('ready.callsPerMinute', 3, 'test');
+    try {
+      const t = (await j('POST', '/api/tokens', { name: 'limited', scopes: ['ready:read'] })).body.token;
+      const codes = [];
+      for (let i = 0; i < 5; i++) codes.push((await get('/api/v1/mashhad/ready?doer=hermes&since=2027-01-01', { token: t })).status);
+      expect(codes).toEqual([200, 200, 200, 429, 429]);
+      const other = (await j('POST', '/api/tokens', { name: 'unlimited-other', scopes: ['ready:read'] })).body.token;
+      expect((await get('/api/v1/mashhad/ready?doer=hermes&since=2027-01-01', { token: other })).status).toBe(200);
+    } finally {
+      await settings.set('ready.callsPerMinute', 600, 'test');
+    }
   });
 
   it('المفتاح الملغى بيوقف الباب فوراً', async () => {

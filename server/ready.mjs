@@ -6,8 +6,12 @@ const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
 const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,6})?)?(Z|[+-]\d{2}:\d{2})$/;
 const ZONE = 'Asia/Amman'; // تقني: يوم since بتوقيت عمّان (مثل باقي أبواب الميديا باير)
 const MAX_CURSOR = 300; // تقني: طول المؤشر الأقصى
+const ORD_SCENARIO = 3; // تقني: رقم نوع السيناريو بتيار الصفوف
 const MAX_ORD = 9; // تقني: أكبر رقم نوع بتيار الصفوف (1 قطعة · 2 فيديو · 3 سيناريو)
 const MAX_KEY = 100; // تقني: أطول معرّف بالمؤشر (uuid أو مرجع شغلة)
+const KEY_SHAPE = /^[A-Za-z0-9._-]+$/; // تقني: شكل المعرّف بالمؤشر (uuid أو مرجع شغلة)
+const WINDOW_MS = 60_000; // تقني: نافذة حد النداءات (دقيقة)
+const MAX_TRACKED = 200; // تقني: أكبر عدد مفاتيح بذاكرة الحد قبل ما ننظّفها
 
 const bad = (message = 'bad_request') => Object.assign(new Error(message), { status: 400 });
 const likeEscape = (s) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
@@ -41,12 +45,12 @@ function decodeCursor(raw, doer, since) {
   } catch {
     throw bad();
   }
-  const ok = c && typeof c === 'object' && c.d === doer && c.s === since && typeof c.t === 'string' && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(c.t) && Number.isInteger(c.o) && c.o >= 0 && c.o <= MAX_ORD && typeof c.k === 'string' && c.k.length <= MAX_KEY;
+  const ok = c && typeof c === 'object' && c.d === doer && c.s === since && typeof c.t === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(c.t) && Number.isFinite(Date.parse(c.t)) && Date.parse(c.t) >= Date.parse(since) && Number.isInteger(c.o) && c.o >= 0 && c.o <= MAX_ORD && typeof c.k === 'string' && c.k.length <= MAX_KEY && KEY_SHAPE.test(c.k);
   if (!ok) throw bad();
   return c;
 }
 
-export function createReady({ pool, types, pieceTypes }) {
+export function createReady({ pool, types, pieceTypes, settings, now = Date.now }) {
   const doers = types.doers ?? {};
   const kindOfType = new Map();
   for (const [kind, list] of Object.entries(types.kinds ?? {})) for (const t of list) if (pieceTypes.types[t]) kindOfType.set(t, kind);
@@ -54,9 +58,23 @@ export function createReady({ pool, types, pieceTypes }) {
   const video = pieceTypes.video;
   const pageSize = types.pageSize;
   const videoStates = types.videoStates;
+  const calls = new Map(); // اسم المفتاح ← أوقات نداءاته الأخيرة (ذاكرة، بتنمسح مع الإقلاع)
 
   return {
     SCHEMA,
+    /** حد النداءات بالدقيقة لكل مفتاح (إعداد ready.callsPerMinute): بيرمي 429 لما يتعدّى. */
+    async throttle(who) {
+      const limit = Number(await settings.get('ready.callsPerMinute'));
+      const t = now();
+      const recent = (calls.get(who) ?? []).filter((x) => t - x < WINDOW_MS);
+      if (recent.length >= limit) {
+        calls.set(who, recent);
+        throw Object.assign(new Error('throttled'), { status: 429 });
+      }
+      recent.push(t);
+      calls.set(who, recent);
+      if (calls.size > MAX_TRACKED) for (const [k, v] of calls) if (!v.some((x) => t - x < WINDOW_MS)) calls.delete(k);
+    },
     doers: () => Object.keys(doers),
     /** doer، since: نص (ضروري)، cursor: نص اختياري. بيرجّع { schema, items, nextCursor } أو بيرمي 400. */
     async read({ doer, since, cursor }) {
@@ -74,7 +92,7 @@ export function createReady({ pool, types, pieceTypes }) {
           FROM piece p JOIN product pr ON pr.id = p.product_id
           WHERE p.state = 'ready' AND p.clean IS NOT FALSE AND p.type = ANY($1::text[]) AND p.made_by LIKE ANY($2::text[])
           UNION ALL
-          SELECT j.finished_at, 2, c.id::text, pr.code || '_' || $3::text || lpad(c.rank::text, $4::int, '0'), NULL, pr.code
+          SELECT j.finished_at, 2, c.id::text, pr.code || '_' || $3::text || CASE WHEN length(c.rank::text) >= $4::int THEN c.rank::text ELSE lpad(c.rank::text, $4::int, '0') END, NULL, pr.code
           FROM combo c JOIN product pr ON pr.id = c.product_id JOIN job j ON j.id = c.job_id
           WHERE c.state = ANY($5::text[]) AND j.status = 'done' AND j.taken_by LIKE ANY($2::text[])
           UNION ALL
@@ -93,7 +111,8 @@ export function createReady({ pool, types, pieceTypes }) {
       const items = [];
       for (const r of page) {
         const kind = r.o === 1 ? kindOfType.get(r.ptype) : r.o === 2 ? 'video' : 'scenario';
-        if (kind && PLAIN.test(r.number) && PLAIN.test(r.product)) items.push({ number: r.number, kind, productCode: r.product }); // العنصر المخالف بيتشال (مش بيفشّل الصفحة)
+        const scenarioOk = r.o !== ORD_SCENARIO || r.number.toLowerCase().startsWith(r.product.toLowerCase()); // مرجع السيناريو نص حر: ما بنطلعه إلا لو بيبدأ برمز المنتج (ما بنطلع اسم ولا معرّف ملف)
+        if (kind && scenarioOk && PLAIN.test(r.number) && PLAIN.test(r.product)) items.push({ number: r.number, kind, productCode: r.product }); // العنصر المخالف بيتشال (مش بيفشّل الصفحة)
       }
       const last = page.at(-1);
       return { schema: SCHEMA, items, nextCursor: more && last ? encodeCursor({ d: doer, s: sinceIso, t: last.ts, o: last.o, k: last.k }) : null };
