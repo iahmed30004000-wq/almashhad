@@ -63,6 +63,19 @@ describe('الخلايا: الناقص «—»، الصفر الحقيقي صف�
     expect(dayOf('yesterday')).toBe('—');
   });
 
+  it('قيمة عدائية: أحرف اتجاه وتحكم بتنشال، الطويل بينقص، المجهول من الجدول ما بيصير دالة', () => {
+    const evil = `RDY\u202E01\u2069\u0000_V1`;
+    expect(cell(evil)).toBe('RDY01_V1');
+    expect(cell('x'.repeat(5000))).toHaveLength(64);
+    expect(cell('\u202E\u2069')).toBe('—');
+    expect(cell({ a: 1 })).toBe('—');
+    expect(cell(['a'])).toBe('—');
+    expect(cell(Number.NaN)).toBe('—');
+    expect(lineOf('videos', { number: evil, status: 'constructor' }).head).not.toMatch(/[\u202A-\u202E]|function/);
+    expect(lineOf('results', { verdict: 'toString', country: '__proto__' }).head).toBe('— · — · __proto__ · toString');
+    expect(noteOf(viewOf('videos', 502, { error: 'constructor' }))).toBe(T.hub.errors.generic);
+  });
+
   it('سطر الفيديو: الحالة بكلمتها والتواريخ الناقصة «—»', () => {
     const l = lineOf('videos', { number: 'RDY01_V001', productCode: 'RDY01', status: 'winner', createdAt: '2026-12-01T10:00:00Z', updatedAt: null });
     expect(l.head).toBe(`${ltr('RDY01_V001')} · ${ltr('RDY01')} · ${T.hub.statuses.winner}`);

@@ -11,20 +11,34 @@ String hubPath(HubDoor d) => d == HubDoor.videos ? '/api/hub/videos' : '/api/hub
 /// Why a door shows no rows, besides «there are none». Each one has its own words; none of them is a failure.
 enum HubNote { unlinked, keyUnreadable, notReady, notBuilt }
 
+const int _maxCell = 64; // the longest value a cell shows (the server cleans too; this is the second wall)
+
+/// Control and text-direction characters (RTL/LTR overrides and isolates) that a value from outside must not carry onto a screen.
+final RegExp _hidden = RegExp(r'[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]');
+
+/// A text from outside, made safe to show: no hidden characters, cut short, and null when nothing is left.
+String? cleanText(Object? v) {
+  final s = strOf(v);
+  if (s == null) return null;
+  final t = s.replaceAll(_hidden, '');
+  if (t.isEmpty) return null;
+  return t.length > _maxCell ? t.substring(0, _maxCell) : t;
+}
+
 /// One row of the video bank or of the test results, only what the screen shows. A missing value stays null: the screen writes «—», never 0.
 class HubRow {
   const HubRow({this.number, this.productCode, this.status, this.createdAt, this.updatedAt, this.country, this.verdict, this.decidedOn, this.basis, this.confirmedOrders});
 
   factory HubRow.fromJson(Map<String, dynamic> j) => HubRow(
-        number: strOf(j['number']),
-        productCode: strOf(j['productCode']),
-        status: strOf(j['status']),
+        number: cleanText(j['number']),
+        productCode: cleanText(j['productCode']),
+        status: cleanText(j['status']),
         createdAt: timeOf(j['createdAt']),
         updatedAt: timeOf(j['updatedAt']),
-        country: strOf(j['country']),
-        verdict: strOf(j['verdict']),
-        decidedOn: strOf(j['decidedOn']),
-        basis: strOf(j['basis']),
+        country: cleanText(j['country']),
+        verdict: cleanText(j['verdict']),
+        decidedOn: cleanText(j['decidedOn']),
+        basis: cleanText(j['basis']),
         confirmedOrders: j['confirmedOrders'] is int ? j['confirmedOrders'] as int : null,
       );
 
@@ -70,7 +84,12 @@ class HubPage {
 }
 
 /// A missing value is «—», never 0 or blank.
-String dash(Object? v) => v == null || (v is String && v.isEmpty) ? S.hubNone : '$v';
+String dash(Object? v) => switch (v) {
+      null => S.hubNone,
+      String() => cleanText(v) ?? S.hubNone,
+      num() => '$v',
+      _ => S.hubNone,
+    };
 
 /// The day of an ISO time, in Western digits; «—» when there is none.
 String dayText(DateTime? t) {

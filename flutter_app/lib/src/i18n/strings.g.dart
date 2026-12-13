@@ -438,7 +438,7 @@ abstract final class S {
   static const String perfDevice = 'الجهاز';
   static const String perfNote = 'ابعت النتيجة المنسوخة لـClaude ليحطها بالمستودع (docs/PERF.md).';
   static const String hubTitle = 'من الميديا باير';
-  static const String hubHelp = 'بنك الفيديو ونتائج التيست من الميديا باير، للقراءة بس. الحكم عندهم للعرض بس: القرار إلك.';
+  static const String hubHelp = 'بنعرض هون بنك الفيديو ونتائج التيست من الميديا باير وما بنعدّل عليهم. الحكم عندهم للعرض بس: القرار إلك.';
   static const String hubVideosTitle = 'بنك الفيديو';
   static const String hubResultsTitle = 'نتائج التيست';
   static const String hubLoading = 'لحظة…';

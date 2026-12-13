@@ -80,6 +80,21 @@ void main() {
       expect(p.nextCursor, isNull);
     });
 
+    test('a hostile value is cleaned: no direction or control characters, cut short, nothing left is «—»', () {
+      final p = HubPage.fromJson(HubDoor.videos, page([
+        {'number': 'RDY\u202E01\u2069_V1', 'productCode': '\u202E\u2069', 'status': 'x' * 5000, 'basis': 'a\u0000b'},
+      ]));
+      expect(p.rows.single.number, 'RDY01_V1');
+      expect(p.rows.single.productCode, isNull);
+      expect(p.rows.single.status, hasLength(64));
+      expect(p.rows.single.basis, 'ab');
+      expect(dash('\u202E\u2069'), '—');
+      expect(dash('x' * 5000), hasLength(64));
+      expect(dash(<String>['a']), '—');
+      expect(dash(0), '0');
+      expect(hubStatusWord('constructor'), 'constructor');
+    });
+
     test('words: known values in the site\'s words, unknown ones as they are, missing «—»', () {
       expect(hubStatusWord('winner'), S.hubStatusesWinner);
       expect(hubStatusWord('future_state'), 'future_state');

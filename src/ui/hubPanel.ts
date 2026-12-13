@@ -24,13 +24,21 @@ const PAGE = 50; // تقني: كم صف بالنداء الواحد (حد الع
 const TIMEOUT_MS = 45000; // تقني: مهلة النداء من الشاشة (الخادم عنده مهلته لحاله)
 const PATHS: Record<HubDoor, string> = { videos: '/api/hub/videos', results: '/api/hub/test-results' };
 
-/** الناقص «—» (مش صفر ولا فاضي). */
-export const cell = (v: unknown): string => (v === null || v === undefined || v === '' ? T.hub.none : String(v));
+const MAX_CELL = 64; // تقني: أطول قيمة بنعرضها بخلية (الخادم بينقّي، وهاد خط دفاع تاني)
+// eslint-disable-next-line no-control-regex -- بنشيل أحرف التحكم وأحرف اتجاه الكتابة (RTL/LTR) من أي قيمة جاية من برّا
+const HIDDEN = /[\u0000-\u001F\u007F-\u009F\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+
+/** الناقص «—» (مش صفر ولا فاضي). نص أو رقم بس؛ بلا أحرف تحكم ولا اتجاه، ومقصوص. */
+export const cell = (v: unknown): string => {
+  if (v === null || v === undefined || v === '' || !(typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)))) return T.hub.none;
+  const t = String(v).replace(HIDDEN, '').slice(0, MAX_CELL);
+  return t === '' ? T.hub.none : t;
+};
 
 /** تاريخ ISO من الميديا باير ← يوم بأرقام غربية؛ غير هيك «—». */
 export const dayOf = (v: unknown): string => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : T.hub.none);
 
-const word = (map: Record<string, string>, v: unknown): string => (typeof v === 'string' && v ? (map[v] ?? v) : T.hub.none);
+const word = (map: Record<string, string>, v: unknown): string => (typeof v === 'string' && v ? (Object.hasOwn(map, v) ? map[v] : cell(v)) : T.hub.none);
 
 /** رد الباب (حالة HTTP وجسمه) ← حالة الشاشة. نقية: الاختبار بيمرّ عليها كل صف. */
 export function viewOf(door: HubDoor, status: number, body: unknown): HubView {
@@ -39,7 +47,7 @@ export function viewOf(door: HubDoor, status: number, body: unknown): HubView {
   if (status === 401) return { kind: 'error', message: T.hub.errors.signedOut };
   if (status !== 200) {
     const code = typeof b.error === 'string' ? b.error : status === 403 ? 'forbidden' : '';
-    return { kind: 'error', message: T.hub.errors[code] ?? T.hub.errors.generic };
+    return { kind: 'error', message: Object.hasOwn(T.hub.errors, code) ? T.hub.errors[code] : T.hub.errors.generic };
   }
   if (b.linked === false) return { kind: 'unlinked', unreadable: b.reason === 'key_unreadable' };
   if (b.available === false) return { kind: 'absent', reason: b.reason === 'not_built' ? 'not_built' : 'not_ready' };
@@ -123,8 +131,8 @@ export function buildHubPanel(): HubPanel {
     if (!more) slot.view = null;
     render();
     const r = await ask(door, cursor);
+    if (mine !== gen || !active) return; // رد قديم: ما بيلمس علم «شغّال» تبع النداء الأحدث
     slot.busy = false;
-    if (mine !== gen || !active) return;
     const next = viewOf(door, r.status, r.body);
     // «كمان» بيزيد على اللي معروض؛ وفشلو بيترك اللي معروض ويقول السبب تحته
     if (more && prev?.kind === 'data') {
