@@ -14,7 +14,7 @@ const realDay = (v) => typeof v === 'string' && DAY.test(v) && !Number.isNaN(Dat
 const CURSOR = /^[A-Za-z0-9_.=-]{1,300}$/; // تقني: المؤشر مبهم، بنمرّره بس لو شكله آمن
 const VIDEO_STATUS = ['bank', 'requested', 'ready', 'uploaded', 'testing', 'winner', 'fatigued', 'dropped'];
 const VERDICTS = ['new', 'running', 'wronged', 'wronged_twice', 'succeeded', 'failed'];
-const COUNTRIES = ['SY', 'JO'];
+const COUNTRY = /^[A-Z]{2}$/; // رمز البلد: حرفين كبار (قائمة البلدان بيانات بالقاعدة مش كود)
 const BASIS = /^owner_rule_v\d{1,4}$/;
 const MAX_LIMIT = 200; // تقني: حد الصفحة بالعقد
 const CACHE_MAX = 50; // تقني: أقصى ردود مخزّنة بالذاكرة
@@ -40,7 +40,7 @@ function queryOf(kind, q) {
     out.set('product', q.product);
   }
   if (q.country !== undefined) {
-    if (!COUNTRIES.includes(String(q.country))) throw bad();
+    if (!COUNTRY.test(String(q.country))) throw bad();
     out.set('country', q.country);
   }
   if (q.since !== undefined) {
@@ -74,7 +74,7 @@ function cleanResult(r) {
   const decidedOn = orNull(r.decidedOn, realDay);
   const basis = orNull(r.basis, (v) => typeof v === 'string' && BASIS.test(v));
   const confirmedOrders = orNull(r.confirmedOrders, (v) => Number.isInteger(v) && v >= 0 && v <= MAX_COUNT);
-  if (![r.number, r.productCode].every((v) => typeof v === 'string' && PLAIN.test(v)) || !COUNTRIES.includes(r.country) || [verdict, decidedOn, basis, confirmedOrders].includes(undefined)) return null;
+  if (![r.number, r.productCode].every((v) => typeof v === 'string' && PLAIN.test(v)) || !(typeof r.country === 'string' && COUNTRY.test(r.country)) || [verdict, decidedOn, basis, confirmedOrders].includes(undefined)) return null;
   return { number: r.number, productCode: r.productCode, country: r.country, verdict, decidedOn, basis, confirmedOrders };
 }
 
@@ -104,14 +104,14 @@ export function createHubRead({ vault, settings, get = httpsGet, now = () => Dat
     return unreadable ? { linked: false, reason: 'key_unreadable' } : { linked: false };
   }
 
-  async function call(kind, q) {
+  async function call(kind, q, { fresh = false } = {}) {
     const params = queryOf(kind, q);
     const t = await target();
     if (!t) return unlinked(); // ما انربط لسا: ساكت، مش خطأ
     const key = `${t.print}|${kind}?${params.toString()}`; // البصمة بالمفتاح: رد مفتاح قديم ما بيدخل كاش جديد حتى لو وصل متأخر
     const ttl = (await settings.get('hub.cacheSeconds')) * MS_PER_SECOND;
     const hit = cache.get(key);
-    if (hit && now() - hit.at < ttl) return hit.body;
+    if (!fresh && hit && now() - hit.at < ttl) return hit.body; // السحب (fresh) بيسأل دايماً: «آخر سحبة» لازم تكون سحبة حقيقية
     if (inflight.has(key)) return inflight.get(key); // نفس الطلب شغّال: بنشاركه بدل نداء ثاني (حدّهم 30 بالدقيقة)
     const run = fetchOnce(kind, params, t, key).finally(() => inflight.delete(key));
     inflight.set(key, run);
@@ -175,7 +175,7 @@ export function createHubRead({ vault, settings, get = httpsGet, now = () => Dat
       const t = await target();
       return t ? { linked: true } : unlinked();
     },
-    videos: (q = {}) => call('videos', q),
-    testResults: (q = {}) => call('results', q),
+    videos: (q = {}, o) => call('videos', q, o),
+    testResults: (q = {}, o) => call('results', q, o),
   };
 }

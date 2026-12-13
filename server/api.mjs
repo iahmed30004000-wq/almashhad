@@ -17,7 +17,7 @@ const fail = (status, error) => ({ status, body: { error } });
 /** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
 const MCP_BODY = 40960; // تقني: حد جسم طلب MCP بالبايت (نص سيناريو 6000 حرف عربي، حتى 6 بايت للحرف لو انهرب)؛ باقي الطلبات 4096
 
-export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp, pieces, bank, ready, hub }) {
+export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp, pieces, bank, ready, hub, hubmirror }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
   // (sessionOnly = الطالب هو جلسة أحمد)
@@ -158,6 +158,27 @@ export async function route({ method, path, query, principal, body, settings, to
       return mcp.parseError(e.status === 413); // JSON-RPC بكل الحالات
     }
     return mcp.handle(msg, principal);
+  }
+  // مرآة الميديا باير بقاعدتنا: البلدان (بيانات)، سحبة هلق، وبنك الفيديو بنتيجة كل بلد. جلسة أحمد بس؛ الحكم للعرض بس.
+  if (hubmirror && (path === '/api/hub/countries' || path === '/api/hub/pull' || path === '/api/hub/bank')) {
+    if (principal.kind !== 'session') return fail(403, 'forbidden');
+    const wants = path === '/api/hub/countries' ? ['GET', 'PUT'] : path === '/api/hub/pull' ? ['POST'] : ['GET'];
+    if (!wants.includes(method)) return fail(405, 'method_not_allowed');
+    try {
+      if (path === '/api/hub/pull') return { status: 200, body: await hubmirror.pull() };
+      if (path === '/api/hub/countries') {
+        if (method === 'GET') return { status: 200, body: { countries: await hubmirror.countries() } };
+        const b = await body(1024 * 8); // تقني: 12 بلد باسمهم بالكتير
+        return { status: 200, body: { countries: await hubmirror.setCountries(b?.countries) } };
+      }
+      const q = Object.fromEntries(query.entries());
+      if ([...query.keys()].length !== Object.keys(q).length) return fail(400, 'bad_request');
+      if (Object.keys(q).some((k) => !['country', 'product', 'limit', 'cursor'].includes(k))) return fail(400, 'bad_request');
+      return { status: 200, body: await hubmirror.bank(q) };
+    } catch (e) {
+      if (e.status) return fail(e.status, e.message);
+      throw e;
+    }
   }
   // قراءة بنك الفيديو ونتائج التيست من الميديا باير (hub-read.v1): جلسة أحمد بس، قراءة بس. الحكم للعرض بس.
   if (hub && (path === '/api/hub/status' || path === '/api/hub/videos' || path === '/api/hub/test-results')) {

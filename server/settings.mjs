@@ -33,6 +33,9 @@ export const DEFS = [
   { key: 'bank.capCta', def: 20, min: 1, max: 1000, sessionOnly: true }, // أقصى استخدام للـCTA
   { key: 'ready.callsPerMinute', def: 30, min: 1, max: 600, sessionOnly: true }, // حد نداءات باب «جاهز» بالدقيقة لكل مفتاح (العقد: 30)
   { key: 'sync.lookbackDays', def: 14, min: 1, max: 180, sessionOnly: true }, // كم يوم لورا بتسحب نتائج الإعلانات بكل مرة (الأرقام بتنضج بعد أيام فبنعيد سحب الأخيرة)
+  { key: 'hub.pullMaxPages', def: 25, min: 1, max: 100, sessionOnly: true }, // أقصى صفحات (200 صف للصفحة) بالسحبة الوحدة لكل باب وبلد؛ لو انقطعت بنكتب «ناقصة»
+  { key: 'hub.cardsPerPage', def: 30, min: 5, max: 200, sessionOnly: true }, // كم فيديو بالصفحة الوحدة على شاشة بنك الميديا باير
+  { key: 'hub.pullHours', def: 24, min: 0, max: 720, sessionOnly: true }, // كل كم ساعة بنسحب من الميديا باير لحالنا (0 = بس لما أحمد يضغط «اسحب هلق»)
   { key: 'hub.cacheSeconds', def: 300, min: 0, max: 3600, sessionOnly: true }, // كم ثانية بنخزّن رد الميديا باير (بنك الفيديو والنتائج) قبل ما نسأل من جديد؛ 0 = كل مرة
 ];
 

@@ -33,13 +33,12 @@ FakeApi emptyApi() => FakeApi()
   ..doors['/api/pieces'] = {'pieces': <Object>[], 'types': <String, Object>{}, 'sources': <String, Object>{}}
   ..doors['/api/pieces/combos'] = {'combos': <Object>[]}
   ..doors['/api/pieces/combos/counts'] = <String, dynamic>{}
-  ..doors['/api/hub/videos'] = {'linked': true, 'available': true, 'items': <Object>[]}
-  ..doors['/api/hub/test-results'] = {'linked': true, 'available': true, 'items': <Object>[]};
+  ..doors['/api/hub/bank'] = {'linked': true, 'countries': <Object>[], 'products': <Object>[], 'pulls': <Object>[], 'items': <Object>[]};
 
 /// Every door fails the way a dead line does.
 FakeApi failingApi() {
   final api = FakeApi();
-  for (final p in ['/api/products', '/api/links', '/api/jobs/downloads', '/api/jobs/summary', '/api/jobs', '/api/pieces/summary', '/api/pieces/gap', '/api/pieces', '/api/pieces/combos', '/api/pieces/combos/counts', '/api/hub/videos', '/api/hub/test-results']) {
+  for (final p in ['/api/products', '/api/links', '/api/jobs/downloads', '/api/jobs/summary', '/api/jobs', '/api/pieces/summary', '/api/pieces/gap', '/api/pieces', '/api/pieces/combos', '/api/pieces/combos/counts', '/api/hub/bank']) {
     api.doors[p] = Err<Map<String, dynamic>>(failure(FailureKind.offline, S.phoneNetOffline));
   }
   return api;
