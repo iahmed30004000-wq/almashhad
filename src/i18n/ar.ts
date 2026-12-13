@@ -193,7 +193,7 @@ export const T = {
       'bank.capIntrusive': 'سقف استخدام اللقطة الدخيلة (بكم فيديو)',
       'bank.capEnding': 'سقف استخدام النهاية (بكم فيديو)',
       'bank.capCta': 'سقف استخدام الـCTA (بكم فيديو)',
-      'jobs.waitingMinutes': 'لوحة الشغل: شغلة منتظرة وما حدا أخدها كم دقيقة قبل ما يوصلك تنبيه (المنفّذ واقف؟)',
+      'jobs.waitingMinutes': 'لوحة الشغل: شغلة منتظرة وما حدا أخدها كم دقيقة قبل ما يوصلك تنبيه وتصير متاحة لClaude (المنفّذ واقف؟)',
     } as Record<string, string>,
   },
   account: { signedInAs: 'مسجّل دخول:', signOut: 'تسجيل الخروج', signOutFailed: 'ما انسجّل الخروج، جرّب كمان مرة' },
