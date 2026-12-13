@@ -147,8 +147,8 @@ export function createAssembler({ pool, jobs, types, config }) {
         const top = (await c.query('SELECT COALESCE(max(rank), 0)::int AS m FROM combo WHERE product_id = $1', [p.id])).rows[0].m;
         const missing = target - have.n;
         if (missing <= 0) return { planned: 0, total: have.n, target, reason: 'target_reached' };
-        // بعد عدد دفعات محكومة بلا ولا ذهبية (إعداد) بنوقف ونسأل أحمد؛ هو بيكمّل بـacknowledge
-        const decided = (await c.query("SELECT count(DISTINCT batch)::int AS n FROM combo WHERE product_id = $1 AND state IN ('done', 'golden', 'closed') AND batch > COALESCE((SELECT max(batch) FROM combo WHERE product_id = $1 AND state = 'golden'), 0)", [p.id])).rows[0].n; // تقني: صفر = ما في ذهبية لسا
+        // بعد عدد دفعات انحكمت كلها (مسكّرة) بلا ولا ذهبية (إعداد) بنوقف ونسأل أحمد؛ هو بيكمّل بـacknowledge. المقارنة بالترتيب (rank) مش برقم الدفعة: حجم السلسلة ممكن يتغيّر.
+        const decided = (await c.query("SELECT count(*)::int AS n FROM (SELECT batch FROM combo WHERE product_id = $1 AND rank > COALESCE((SELECT max(rank) FROM combo WHERE product_id = $1 AND state = 'golden'), 0) GROUP BY batch HAVING bool_and(state IN ('golden', 'closed', 'canceled')) AND bool_or(state = 'closed')) b", [p.id])).rows[0].n; // تقني: صفر = ما في ذهبية لسا
         if (decided >= maxWithout && acknowledge !== true) return { planned: 0, total: have.n, target, reason: 'ask_owner', batchesWithout: decided };
         const want = Math.min(missing, MAX_PLAN_PER_CALL);
         const pools = {};
@@ -229,10 +229,24 @@ export function createAssembler({ pool, jobs, types, config }) {
       if (typeof id !== 'string' || !UUID.test(id)) throw err(NOT_FOUND, 'not_found');
       const to = verdict === 'worked' ? 'golden' : verdict === 'failed' ? 'closed' : null;
       if (to === null) throw err(BAD_INPUT, 'bad_verdict');
-      const r = (await pool.query("UPDATE combo SET state = $2, verdict_at = now(), verdict_by = $3 WHERE id = $1 AND state = 'done' RETURNING id, product_id, rank", [id, to, actor])).rows[0];
-      if (!r) throw err(CONFLICT, 'not_watched'); // لازم يكون «تم» (انشاف) أول
-      await recordEvent(pool, { actor, verb: `combo.${to}`, entity: 'combo', entityId: id, summary: `rank ${r.rank}` });
-      return { id, state: to };
+      const client = await pool.connect();
+      try {
+        await client.query('BEGIN'); // الحكم وسجلّه سوا
+        const r = (await client.query("UPDATE combo SET state = $2, verdict_at = now(), verdict_by = $3 WHERE id = $1 AND state = 'done' RETURNING id, product_id, rank", [id, to, actor])).rows[0];
+        if (!r) {
+          const cur = (await client.query('SELECT state FROM combo WHERE id = $1', [id])).rows[0];
+          if (!cur) throw err(NOT_FOUND, 'not_found');
+          throw err(CONFLICT, cur.state === 'golden' || cur.state === 'closed' ? 'already_judged' : 'not_watched'); // لازم يكون «تم» (انشاف) أول، والحكم مرة وحدة
+        }
+        await recordEvent(client, { actor, verb: `combo.${to}`, entity: 'combo', entityId: id, summary: `rank ${r.rank}` });
+        await client.query('COMMIT');
+        return { id, state: to };
+      } catch (e) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw e;
+      } finally {
+        client.release();
+      }
     },
 
     /** تركيبة وحدة بقطعها بالترتيب (مسار الذهبية مكتوب عليها). */

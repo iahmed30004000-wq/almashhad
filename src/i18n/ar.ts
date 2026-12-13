@@ -78,7 +78,7 @@ export const T = {
       confirm: (n: number) => `تأكيد: ${n} شغلة مونتاج لـClaude`,
       sent: (n: number) => (n ? `انبعت ${n} شغلة مونتاج` : 'ما في شي ينبعت هلق'),
       failed: 'ما اشتغل الطلب، جرّب كمان مرة',
-      errors: { busy: 'في طلب تاني شغّال هلق، استنى شوي', changed: 'الأرقام تغيّرت: راجعها واضغط كمان مرة', expect_required: 'ما اشتغل الطلب، جرّب كمان مرة', not_watched: 'الحكم بعد ما يصير الفيديو «تم»' } as Record<string, string>,
+      errors: { busy: 'في طلب تاني شغّال هلق، استنى شوي', changed: 'الأرقام تغيّرت: راجعها واضغط كمان مرة', expect_required: 'ما اشتغل الطلب، جرّب كمان مرة', not_watched: 'الحكم بعد ما يصير الفيديو «تم»', already_judged: 'الفيديو انحكم عليه من قبل' } as Record<string, string>,
     },
     downloads: {
       title: 'تنزيل الروابط',

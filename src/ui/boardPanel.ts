@@ -264,7 +264,7 @@ export function buildBoardPanel(): BoardPanel {
     plan.addEventListener('click', async () => {
       plan.disabled = true;
       const r = await call<{ planned: number; total: number; reason?: string; error?: string }>('POST', '/api/pieces/combos/plan', { product: cur.product, acknowledge: askOwner === cur.product });
-      askOwner = r.body?.reason === 'ask_owner' ? cur.product : '';
+      askOwner = r.body?.reason === 'ask_owner' || (askOwner === cur.product && r.body?.reason === 'call_limit') ? cur.product : ''; // وبعد التأكيد وحدّ الخطة الوحدة: التأكيد بيضل لحد ما تخلص
       notes.set('gap', r.status === 200 && r.body ? `${A.planned(r.body.planned, r.body.total)}${r.body.reason && A.reasons[r.body.reason] ? ` · ${A.reasons[r.body.reason]}` : ''}` : (A.errors[r.body?.error ?? ''] ?? A.failed));
       void load();
     });
@@ -308,7 +308,7 @@ export function buildBoardPanel(): BoardPanel {
         const card = el('div', { class: 'conn-src' }, el('b', { text: c.code }), el('span', { class: 'hint', text: ` ${A.series(c.batch)} · ${A.states[c.state] ?? c.state}` }));
         if (c.state === 'done') {
           for (const [v, label] of [['worked', A.worked], ['failed', A.failedVerdict]] as const) {
-            const b = el('button', { class: 'ghost', type: 'button', text: label });
+            const b = el('button', { class: 'ghost', type: 'button', text: label, 'aria-label': `${label} ${c.code}` });
             b.addEventListener('click', async () => {
               b.disabled = true;
               const r = await call<{ error?: string }>('POST', `/api/pieces/combos/${c.id}/verdict`, { verdict: v });
