@@ -340,6 +340,37 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     await reset();
   });
 
+  it('منتظرة وما حدا أخدها: Claude بياخدها بعد المدة بس (قاعدة أحمد: أي خطوة عالقة بتنعمل)', async () => {
+    await reset();
+    const p = await jobs.put({ type: 'download', ref: 'V-14' }, 'test'); // هيرمز + بديل Claude
+    const own = await jobs.put({ type: 'voiceover', ref: 'V-15' }, 'test'); // Claude أصلاً
+    await pool.query("UPDATE job SET queued_at = now() - interval '59 minutes' WHERE id = $1", [p.id]);
+    expect((await tool(claude, 'take_work')).v).toMatchObject({ id: own.id, viaFallback: false }); // قبل المدة: بس شغله
+    expect((await tool(claude, 'take_work')).v).toBe('no_work');
+    await pool.query("UPDATE job SET queued_at = now() - interval '61 minutes' WHERE id = $1", [p.id]);
+    const got = (await tool(claude, 'take_work')).v;
+    expect(got).toMatchObject({ id: p.id, viaFallback: true, status: 'running' });
+    expect((await pool.query("SELECT role, taken_by FROM job WHERE id = $1", [p.id])).rows[0].role).toBe('claude');
+    expect((await tool(hermes, 'take_work')).v).toBe('no_work'); // أخدها Claude
+    expect((await pool.query("SELECT summary FROM events WHERE verb = 'job.take' ORDER BY id DESC LIMIT 1")).rows[0].summary).toContain('(fallback, waiting)');
+    // شغل الدور نفسه مش بديل، وبيجي قبل شغل البديل العتيق
+    const mine = await jobs.put({ type: 'download', ref: 'V-17' }, 'test');
+    const old = await jobs.put({ type: 'voiceover', ref: 'V-18' }, 'test');
+    await pool.query("UPDATE job SET queued_at = now() - interval '120 minutes' WHERE id = $1", [mine.id]);
+    expect((await tool(hermes, 'take_work')).v).toMatchObject({ id: mine.id, viaFallback: false });
+    expect((await pool.query("SELECT summary FROM events WHERE verb = 'job.take' ORDER BY id DESC LIMIT 1")).rows[0].summary).not.toContain('(fallback');
+    expect(old.id).toBeTruthy();
+    const old2 = await jobs.put({ type: 'download', ref: 'V-19' }, 'test'); // بديلها Claude وعتيقة، وClaude عنده شغلة أصلية أحدث
+    await pool.query("UPDATE job SET queued_at = now() - interval '200 minutes' WHERE id = $1", [old2.id]);
+    expect((await tool(claude, 'take_work')).v).toMatchObject({ id: old.id, viaFallback: false }); // أصلية أول
+    expect((await tool(claude, 'take_work')).v).toMatchObject({ id: old2.id, viaFallback: true });
+    // شغلة Claude أصلاً ما بيطلع منها بديل لهيرمز
+    const c = await jobs.put({ type: 'clip_check', ref: 'V-16' }, 'test');
+    await pool.query("UPDATE job SET queued_at = now() - interval '300 minutes' WHERE id = $1", [c.id]);
+    expect((await tool(hermes, 'take_work')).v).toBe('no_work');
+    await reset();
+  });
+
   it('إعدادات العلوق: أحمد بس بيغيّرها، والتغيير بيطبّق فوراً', async () => {
     expect((await j('PUT', '/api/settings/jobs.stuckMinutes', { token: claude, body: { value: 1 } })).status).toBe(403);
     expect((await j('PUT', '/api/settings/jobs.stuckMinutes', { body: { value: 5 } })).status).toBe(200);
