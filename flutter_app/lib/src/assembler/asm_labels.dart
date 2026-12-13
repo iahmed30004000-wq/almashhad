@@ -31,7 +31,7 @@ String comboErrorWord(ApiFailure f) => switch (f.code) {
       'already_judged' => S.boardAssemblerErrorsAlreadyJudged,
       'busy' => S.boardAssemblerErrorsBusy,
       'changed' => S.boardAssemblerErrorsChanged,
-      'not_found' => S.boardErrorsNotFound,
+      'not_found' => S.phoneAsmGone,
       'forbidden' => S.boardErrorsForbidden,
       _ => S.boardAssemblerFailed,
     };

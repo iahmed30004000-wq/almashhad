@@ -41,7 +41,8 @@ class _ComboBody extends ConsumerWidget {
       children: [
         Row(children: [
           Expanded(child: Text(card.code, textDirection: TextDirection.ltr, style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700, color: MashhadColors.cyan))),
-          StatusChip(text: comboStateWord(card.state), color: comboStateColor(card.state)),
+          const SizedBox(width: 8),
+            Flexible(child: StatusChip(text: comboStateWord(card.state), color: comboStateColor(card.state))),
         ]),
         Text('${S.phoneAsmSeries} ${card.batch}', style: const TextStyle(color: MashhadColors.dim)),
         const SizedBox(height: 14),
@@ -61,7 +62,7 @@ class _ComboBody extends ConsumerWidget {
                         padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
                         decoration: BoxDecoration(color: MashhadSurface.card, border: Border.all(color: MashhadColors.line), borderRadius: BorderRadius.circular(12)),
                         child: Row(children: [
-                          SizedBox(width: 26, child: Text('${p.pos}', style: const TextStyle(color: MashhadColors.dim, fontWeight: FontWeight.w700))),
+                          ConstrainedBox(constraints: const BoxConstraints(minWidth: 26), child: Text('${p.pos}', style: const TextStyle(color: MashhadColors.dim, fontWeight: FontWeight.w700))),
                           Expanded(
                             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                               Text(p.label, style: const TextStyle(fontWeight: FontWeight.w600)),

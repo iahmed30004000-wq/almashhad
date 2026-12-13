@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../auth/session.dart';
 import '../bank/bank_state.dart';
 import '../data/feed.dart';
 import '../net/api_result.dart';
@@ -36,7 +37,8 @@ Future<ApiFailure?> judge(Reader read, String product, String id, Verdict verdic
 
 Future<ApiFailure?> _act(Reader read, String product, String path, Map<String, Object?> body) async {
   final r = await sendDoor(read, path, body);
-  if (!(r is Err<Map<String, dynamic>> && r.failure.signedOut)) {
+  // not after a sign-out (the providers would be built again for nobody); a 401 on the write is that sign-out
+  if (read(sessionProvider).gate == Gate.inside && !(r is Err<Map<String, dynamic>> && r.failure.signedOut)) {
     await Future.wait([read(asmProvider(product).notifier).load(), read(bankProvider.notifier).load()]);
   }
   return switch (r) { Ok() => null, Err(:final failure) => failure };

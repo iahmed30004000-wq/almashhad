@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mashhad/src/app.dart';
 import 'package:mashhad/src/assembler/asm_data.dart';
+import 'package:mashhad/src/assembler/asm_state.dart';
+import 'package:mashhad/src/auth/session.dart';
+import 'package:mashhad/src/bank/bank_state.dart';
 import 'package:mashhad/src/config/app_config.dart';
 import 'package:mashhad/src/i18n/strings.g.dart';
 import 'package:mashhad/src/net/api_result.dart';
@@ -167,5 +172,97 @@ void main() {
       ..doors['/api/pieces/gap'] = {'products': <Object>[]};
     await openAsm(tester, api);
     expect(find.text(S.boardGapNone), findsOneWidget);
+  });
+
+  testWidgets('an id is encoded in the path of the write', (tester) async {
+    final api = asmApi([card('a/b%c', 1, 'review')]);
+    api.doors['POST /api/pieces/combos/a%2Fb%25c/watched'] = {'id': 'x', 'state': 'done'};
+    await openAsm(tester, api);
+    await tester.tap(find.text(S.phoneAsmWatched));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(S.phoneYes));
+    await tester.pumpAndSettle();
+    expect(api.asked, contains('POST /api/pieces/combos/a%2Fb%25c/watched'));
+  });
+
+  testWidgets('a 401 on a write ends the session and asks nothing more', (tester) async {
+    final api = asmApi([card('c3', 1, 'review')]);
+    api.doors['POST /api/pieces/combos/c3/watched'] = Err<Map<String, dynamic>>(failure(FailureKind.signedOut, S.phoneSessionEnded));
+    await openAsm(tester, api);
+    final before = api.asked.length;
+    await tester.tap(find.text(S.phoneAsmWatched));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(S.phoneYes));
+    await tester.pumpAndSettle();
+    expect(find.text(S.loginSubmit), findsOneWidget);
+    expect(api.asked.skip(before).where((a) => !a.startsWith('POST') && a != '/api/me'), isEmpty, reason: 'no reload after a 401');
+  });
+
+  testWidgets('a product that failed to load while another was picked does not replace the picked one\'s data', (tester) async {
+    final api = asmApi([card('c1', 1, 'golden')]);
+    final slow = Completer<ApiResult<Map<String, dynamic>>>();
+    api.doors['/api/pieces/combos/counts?product=P2'] = slow;
+    api.doors['/api/pieces/combos?limit=60&newest=1&product=P2&state=live'] = {'combos': [card('z9', 9, 'golden')]};
+    await openAsm(tester, api);
+    await tester.tap(find.textContaining('P2'));
+    await tester.pump();
+    await tester.tap(find.textContaining('منتج تجريبي'));
+    await tester.pumpAndSettle();
+    slow.complete(Ok({'all': '7', 'meaningful': '7', 'noRepeat': '7', 'limiting': <Object>[]}));
+    await tester.pumpAndSettle();
+    expect(find.text('V001'), findsOneWidget);
+    expect(find.text('V009'), findsNothing);
+    expect(find.text('31,363,200'), findsOneWidget);
+  });
+
+  testWidgets('a failed gap door says so (with a retry), it is not «no products»', (tester) async {
+    final api = FakeApi()
+      ..doors['/api/pieces/summary'] = {'summary': <Object>[], 'types': <String, Object>{}, 'sources': <String, Object>{}}
+      ..doors['/api/pieces/gap'] = Err<Map<String, dynamic>>(const ApiFailure(FailureKind.forbidden, 'x', status: 403, code: 'forbidden'));
+    await openAsm(tester, api);
+    expect(find.text(S.boardGapNone), findsNothing);
+    expect(find.text(S.phoneRetry), findsOneWidget);
+  });
+
+  testWidgets('the 15 s round asks the videos only; a pull asks the bank too', (tester) async {
+    final api = asmApi([card('c1', 1, 'golden')]);
+    await openAsm(tester, api);
+    final bankAsks = api.asked.where((a) => a == '/api/pieces/gap').length;
+    final cardAsks = api.asked.where((a) => a == cardsKey).length;
+    await tester.pump(const Duration(seconds: 16));
+    await tester.pumpAndSettle();
+    expect(api.asked.where((a) => a == cardsKey).length, greaterThan(cardAsks));
+    expect(api.asked.where((a) => a == '/api/pieces/gap').length, bankAsks);
+  });
+
+  testWidgets('at twice the text size, with a 20-digit count and a 10-piece video, nothing overflows', (tester) async {
+    final api = asmApi([card('c1', 1, 'golden'), card('c2', 2, 'done'), card('c3', 3, 'review')]);
+    api.doors['/api/pieces/combos/c1'] = {
+      ...card('c1', 1, 'golden'),
+      'pieces': [for (var i = 1; i <= 10; i++) {'pos': i, 'id': 'p$i', 'code': 'P$i', 'type': 'ending', 'label': 'نهاية', 'source': 'ai', 'sourceLabel': 'مصنوعة بالذكاء', 'name': null}],
+    };
+    tester.platformDispatcher.textScaleFactorTestValue = 2.0;
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    await openAsm(tester, api);
+    await tester.scrollUntilVisible(find.text('V001'), 200, scrollable: find.byType(Scrollable).first);
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -200));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('V001'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(find.text('P10'), 200, scrollable: find.byType(Scrollable).last);
+    expect(find.text('P10'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the assembler is forgotten when the person signs out', (tester) async {
+    await openAsm(tester, asmApi([card('c1', 1, 'golden')]));
+    final container = ProviderScope.containerOf(tester.element(find.byType(NavigationBar)));
+    await container.read(sessionProvider.notifier).signOut();
+    await tester.pumpAndSettle();
+    expect(find.text(S.loginSubmit), findsOneWidget);
+    // ignore: deprecated_member_use
+    expect(container.exists(asmProvider('P1')), isFalse);
+    // ignore: deprecated_member_use
+    expect(container.exists(bankProvider), isFalse);
   });
 }

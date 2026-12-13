@@ -32,18 +32,29 @@ class AsmScreen extends ConsumerWidget {
       body: bank.data == null
           ? FeedView<BankData>(feed: bank, onRefresh: () => ref.read(bankProvider.notifier).load(), builder: (context, data) => const <Widget>[])
           : product == null
-              ? EmptyView(message: S.boardGapNone, icon: Icons.movie_filter_outlined)
+              ? (bank.data!.gapOk
+                  ? EmptyView(message: S.boardGapNone, icon: Icons.movie_filter_outlined)
+                  : ErrorView(message: S.boardLoadFailed, onRetry: () => ref.read(bankProvider.notifier).load()))
               : Column(children: [
-                  SizedBox(
-                    height: 52,
-                    child: ListView(padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6), scrollDirection: Axis.horizontal, children: [
-                      for (final p in products)
-                        Padding(
-                          padding: const EdgeInsetsDirectional.only(end: 8),
-                          child: ChoiceChip(label: Text(p.title), selected: p.code == product.code, onSelected: (_) => ref.read(asmProductProvider.notifier).pick(p.code)),
-                        ),
-                    ]),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 52),
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                      scrollDirection: Axis.horizontal,
+                      child: Row(children: [
+                        for (final p in products)
+                          Padding(
+                            padding: const EdgeInsetsDirectional.only(end: 8),
+                            child: ChoiceChip(label: Text(p.title), selected: p.code == product.code, onSelected: (_) => ref.read(asmProductProvider.notifier).pick(p.code)),
+                          ),
+                      ]),
+                    ),
                   ),
+                  if (bank.data!.truncated)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                      child: Text(S.phoneBankTruncated, style: const TextStyle(color: MashhadColors.gold, fontSize: 13)),
+                    ),
                   Expanded(child: _ProductBody(key: ValueKey(product.code), product: product)),
                 ]),
     );
@@ -61,6 +72,8 @@ class _ProductBody extends ConsumerWidget {
     return FeedView<AsmData>(
       feed: feed,
       staleLine: S.boardLoadFailed,
+      // the 15 s round asks the videos and their counts only; the state chips and the product list are read on a pull, and after every action
+      onTick: () => ref.read(asmProvider(product.code).notifier).load(),
       onRefresh: () async {
         await Future.wait([ref.read(asmProvider(product.code).notifier).load(), ref.read(bankProvider.notifier).load()]);
       },
@@ -92,6 +105,8 @@ class _ProductBody extends ConsumerWidget {
             title: S.boardAssemblerCardsTitle,
             children: [
               if (data.cards.isEmpty) EmptyView(message: S.phoneAsmNoCards, icon: Icons.movie_filter_outlined),
+              if (data.cards.length >= cardLimit)
+                Padding(padding: const EdgeInsets.only(bottom: 8), child: Text(S.phoneBankNewestOnly, style: const TextStyle(color: MashhadColors.faint, fontSize: 12))),
               for (final card in data.cards) _CardTile(key: ValueKey(card.id), product: product.code, card: card),
             ],
           ),
@@ -114,7 +129,13 @@ class _Count extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 3),
         child: Row(children: [
           Expanded(child: Text(label, style: const TextStyle(color: MashhadColors.dim, fontSize: 13))),
-          Flexible(child: Text(value, textDirection: TextDirection.ltr, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 16))),
+          Flexible(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerEnd,
+              child: Text(value, textDirection: TextDirection.ltr, style: TextStyle(color: color, fontWeight: FontWeight.w700, fontSize: 16)),
+            ),
+          ),
         ]),
       );
 }
@@ -148,13 +169,18 @@ class _CardTileState extends ConsumerState<_CardTile> {
       ),
     );
     _asking = false;
-    return sure == true && mounted;
+    return sure == true;
   }
 
   Future<void> _run(String question, Future<dynamic> Function(Reader read) act) async {
     if (_busy || _asking) return;
     final read = ProviderScope.containerOf(context).read;
     if (!await _confirm(question)) return;
+    // the round may have moved the card away while the question was open: the person said yes, so the action still goes out
+    if (!mounted) {
+      await act(read);
+      return;
+    }
     setState(() {
       _busy = true;
       _note = null;
@@ -190,7 +216,8 @@ class _CardTileState extends ConsumerState<_CardTile> {
                 Text('${S.phoneAsmSeries} ${card.batch}', style: const TextStyle(color: MashhadColors.dim, fontSize: 12)),
               ]),
             ),
-            StatusChip(text: comboStateWord(card.state), color: comboStateColor(card.state)),
+            const SizedBox(width: 8),
+            Flexible(child: StatusChip(text: comboStateWord(card.state), color: comboStateColor(card.state))),
           ]),
         ),
         if (card.state == 'review' || card.state == 'done') const SizedBox(height: 10),
@@ -206,7 +233,7 @@ class _CardTileState extends ConsumerState<_CardTile> {
               child: FilledButton(
                 style: FilledButton.styleFrom(minimumSize: const Size(0, 44), backgroundColor: MashhadColors.gold, foregroundColor: MashhadColors.bg),
                 onPressed: _busy ? null : () => _run('${S.phoneAsmJudgeAsk}: ${S.boardAssemblerWorked}${S.phoneQmark}', (read) => judge(read, product, id, Verdict.worked)),
-                child: Text(S.boardAssemblerWorked),
+                child: FittedBox(fit: BoxFit.scaleDown, child: Text(S.boardAssemblerWorked)),
               ),
             ),
             const SizedBox(width: 10),
@@ -214,7 +241,7 @@ class _CardTileState extends ConsumerState<_CardTile> {
               child: OutlinedButton(
                 style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44), foregroundColor: MashhadColors.red),
                 onPressed: _busy ? null : () => _run('${S.phoneAsmJudgeAsk}: ${S.boardAssemblerFailedVerdict}${S.phoneQmark}', (read) => judge(read, product, id, Verdict.failed)),
-                child: Text(S.boardAssemblerFailedVerdict),
+                child: FittedBox(fit: BoxFit.scaleDown, child: Text(S.boardAssemblerFailedVerdict)),
               ),
             ),
           ]),

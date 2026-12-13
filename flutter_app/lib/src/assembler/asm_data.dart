@@ -56,7 +56,7 @@ class AsmData {
 }
 
 /// How many cards the phone asks for: the site's own number.
-const int cardLimit = 60;
+const int cardLimit = 60; // تقني: the site's own number for the newest videos
 
 /// The counts and the cards of one product, read together. One failing fails the round and the screen keeps what it had.
 class AsmNotifier extends FeedNotifier<AsmData> {
