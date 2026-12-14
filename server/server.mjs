@@ -19,6 +19,7 @@ import { createMcp } from './mcp.mjs';
 import { createPieces } from './pieces.mjs';
 import { createBank } from './bank.mjs';
 import { createHubRead } from './hubread.mjs';
+import { createHubMirror } from './hubmirror.mjs';
 import { createReady } from './ready.mjs';
 import { createNotify } from './notify.mjs';
 import { createFeeder } from './feeder.mjs';
@@ -37,6 +38,7 @@ const MAX_BODY = 4096; // تقني: حد جسم الطلب بالبايت
 const SETTINGS_TTL_MS = 2000; // تقني: كم بتنخزّن قراءة الإعدادات بالذاكرة (التغيير بيبطّلها فوراً بنفس العملية)
 const FEED_CHECK_MS = 60_000; // تقني: كل قد إيش بنسأل الماكينة «حان وقتك؟» (الفاصل الفعلي إعداد feed.tickMinutes)
 const SWEEP_MS = 60_000; // تقني: كل قد إيش بنكنس الشغلات العالقة
+const PULL_CHECK_MS = 600_000; // تقني: كل قد إيش بنشوف إذا حان وقت السحب التلقائي من الميديا باير (القرار الفعلي بإعداد hub.pullHours)
 const assetsRoot = join(root, 'assets') + sep;
 
 let version = 'dev';
@@ -122,7 +124,7 @@ const sameOriginJson = (req) => isJson(req) && sameOrigin(req);
  * options.auth: مخرجات createAuth أو null (بدون دخول: تطوير وفحص المتصفح). options.pool: للـ health.
  * بدون auth الموقع مفتوح؛ وبالإنتاج loadConfig بيمنع هالحالة إلا بـ ALLOW_OPEN=1.
  */
-export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null, adsync = null, google = null, jobs = null, mcp = null, feeder = null, pieces = null, bank = null, ready = null, hub = null } = {}) {
+export function createApp({ auth = null, pool = null, trustProxy = false, settings = null, tokens = null, links = null, vault = null, importer = null, adsync = null, google = null, jobs = null, mcp = null, feeder = null, pieces = null, bank = null, ready = null, hub = null, hubmirror = null } = {}) {
   let dbCache = { at: 0, v: 'off' };
   const dbState = async () => {
     if (!pool) return 'off';
@@ -228,6 +230,7 @@ export function createApp({ auth = null, pool = null, trustProxy = false, settin
             bank,
             ready,
             hub,
+            hubmirror,
             feeder,
             body: async (limit) => {
               try {
@@ -339,6 +342,7 @@ export async function startFromEnv(env = process.env) {
   }
   const ready = createReady({ pool, types: readyTypes, pieceTypes, settings });
   const hub = createHubRead({ vault, settings });
+  const hubmirror = createHubMirror({ pool, hub, settings });
   const mcp = createMcp({ jobs, pieces, bank, version, roles: types.roles });
   for (const r of [...Object.values(types.roles), ...Object.values(types.extraKeys ?? {})]) {
     if (![r.scope, ...(r.key?.scopes ?? [])].filter(Boolean).every((s) => SCOPES.includes(s))) throw new Error(`jobtypes.json: صلاحية دور مش معروفة (${r.scope})`);
@@ -357,22 +361,32 @@ export async function startFromEnv(env = process.env) {
     });
   }, SWEEP_MS);
   sweeper.unref();
+  let pullingNow = false; // سحبة تلقائية شغّالة: ما بنبدأ ثانية
+  const puller = setInterval(() => {
+    if (pullingNow) return;
+    pullingNow = true;
+    hubmirror.autoPull().catch((e) => console.error('hub pull failed', e?.code ?? e?.message)).finally(() => {
+      pullingNow = false;
+    });
+  }, PULL_CHECK_MS);
+  puller.unref();
   const feeder = createFeeder({ pool, settings, jobs, bank, notify });
   const feeding = setInterval(() => {
     feeder.auto().catch((e) => console.error('feed failed', e?.code ?? e?.message));
   }, FEED_CHECK_MS);
   feeding.unref();
-  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync, google, jobs, mcp, pieces, bank, ready, hub, feeder }), feeder, feeding, pool, auth, config, settings, tokens, links, vault, google, importer, adsync, jobs, mcp, pieces, ready, hub, sweeper };
+  return { server: createApp({ auth, pool, trustProxy: config.trustProxy, settings, tokens, links, vault, importer, adsync, google, jobs, mcp, pieces, bank, ready, hub, hubmirror, feeder }), feeder, feeding, pool, auth, config, settings, tokens, links, vault, google, importer, adsync, jobs, mcp, pieces, ready, hub, hubmirror, sweeper, puller };
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
   try {
-    const { server, pool, importer, adsync, feeder, feeding, sweeper } = await startFromEnv();
+    const { server, pool, importer, adsync, hubmirror, feeder, feeding, sweeper, puller } = await startFromEnv();
     server.listen(port, '0.0.0.0', () => console.log(`almashhad: http://0.0.0.0:${port} (dist: ${root})`));
     const stop = () => server.close(async () => {
       if (sweeper) clearInterval(sweeper);
+      if (puller) clearInterval(puller);
       if (feeding) clearInterval(feeding);
-      await Promise.race([Promise.all([importer?.drain(), adsync?.drain(), feeder?.drain()]), new Promise((r) => setTimeout(r, DRAIN_MS))]); // استيراد شغّال بالخلفية: ننتظره شوي قبل ما نسكّر القاعدة
+      await Promise.race([Promise.all([importer?.drain(), adsync?.drain(), hubmirror?.drain(), feeder?.drain()]), new Promise((r) => setTimeout(r, DRAIN_MS))]); // استيراد شغّال بالخلفية: ننتظره شوي قبل ما نسكّر القاعدة
       await (pool ? pool.end() : Promise.resolve()).catch(() => {});
       process.exit(0);
     });
