@@ -10,6 +10,7 @@ const DB = process.env.TEST_DATABASE_URL ?? '';
 if (process.env.CI && !DB) throw new Error('TEST_DATABASE_URL لازم يكون مضبوط بالـCI');
 const EMAIL = 'owner@example.test';
 const PASSWORD = 'correct horse battery';
+const fid = (id) => id.replace(/-/g, '').replace(/[0-9]/g, (d) => 'ghijklmnop'[d]); // نفس تحويل الماكينة: حروف بس
 const DRIVE = 'https://drive.google.com/file/d/abc123/view';
 
 describe.skipIf(!DB)('الماكينة بتغذّي حالها', () => {
@@ -114,7 +115,7 @@ describe.skipIf(!DB)('الماكينة بتغذّي حالها', () => {
     await feeder.run();
     expect(await count('cut')).toBe(1);
     const cut = (await pool.query("SELECT * FROM job WHERE type = 'cut'")).rows[0];
-    expect(cut.payload).toMatchObject({ source: dl.payload.source, product: 'RDY01', from_job: dl.id, drive: DRIVE });
+    expect(cut.payload).toMatchObject({ source: dl.payload.source, product: 'RDY01', from_job: fid(dl.id), drive: DRIVE });
     // القص خلص بدون قطع: ما في تصنيف
     await pool.query("UPDATE job SET status = 'done', finished_at = now(), drive_url = $1 WHERE id = $2", [DRIVE, cut.id]);
     await feeder.run();
@@ -126,7 +127,35 @@ describe.skipIf(!DB)('الماكينة بتغذّي حالها', () => {
     await feeder.run();
     expect(await count('classify_name')).toBe(1);
     const cl = (await pool.query("SELECT * FROM job WHERE type = 'classify_name'")).rows[0];
-    expect(cl.payload).toMatchObject({ product: 'RDY01', from_job: cut.id });
+    expect(cl.payload).toMatchObject({ product: 'RDY01', from_job: fid(cut.id) });
+  });
+
+  it('معرّفات الشغلات بحروف بس: ولا رقم شبيه بتلفون يمنع خطوة (مئة محاولة)، والمراجع ما بترفض', async () => {
+    await reset();
+    await on('feed.chain', 'feed.gap');
+    await set('feed.chainBackDays', 1);
+    await set('feed.scenarioPerRun', 50);
+    await set('feed.musicPerRun', 50);
+    await set('feed.openMax', 200);
+    await set('feed.maxPerTick', 200);
+    await set('feed.gapHours', 1);
+    const pid = (await pool.query("SELECT id FROM product WHERE code = 'RDY01'")).rows[0].id;
+    for (let i = 0; i < 60; i += 1) {
+      await links.addLink({ url: `https://youtu.be/ID${String(i).padStart(8, '0')}`, productCode: 'RDY01' }, 'test').catch(() => {});
+      const c = await jobs.put({ type: 'cut', ref: `L${i}`, payload: { source: `LX${i}`, product: 'RDY01' } }, 'test');
+      await pool.query("UPDATE job SET status = 'done', finished_at = now() WHERE id = $1", [c.id]);
+      await pool.query("INSERT INTO piece (product_id, type, source, drive_url, job_id, made_by) VALUES ($1, 'hook_related', 'real', $2, $3, 'test')", [pid, `https://drive.google.com/file/d/q${i}/view`, c.id]);
+    }
+    const r = await feeder.run();
+    expect(r.refused ?? []).toEqual([]); // ولا شغلة انرفضت من اللوحة
+    expect(r.skipped).toBe(0);
+    expect(r.scenario).toBe(50);
+    expect(r.music).toBe(50);
+    expect(await count('classify_name')).toBe(1); // تصنيف واحد للمنتج حتى لو 60 قص خلصوا بنفس الحلقة
+    await set('feed.scenarioPerRun', 2);
+    await set('feed.musicPerRun', 1);
+    await set('feed.openMax', 10);
+    await set('feed.gapHours', 6);
   });
 
   it('رابط بلا منتج: بينزل، بس ما في قص (القطعة لازم إلها منتج)؛ والروابط القديمة برّا نافذة الأيام ما بتنلمس', async () => {
@@ -225,6 +254,27 @@ describe.skipIf(!DB)('الماكينة بتغذّي حالها', () => {
     clock.t = new Date(clock.t.getTime() + 31 * 60000);
     await feeder.run();
     expect(sent.length).toBe(2); // حلقة جديدة
+  });
+
+  it('الإنذار ما بينذر بالسكوت المقصود بين دفعتين (feed.gapHours)، وإطفاؤه بيمسح حالته', async () => {
+    await reset();
+    await on('feed.gap', 'feed.alarm');
+    await set('feed.alarmMinutes', 30);
+    await set('feed.gapHours', 6);
+    await feeder.run(); // بتحط دفعة
+    await pool.query("UPDATE job SET status = 'canceled'"); // الدفعة خلصت: اللوحة فاضية
+    clock.t = new Date(clock.t.getTime() + 40 * 60000);
+    await feeder.run();
+    clock.t = new Date(clock.t.getTime() + 40 * 60000);
+    await feeder.run();
+    expect(sent.length).toBe(0);
+    await on('feed.alarm');
+    await feeder.run();
+    expect((await pool.query('SELECT count(*)::int AS n FROM feed_state')).rows[0].n).toBe(1);
+    await on('feed.gap');
+    await feeder.run();
+    expect((await pool.query('SELECT count(*)::int AS n FROM feed_state')).rows[0].n).toBe(0); // الإنذار مطفي: انمسحت
+    await on();
   });
 
   it('الحلقة الأوتوماتيك بتحترم feed.tickMinutes، والمسارات جلسة أحمد بس', async () => {

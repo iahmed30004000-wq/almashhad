@@ -14,6 +14,8 @@ const HOUR_MS = 3600000; // تقني: ميلي ثانية بالساعة
 const DAY_MS = 86400000; // تقني: ميلي ثانية باليوم
 const ALARM_LISTED = 5; // تقني: أقصى منتجات بسطر الإنذار الواحد
 const OPEN = "('queued', 'running', 'needs_hand')"; // تقني: حالات الشغلة المفتوحة
+const SAFE_ID = "translate(replace({}::text, '-', ''), '0123456789', 'ghijklmnop')"; // تقني: معرّف الشغلة بحروف بس (الأرقام المتتالية أو بينها شرطة بتشبه تلفون وبترفضها اللوحة)
+const LETTERS = 'abcdefghijklmnop'; // تقني: 16 حرف = نصف بايت (ما في أرقام بمرجع الشغلة)
 const ID_BYTES = 4; // تقني: بايتات اللاحقة العشوائية بمرجع السيناريو/الموسيقى
 
 export function createFeeder({ pool, settings, jobs, bank, notify = null, reasons = {}, now = () => new Date() }) {
@@ -39,10 +41,14 @@ export function createFeeder({ pool, settings, jobs, bank, notify = null, reason
     if (!back) return 0;
     const since = new Date(now().getTime() - back * DAY_MS);
     let made = 0;
-    const step = async (rows, make) => {
+    const step = async (rows, make, key) => {
+      const seen = new Set(); // نفس المفتاح بنفس الدفعة (قصّين لنفس الرابط، تصنيفين لنفس المنتج): مرة وحدة
       for (const r of rows) {
         if (made >= budget) return;
         const [type, ref, payload] = make(r);
+        const k = key(r);
+        if (seen.has(k)) continue;
+        seen.add(k);
         const j = await put(type, ref, payload);
         if (j === 'full') {
           out.full = true;
@@ -52,7 +58,10 @@ export function createFeeder({ pool, settings, jobs, bank, notify = null, reason
         if (j) {
           made += 1;
           out[type] = (out[type] ?? 0) + 1;
-        } else out.skipped += 1;
+        } else {
+          out.skipped += 1;
+          (out.refused ??= []).push(ref); // اللوحة رفضتها (محتوى): بتنعرض بنتيجة الحلقة
+        }
       }
     };
     const q = async (sql, limit = budget) => (await pool.query(sql, [since, limit])).rows;
@@ -73,18 +82,20 @@ export function createFeeder({ pool, settings, jobs, bank, notify = null, reason
         const withUrl = r.url.length <= MAX_VALUE && !looksPhone(r.url); // رابط فيه رقم طويل (معرّف تيكتوك) ما بيمرّ من فحص اللوحة: بدونه، والمنفّذ بيجيبه بكود الرابط
         return ['download', source, { source, ...(r.code ? { product: r.code } : {}), ...(withUrl ? { url: r.url } : {}) }];
       },
+      (r) => r.seq,
     );
     // 2) التنزيل خلص وللرابط منتج ← قص (بدون منتج ما بنخمّن: القطعة لازم إلها منتج)
     if (made < budget) {
       await step(
         await q(
           [
-            'SELECT d.id, d.payload->>\'source\' AS source, p.code, d.drive_url FROM job d JOIN link l ON \'L\' || l.seq::text = d.payload->>\'source\' JOIN product p ON p.id = l.found_for_product',
+            'SELECT ' + SAFE_ID.replace('{}', 'd.id') + ' AS fid, d.payload->>\'source\' AS source, p.code, d.drive_url FROM job d JOIN link l ON \'L\' || l.seq::text = d.payload->>\'source\' JOIN product p ON p.id = l.found_for_product',
             "WHERE d.type = 'download' AND d.status = 'done' AND d.put_at >= $1 AND NOT EXISTS (SELECT 1 FROM job c WHERE c.type = 'cut' AND c.payload->>'source' = d.payload->>'source')",
             'ORDER BY d.finished_at LIMIT $2', // تقني: $2 باراميتر (الميزانية)
           ].join(' '),
         ),
-        (r) => ['cut', r.source, { source: r.source, product: r.code, from_job: r.id, ...(r.drive_url && r.drive_url.length <= MAX_VALUE && !looksPhone(r.drive_url) ? { drive: r.drive_url } : {}) }],
+        (r) => ['cut', r.source, { source: r.source, product: r.code, from_job: r.fid, ...(r.drive_url && r.drive_url.length <= MAX_VALUE && !looksPhone(r.drive_url) ? { drive: r.drive_url } : {}) }],
+        (r) => r.source,
       );
     }
     // 3) القص طلّع قطع ← تصنيف وتسمية لمنتجه (وما في تصنيف مفتوح لنفس المنتج)
@@ -92,19 +103,20 @@ export function createFeeder({ pool, settings, jobs, bank, notify = null, reason
       await step(
         await q(
           [
-            "SELECT c.id, c.payload->>'source' AS source, c.payload->>'product' AS product FROM job c",
+            `SELECT c.id, ${SAFE_ID.replace('{}', 'c.id')} AS fid, c.payload->>'source' AS source, c.payload->>'product' AS product FROM job c`,
             "WHERE c.type = 'cut' AND c.status = 'done' AND c.put_at >= $1 AND c.payload ? 'product' AND EXISTS (SELECT 1 FROM piece pc WHERE pc.job_id = c.id)",
-            "AND NOT EXISTS (SELECT 1 FROM job k WHERE k.type = 'classify_name' AND (k.payload->>'from_job' = c.id::text OR (k.status IN ('queued', 'running', 'needs_hand') AND k.payload->>'product' = c.payload->>'product')))",
+            "AND NOT EXISTS (SELECT 1 FROM job k WHERE k.type = 'classify_name' AND (k.payload->>'from_job' = " + SAFE_ID.replace('{}', 'c.id') + " OR (k.status IN ('queued', 'running', 'needs_hand') AND k.payload->>'product' = c.payload->>'product')))",
             'ORDER BY c.finished_at LIMIT $2', // تقني: $2 باراميتر (الميزانية)
           ].join(' '),
         ),
-        (r) => ['classify_name', r.source, { product: r.product, from_job: r.id, ...(r.source ? { source: r.source } : {}) }],
+        (r) => ['classify_name', r.source, { product: r.product, from_job: r.fid, ...(r.source ? { source: r.source } : {}) }],
+        (r) => r.product,
       );
     }
     return made;
   }
 
-  const suffix = () => `x${randomBytes(ID_BYTES).toString('hex')}`; // حرف بالأول: ما بيصير المرجع كله أرقام (فحص الأرقام الشبيهة بالتلفون)
+  const suffix = () => Array.from(randomBytes(ID_BYTES), (b) => LETTERS[b >> 4] + LETTERS[b & 15]).join(''); // تقني: نصف البايت العالي والواطي (4 بت) // أحرف بس: ما بيطلع رقم شبيه بتلفون بأي حظ
 
   async function gapProducts() {
     const active = new Set((await pool.query('SELECT code FROM product WHERE active')).rows.map((r) => r.code));
@@ -142,14 +154,17 @@ export function createFeeder({ pool, settings, jobs, bank, notify = null, reason
     return made;
   }
 
-  async function alarm(products, out) {
+  async function alarm(products, out, gapOn) {
     const wait = (await get('feed.alarmMinutes')) * MS_PER_MINUTE;
+    const gapMs = (await get('feed.gapHours')) * HOUR_MS;
     const t = now();
     const stuck = [];
     const empty = [];
     for (const code of products) {
       const open = (await pool.query(`SELECT 1 FROM job WHERE status IN ${OPEN} AND (payload->>'product' = $1 OR starts_with(ref, $1 || '-SC-') OR starts_with(ref, $1 || '-MU-')) LIMIT 1`, [code])).rowCount > 0; // تقني: واحدة تكفي
       if (open) continue;
+      // الناقص شغّال وبدفعة حديثة من عندنا: السكوت المقصود بين الدفعات (feed.gapHours) مش لوحة فاضية
+      if (gapOn && (await pool.query("SELECT 1 FROM job WHERE put_by = $2 AND type IN ('scenario', 'music') AND payload->>'product' = $1 AND put_at > $3 LIMIT 1", [code, ACTOR, new Date(t.getTime() - gapMs)])).rowCount > 0) continue; // تقني: واحدة تكفي
       empty.push(code);
       const st = (await pool.query('INSERT INTO feed_state (product, empty_since) VALUES ($1, $2) ON CONFLICT (product) DO UPDATE SET product = EXCLUDED.product RETURNING empty_since, alarmed_at', [code, t])).rows[0];
       if (!st.alarmed_at && t.getTime() - st.empty_since.getTime() >= wait) stuck.push(code);
@@ -187,7 +202,8 @@ export function createFeeder({ pool, settings, jobs, bank, notify = null, reason
       let products = null;
       if (g || a) products = await gapProducts();
       if (g && budget > 0 && !out.full) await fill(products, budget, out);
-      if (a) await alarm(products, out);
+      if (a) await alarm(products, out, Boolean(g));
+      else await pool.query('DELETE FROM feed_state'); // الإنذار مطفي: ما بنخلّي حالة قديمة تنفجر لما ينفتح
       return out;
     } finally {
       if (locked) await client.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]).catch(() => { drop = true; }); // ما انفتح القفل: بنسكّر الاتصال نفسه (بيفكّه)
