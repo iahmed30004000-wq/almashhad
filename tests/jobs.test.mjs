@@ -238,7 +238,7 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     const bad = await fetch(base + '/api/mcp', { method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer msh_' + 'x'.repeat(40) }, body: '{}' });
     expect(bad.status).toBe(401);
     expect((await j('GET', '/api/mcp', { token: hermes })).status).toBe(405);
-    expect((await j('POST', '/api/mcp', { body: { jsonrpc: '2.0', id: 1, method: 'ping' } })).status).toBe(403); // كوكي
+    expect((await j('POST', '/api/mcp', { body: { jsonrpc: '2.0', id: 1, method: 'ping' } })).status).toBe(200); // جلسة أحمد (كوكي): تكافؤ مع المفاتيح
   });
 
   it('بروتوكول MCP: initialize وping وإشعار وطلب غلط وبدون JSON', async () => {
@@ -419,7 +419,8 @@ describe.skipIf(!DB)('لوحة الشغل', () => {
     await reset();
     const a = await jobs.put({ type: 'download', ref: 'V-20' }, 'test');
     const b = await jobs.put({ type: 'download', ref: 'V-21' }, 'test');
-    expect((await j('POST', '/api/jobs/take', { body: {} })).status).toBe(403);
+    expect((await j('POST', '/api/jobs/take', { body: {} })).status).toBe(422); // الجلسة بتحمل الدورين: لازم role صريح
+    expect((await j('POST', '/api/jobs/take', { body: { role: 'admin' } })).status).toBe(422);
     expect((await j('GET', '/api/jobs?status=queued')).body.jobs.length).toBe(2);
     expect((await j('GET', '/api/jobs?status=wrong')).status).toBe(422);
     expect((await j('POST', `/api/jobs/${a.id}/cancel`, { body: {} })).body.job.status).toBe('canceled');

@@ -298,6 +298,17 @@ abstract final class S {
   static const String serverLabelsAuthWindowMinutes = 'نافذة العدّ (دقايق)';
   static const String serverLabelsReadyCallsPerMinute = 'حد نداءات باب «جاهز» بالدقيقة لكل مفتاح';
   static const String serverLabelsSyncLookbackDays = 'سحب نتائج الإعلانات: كم يوم لورا بكل مرة';
+  static const String serverLabelsFeedChain = 'الماكينة: السلسلة التلقائية (1 = شغّال، 0 = مطفي): رابط انقبل ← تنزيل ← قص ← تصنيف وتسمية';
+  static const String serverLabelsFeedGap = 'الماكينة: (1 = شغّال، 0 = مطفي) منتج تحت الهدف بالبنك ← شغلات سيناريو وموسيقى';
+  static const String serverLabelsFeedAlarm = 'الماكينة: إنذار اللوحة الفاضية (1 = شغّال، 0 = مطفي): سطر واحد لأحمد';
+  static const String serverLabelsFeedChainBackDays = 'الماكينة: السلسلة بتمشي على اللي انعمل آخر كم يوم بس (روابط وشغلات)';
+  static const String serverLabelsFeedTickMinutes = 'الماكينة: كل كم دقيقة بتشتغل';
+  static const String serverLabelsFeedMaxPerTick = 'الماكينة: أقصى شغلات بتنحط بالمرة الوحدة';
+  static const String serverLabelsFeedScenarioPerRun = 'الماكينة: كم سيناريو لكل منتج ناقص بكل دفعة';
+  static const String serverLabelsFeedMusicPerRun = 'الماكينة: كم موسيقى لكل منتج ناقص بكل دفعة';
+  static const String serverLabelsFeedGapHours = 'الماكينة: أقل مدة بين دفعتين لنفس المنتج (ساعات)';
+  static const String serverLabelsFeedOpenMax = 'الماكينة: أقصى سيناريو وموسيقى مفتوحين لنفس المنتج';
+  static const String serverLabelsFeedAlarmMinutes = 'الماكينة: منتج ناقص بلا شغلة على اللوحة كم دقيقة قبل الإنذار';
   static const String serverLabelsHubCacheSeconds = 'بنك الفيديو ونتائج التيست من الميديا باير: كم ثانية نخزّن الرد قبل ما نسأل من جديد (0 = كل مرة)';
   static const String serverLabelsJobsStuckMinutes = 'لوحة الشغل: شغلة شغّالة بلا نبضة كم دقيقة قبل ما تصير «بدّه إيد»';
   static const String serverLabelsBankTargetVideos = 'البنك: هدف عدد الفيديوهات لكل منتج';

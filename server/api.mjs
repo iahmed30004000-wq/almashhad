@@ -9,7 +9,7 @@ const DEFAULT_LIMIT = 50; // تقني: عدد الأحداث الافتراضي 
 const MAX_LIMIT = 200; // تقني: أقصى عدد بالرد
 
 const sameScopes = (a, b) => Array.isArray(a) && a.length === b.length && b.every((x) => a.includes(x));
-export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync', '/api/connect', '/api/jobs', '/api/mcp', '/api/pieces', '/api/v1/mashhad', '/api/hub'];
+export const API_PREFIXES = ['/api/settings', '/api/events', '/api/tokens', '/api/products', '/api/accounts', '/api/links', '/api/vault', '/api/import', '/api/sync', '/api/connect', '/api/jobs', '/api/feed', '/api/mcp', '/api/pieces', '/api/v1/mashhad', '/api/hub'];
 export const principalOfSession = (email) => ({ kind: 'session', name: email, scopes: SCOPES });
 
 const fail = (status, error) => ({ status, body: { error } });
@@ -17,7 +17,7 @@ const fail = (status, error) => ({ status, body: { error } });
 /** يرجّع { status, body }. body(): يقرا JSON الطلب (بيرمي لو غلط). principal: من الجلسة أو التوكن. */
 const MCP_BODY = 40960; // تقني: حد جسم طلب MCP بالبايت (نص سيناريو 6000 حرف عربي، حتى 6 بايت للحرف لو انهرب)؛ باقي الطلبات 4096
 
-export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp, pieces, bank, ready, hub }) {
+export async function route({ method, path, query, principal, body, settings, tokens, pool, links, vault, importer, adsync, google, jobs, mcp, pieces, bank, ready, hub, feeder }) {
   const need = (scope) => principal.scopes.includes(scope);
   const sessionOnly = principal.kind === 'session';
   // (sessionOnly = الطالب هو جلسة أحمد)
@@ -150,7 +150,7 @@ export async function route({ method, path, query, principal, body, settings, to
   // ---- لوحة الشغل: المنفّذ (توكن بصلاحية دوره) بياخد وبيسجّل، Claude بيحط (jobs:put)، أحمد (جلسة) بيدير. غير هيك 403.
   if (mcp && path === '/api/mcp') {
     if (method !== 'POST') return fail(405, 'method_not_allowed'); // بدون SSE: GET مش مدعوم
-    if (sessionOnly) return fail(403, 'forbidden'); // البوابة للوكلاء بمفاتيحهم، مش لجلسة المتصفح
+    // جلسة أحمد بتقدر تعمل اللي بيعمله مفتاح Claude أو هيرمز (التكافؤ): الدور بيتحدّد صراحة (role) لأن الجلسة بتحمل صلاحية الدورين، والفاعل المسجّل هو الجلسة
     let msg;
     try {
       msg = await body(MCP_BODY);
@@ -251,6 +251,12 @@ export async function route({ method, path, query, principal, body, settings, to
     if (pr && method === 'POST') return sessionOnly ? run(() => pieces.retire(pr[1], principal.name)) : fail(403, 'forbidden');
     return fail(405, 'method_not_allowed');
   }
+  // الماكينة اللي بتغذّي حالها: جلسة أحمد بس. الحالة وتشغيل حلقة هلق (الحلقة بتحترم مفاتيح التشغيل: مطفية = ما بتعمل شي).
+  if (feeder && (path === '/api/feed/status' || path === '/api/feed/run')) {
+    if (!sessionOnly) return fail(403, 'forbidden');
+    if (method !== (path === '/api/feed/run' ? 'POST' : 'GET')) return fail(405, 'method_not_allowed');
+    return { status: 200, body: path === '/api/feed/run' ? await feeder.run() : await feeder.status() };
+  }
   if (jobs && path.startsWith('/api/jobs')) return jobRoute({ method, path, query, principal, body, jobs, tokens, mcp });
   return fail(405, 'method_not_allowed');
 }
@@ -271,7 +277,7 @@ async function jobRoute({ method, path, query, principal, body, jobs, tokens, mc
       throw e;
     }
   };
-  const worker = () => !sessionOnly && mine.length > 0; // المنفّذ: توكن بصلاحية دور، مش جلسة
+  const worker = () => mine.length > 0; // المنفّذ: توكن بصلاحية دور، أو جلسة أحمد (بتحدّد الدور صراحة بالـrole)
 
   if (path === '/api/jobs' && method === 'GET') {
     if (!need('jobs:put')) return fail(403, 'forbidden');
@@ -319,7 +325,7 @@ async function jobRoute({ method, path, query, principal, body, jobs, tokens, mc
       const all = await tokens.list();
       return {
         status: 200,
-        body: { keys: Object.entries(ROLE_KEYS).map(([role, k]) => ({ role, label: roles[role]?.label ?? role, key: all.filter((t) => t.active && t.name === k.name && sameScopes(t.scopes, k.scopes)).map((t) => ({ id: t.id, name: t.name, createdAt: t.createdAt, lastUsedAt: t.lastUsedAt }))[0] ?? null })) },
+        body: { keys: Object.entries(ROLE_KEYS).map(([role, k]) => ({ role, label: k.label ?? roles[role]?.label ?? role, key: all.filter((t) => t.active && t.name === k.name && sameScopes(t.scopes, k.scopes)).map((t) => ({ id: t.id, name: t.name, createdAt: t.createdAt, lastUsedAt: t.lastUsedAt }))[0] ?? null })) },
       };
     }
     if (method === 'POST') {
