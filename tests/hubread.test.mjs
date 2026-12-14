@@ -30,6 +30,15 @@ function make({ values = { 'hub.baseUrl': 'https://buyer.example.test/', 'hub.to
 }
 
 describe('قارئ الميديا باير (hub-read.v1)', () => {
+  it('fresh:true بيتخطّى الكاش، وبدونه نفس السؤال بيرجع من الكاش', async () => {
+    const { hub, calls } = make({ ttl: 60, answer: reply(200, page([videoRow()])) });
+    await hub.videos({});
+    await hub.videos({});
+    expect(calls.length).toBe(1);
+    await hub.videos({}, { fresh: true });
+    expect(calls.length).toBe(2);
+  });
+
   it('بدون عنوان أو مفتاح: «ما انربط لسا»، ما بيعمل ولا نداء', async () => {
     for (const values of [{}, { 'hub.baseUrl': 'https://buyer.example.test/' }, { 'hub.token': KEY }]) {
       const { hub, calls } = make({ values, answer: reply(200, page([])) });
@@ -59,7 +68,7 @@ describe('قارئ الميديا باير (hub-read.v1)', () => {
     const { hub, calls } = make({ answer: reply(200, page([])) });
     const badVideos = [{ status: 'nope' }, { status: 'ready,x' }, { product: 'a b' }, { product: "x'; DROP" }, { since: '2026-13-01' }, { since: 'yesterday' }, { limit: '0' }, { limit: '201' }, { limit: '1.5' }, { cursor: 'a b' }, { cursor: 'x'.repeat(301) }, { country: 'JO' }, { evil: '1' }];
     for (const q of badVideos) await expect(hub.videos(q), JSON.stringify(q)).rejects.toMatchObject({ status: 400 });
-    for (const q of [{ country: 'XX' }, { country: 'jo' }, { status: 'ready' }]) await expect(hub.testResults(q), JSON.stringify(q)).rejects.toMatchObject({ status: 400 });
+    for (const q of [{ country: 'xx' }, { country: 'jo' }, { status: 'ready' }]) await expect(hub.testResults(q), JSON.stringify(q)).rejects.toMatchObject({ status: 400 });
     expect(calls).toEqual([]);
   });
 
@@ -82,7 +91,7 @@ describe('قارئ الميديا باير (hub-read.v1)', () => {
   });
 
   it('الناقص null مش صفر، والحكم بيمرّ زي ما إجا وللعرض بس، وما بنحسب شي', async () => {
-    const rows = [resultRow({ verdict: null, confirmedOrders: null, decidedOn: null }), resultRow({ country: 'SY', verdict: 'succeeded', decidedOn: '2026-12-10', confirmedOrders: 0 }), resultRow({ verdict: 'maybe' }), resultRow({ country: 'EG' }), resultRow({ confirmedOrders: -1 }), resultRow({ basis: 'whatever' })];
+    const rows = [resultRow({ verdict: null, confirmedOrders: null, decidedOn: null }), resultRow({ country: 'SY', verdict: 'succeeded', decidedOn: '2026-12-10', confirmedOrders: 0 }), resultRow({ verdict: 'maybe' }), resultRow({ country: 'Egypt' }), resultRow({ confirmedOrders: -1 }), resultRow({ basis: 'whatever' })];
     const r = await make({ answer: reply(200, page(rows)) }).hub.testResults({});
     expect(r.items.map((i) => [i.country, i.verdict, i.confirmedOrders])).toEqual([['JO', null, null], ['SY', 'succeeded', 0]]); // null ما انقلب صفر، والصفر الحقيقي ضل صفر
     expect(r.displayOnly).toBe(true);
@@ -285,7 +294,7 @@ describe.skipIf(!DB)('أبواب القراءة بالموقع (/api/hub/*)', ()
     expect((await call('/api/hub/videos?status=nope')).status).toBe(400);
     expect((await call('/api/hub/videos?limit=1&limit=2')).status).toBe(400);
     expect((await call('/api/hub/videos', { method: 'POST' })).status).toBe(405);
-    expect((await call('/api/hub/test-results?country=XX')).status).toBe(400);
+    expect((await call('/api/hub/test-results?country=xx')).status).toBe(400);
     // المفتاح ما بيطلع بأي رد (الخزنة بتخفي السر)
     const vaultList = JSON.stringify((await call('/api/vault')).body);
     expect(vaultList).not.toContain(KEY);
