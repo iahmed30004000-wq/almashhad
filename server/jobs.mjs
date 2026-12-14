@@ -165,7 +165,11 @@ export function createJobs({ pool, settings, types, notify = null }) {
     types: () => Object.fromEntries(Object.entries(TYPES).map(([k, v]) => [k, { label: v.label, role: v.role, fallbackRole: v.fallbackRole ?? null }])),
     roles: () => Object.fromEntries(Object.entries(ROLES).map(([k, v]) => [k, { label: v.label, scope: v.scope }])),
     /** مفتاح لكل دور: الاسم والصلاحيات من البيانات */
-    roleKeys: () => Object.fromEntries(Object.entries(ROLES).filter(([, v]) => v.key).map(([k, v]) => [k, { name: v.key.name, scopes: v.key.scopes }])),
+    // مفتاح لكل دور بالبيانات + مفاتيح إضافية مش أدوار شغل (ميوز: روابط بس). العنوان بيطلع مع كل مفتاح.
+    roleKeys: () => ({
+      ...Object.fromEntries(Object.entries(ROLES).filter(([, v]) => v.key).map(([k, v]) => [k, { name: v.key.name, scopes: v.key.scopes, label: v.label ?? k }])),
+      ...Object.fromEntries(Object.entries(types.extraKeys ?? {}).filter(([k, v]) => !Object.hasOwn(ROLES, k) && v?.key).map(([k, v]) => [k, { name: v.key.name, scopes: v.key.scopes, label: v.label ?? k }])),
+    }),
 
     /** client اختياري: بيشتغل داخل معاملة المنادي (الشغلة والتغيير اللي معها بيثبتوا أو بيرجعوا مع بعض) */
     async put({ type, ref, payload }, actor, client = null) {

@@ -36,6 +36,19 @@ export const DEFS = [
   { key: 'hub.pullMaxPages', def: 25, min: 1, max: 100, sessionOnly: true }, // أقصى صفحات (200 صف للصفحة) بالسحبة الوحدة لكل باب وبلد؛ لو انقطعت بنكتب «ناقصة»
   { key: 'hub.cardsPerPage', def: 30, min: 5, max: 200, sessionOnly: true }, // كم فيديو بالصفحة الوحدة على شاشة بنك الميديا باير
   { key: 'hub.pullHours', def: 24, min: 0, max: 720, sessionOnly: true }, // كل كم ساعة بنسحب من الميديا باير لحالنا (0 = بس لما أحمد يضغط «اسحب هلق»)
+  // الماكينة بتغذّي حالها: كل مفتاح تشغيل 0/1 ومطفي بالبداية؛ أحمد بيشغّلها من الإعدادات بعد ما يتأكد إن الباقي سليم
+  { key: 'feed.chain', def: 0, min: 0, max: 1, sessionOnly: true }, // 1 = السلسلة التلقائية: رابط انقبل ← تنزيل ← قص ← تصنيف وتسمية (شغلة وحدة لكل خطوة، ما بتتكرر)
+  { key: 'feed.gap', def: 0, min: 0, max: 1, sessionOnly: true }, // 1 = منتج تحت الهدف بالبنك ← شغلات سيناريو وموسيقى تلقائياً
+  { key: 'feed.alarm', def: 0, min: 0, max: 1, sessionOnly: true }, // 1 = إنذار اللوحة الفاضية: منتج ناقص وما في شغلة إله على اللوحة، سطر واحد لأحمد
+  { key: 'feed.chainBackDays', def: 1, min: 0, max: 365, sessionOnly: true }, // السلسلة بتمشي على الروابط والشغلات اللي انعملت آخر كم يوم بس (0 = ولا شي)، حتى ما يفيض اللوحة برابط قديم
+  { key: 'feed.downloadsMax', def: 30, min: 1, max: 500, sessionOnly: true }, // أقصى تنزيلات مفتوحة: فوقه الماكينة ما بتضيف تنزيل (حماية اللوحة من فيض الروابط)
+  { key: 'feed.tickMinutes', def: 5, min: 1, max: 60, sessionOnly: true }, // كل كم دقيقة بتشتغل الماكينة (لو أي مفتاح تشغيل مفتوح)
+  { key: 'feed.maxPerTick', def: 20, min: 1, max: 200, sessionOnly: true }, // أقصى شغلات بتنحط بالمرة الوحدة
+  { key: 'feed.scenarioPerRun', def: 2, min: 0, max: 50, sessionOnly: true }, // كم شغلة سيناريو لكل منتج ناقص بكل دفعة
+  { key: 'feed.musicPerRun', def: 1, min: 0, max: 50, sessionOnly: true }, // كم شغلة موسيقى لكل منتج ناقص بكل دفعة
+  { key: 'feed.gapHours', def: 6, min: 1, max: 168, sessionOnly: true }, // أقل مدة بين دفعتين تلقائيتين لنفس المنتج (ساعات)
+  { key: 'feed.openMax', def: 10, min: 1, max: 200, sessionOnly: true }, // أقصى سيناريو وموسيقى مفتوحين لنفس المنتج: فوقه ما بنضيف
+  { key: 'feed.alarmMinutes', def: 30, min: 5, max: 1440, sessionOnly: true }, // منتج ناقص بلا شغلة على اللوحة هالمدة (دقايق) = إنذار واحد لأحمد
   { key: 'hub.cacheSeconds', def: 300, min: 0, max: 3600, sessionOnly: true }, // كم ثانية بنخزّن رد الميديا باير (بنك الفيديو والنتائج) قبل ما نسأل من جديد؛ 0 = كل مرة
 ];
 

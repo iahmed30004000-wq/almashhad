@@ -1,5 +1,5 @@
 {
-  "_": "لوحة الشغل: بيانات مش كود. types: role = مين بيشتغلها، fallbackRole = مين بياخدها لو فشلت أو علقت، driveRequired = لازم رابط درايف عند الإنهاء، gate = ما بتنتهي إلا بعد فحص ناجح (scenario/clip_check/montage)، produces = الشغلة بتطلّع قطع بنك من هالمصدر (real/ai/own). roles: scope = صلاحية الدور، key = اسم وصلاحيات المفتاح اللي بينعمل من الإعدادات (صلاحية جديدة لازم تنضاف لقائمة tokens.mjs). driveHosts = أماكن رابط الملف المسموحة. reasons = نصوص إشعار أحمد.",
+  "_": "لوحة الشغل: بيانات مش كود. types: role = مين بيشتغلها، fallbackRole = مين بياخدها لو فشلت أو علقت، driveRequired = لازم رابط درايف عند الإنهاء، gate = ما بتنتهي إلا بعد فحص ناجح (scenario/clip_check/montage)، produces = الشغلة بتطلّع قطع بنك من هالمصدر (real/ai/own). extraKeys: مفاتيح مش أدوار شغل (ميوز: روابط بس، links:write)، بتظهر بشاشة المفاتيح وتتجرّب مثلها. roles: scope = صلاحية الدور، key = اسم وصلاحيات المفتاح اللي بينعمل من الإعدادات (صلاحية جديدة لازم تنضاف لقائمة tokens.mjs). driveHosts = أماكن رابط الملف المسموحة. reasons = نصوص إشعار أحمد.",
   "types": {
     "download": { "label": "تنزيل", "role": "hermes", "fallbackRole": "claude", "driveRequired": true },
     "cut": { "label": "قص قطع", "role": "hermes", "fallbackRole": "claude", "driveRequired": true, "produces": "real" },
@@ -17,11 +17,15 @@
     "hermes": { "label": "هيرمز", "scope": "jobs:hermes", "key": { "name": "hermes", "scopes": ["jobs:hermes"] } },
     "claude": { "label": "Claude", "scope": "jobs:claude", "key": { "name": "claude-board", "scopes": ["jobs:put", "jobs:claude"] } }
   },
+  "extraKeys": {
+    "muse": { "label": "ميوز (روابط بس)", "key": { "name": "muse", "scopes": ["links:write"] } }
+  },
   "driveHosts": ["drive.google.com", "docs.google.com"],
   "reasons": {
     "head": "شغلات بدّها إيد:",
     "headWaiting": "شغلات منتظرة وما حدا أخدها (المنفّذ واقف؟):",
     "stuck": "علقت (بلا نبضة)",
-    "waiting": "منتظرة من زمان"
+    "waiting": "منتظرة من زمان",
+    "feedAlarm": "المشهد: منتجات ناقصة وما إلها ولا شغلة على اللوحة من {minutes} دقيقة:"
   }
 }
