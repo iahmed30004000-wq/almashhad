@@ -16,7 +16,7 @@ const ALARM_LISTED = 5; // تقني: أقصى منتجات بسطر الإنذا
 const OPEN = "('queued', 'running', 'needs_hand')"; // تقني: حالات الشغلة المفتوحة
 const ID_BYTES = 4; // تقني: بايتات اللاحقة العشوائية بمرجع السيناريو/الموسيقى
 
-export function createFeeder({ pool, settings, jobs, bank, notify = null, now = () => new Date() }) {
+export function createFeeder({ pool, settings, jobs, bank, notify = null, reasons = {}, now = () => new Date() }) {
   let last = null; // نتيجة آخر حلقة (للعرض)
   let lastAt = 0;
   let running = null;
@@ -55,15 +55,18 @@ export function createFeeder({ pool, settings, jobs, bank, notify = null, now = 
         } else out.skipped += 1;
       }
     };
-    const q = async (sql, args = []) => (await pool.query(sql, [since, budget, ...args])).rows;
-    // 1) رابط انقبل (قفله مرق) وما إله شغلة تنزيل
-    await step(
+    const q = async (sql, limit = budget) => (await pool.query(sql, [since, limit])).rows;
+    // 1) رابط انقبل (قفله مرق) وما إله شغلة تنزيل؛ بحدّ التنزيلات المفتوحة (مفتاح ميوز مسرّب ما بيفيض اللوحة)
+    const openDl = (await pool.query(`SELECT count(*)::int AS n FROM job WHERE type = 'download' AND status IN ${OPEN}`)).rows[0].n; // تقني: عدّ مفتوحة
+    const room = Math.max(0, Math.min(budget, (await get('feed.downloadsMax')) - openDl));
+    if (room > 0) await step(
       await q(
         [
           'SELECT l.seq, l.canonical_url AS url, p.code FROM link l LEFT JOIN product p ON p.id = l.found_for_product',
           "WHERE l.created_at >= $1 AND NOT EXISTS (SELECT 1 FROM job j WHERE j.type = 'download' AND j.payload->>'source' = 'L' || l.seq::text)",
           'ORDER BY l.seq LIMIT $2', // تقني: $2 باراميتر (الميزانية)
         ].join(' '),
+        room,
       ),
       (r) => {
         const source = `L${r.seq}`;
@@ -81,7 +84,7 @@ export function createFeeder({ pool, settings, jobs, bank, notify = null, now = 
             'ORDER BY d.finished_at LIMIT $2', // تقني: $2 باراميتر (الميزانية)
           ].join(' '),
         ),
-        (r) => ['cut', r.source, { source: r.source, product: r.code, from_job: r.id, ...(r.drive_url && r.drive_url.length <= MAX_VALUE ? { drive: r.drive_url } : {}) }],
+        (r) => ['cut', r.source, { source: r.source, product: r.code, from_job: r.id, ...(r.drive_url && r.drive_url.length <= MAX_VALUE && !looksPhone(r.drive_url) ? { drive: r.drive_url } : {}) }],
       );
     }
     // 3) القص طلّع قطع ← تصنيف وتسمية لمنتجه (وما في تصنيف مفتوح لنفس المنتج)
@@ -145,7 +148,7 @@ export function createFeeder({ pool, settings, jobs, bank, notify = null, now = 
     const stuck = [];
     const empty = [];
     for (const code of products) {
-      const open = (await pool.query(`SELECT 1 FROM job WHERE status IN ${OPEN} AND (payload->>'product' = $1 OR starts_with(ref, $1 || '-')) LIMIT 1`, [code])).rowCount > 0; // تقني: واحدة تكفي
+      const open = (await pool.query(`SELECT 1 FROM job WHERE status IN ${OPEN} AND (payload->>'product' = $1 OR starts_with(ref, $1 || '-SC-') OR starts_with(ref, $1 || '-MU-')) LIMIT 1`, [code])).rowCount > 0; // تقني: واحدة تكفي
       if (open) continue;
       empty.push(code);
       const st = (await pool.query('INSERT INTO feed_state (product, empty_since) VALUES ($1, $2) ON CONFLICT (product) DO UPDATE SET product = EXCLUDED.product RETURNING empty_since, alarmed_at', [code, t])).rows[0];
@@ -155,9 +158,11 @@ export function createFeeder({ pool, settings, jobs, bank, notify = null, now = 
     await pool.query('DELETE FROM feed_state WHERE NOT (product = ANY($1::text[]))', [empty]);
     if (!stuck.length) return;
     const shown = stuck.slice(0, ALARM_LISTED).join('، ');
+    const minutes = Math.round(wait / MS_PER_MINUTE);
     const more = stuck.length > ALARM_LISTED ? ` +${stuck.length - ALARM_LISTED}` : '';
     try {
-      const r = await notify?.send(`المشهد: منتجات ناقصة وما إلها ولا شغلة على اللوحة من ${Math.round(wait / MS_PER_MINUTE)} دقيقة: ${shown}${more}`);
+      const head = String(reasons.feedAlarm ?? 'feed alarm').replace('{minutes}', String(minutes));
+      const r = await notify?.send(`${head} ${shown}${more}`);
       if (r?.sent) {
         await pool.query('UPDATE feed_state SET alarmed_at = $2 WHERE product = ANY($1::text[])', [stuck, t]);
         out.alarmed = stuck;
@@ -171,8 +176,11 @@ export function createFeeder({ pool, settings, jobs, bank, notify = null, now = 
     const [c, g, a] = await Promise.all([get('feed.chain'), get('feed.gap'), get('feed.alarm')]);
     if (!c && !g && !a) return { off: true };
     const client = await pool.connect();
+    let locked = false;
+    let drop = false;
     try {
-      if (!(await client.query('SELECT pg_try_advisory_lock($1) AS ok', [LOCK_KEY])).rows[0].ok) return { busy: true };
+      locked = (await client.query('SELECT pg_try_advisory_lock($1) AS ok', [LOCK_KEY])).rows[0].ok;
+      if (!locked) return { busy: true };
       const out = { at: now().toISOString(), skipped: 0 };
       let budget = await get('feed.maxPerTick');
       if (c) budget -= await chain(budget, out);
@@ -182,8 +190,8 @@ export function createFeeder({ pool, settings, jobs, bank, notify = null, now = 
       if (a) await alarm(products, out);
       return out;
     } finally {
-      await client.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]).catch(() => {});
-      client.release();
+      if (locked) await client.query('SELECT pg_advisory_unlock($1)', [LOCK_KEY]).catch(() => { drop = true; }); // ما انفتح القفل: بنسكّر الاتصال نفسه (بيفكّه)
+      client.release(drop || undefined);
     }
   }
 

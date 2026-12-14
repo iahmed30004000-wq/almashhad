@@ -69,7 +69,7 @@ describe.skipIf(!DB)('الماكينة بتغذّي حالها', () => {
     bank = createBank({ pool, settings, jobs, types: pieceTypes });
     const mcp = createMcp({ jobs, pieces, bank, version: 'test', roles: types.roles });
     clock = { t: new Date('2026-12-14T10:00:00Z') };
-    feeder = createFeeder({ pool, settings, jobs, bank, notify, now: () => clock.t });
+    feeder = createFeeder({ pool, settings, jobs, bank, notify, reasons: types.reasons, now: () => clock.t });
     server = srvmod.createApp({ auth, pool, settings, tokens, links, vault, jobs, mcp, pieces, bank, feeder });
     await new Promise((r) => server.listen(0, '127.0.0.1', r));
     base = `http://127.0.0.1:${server.address().port}`;
@@ -168,6 +168,18 @@ describe.skipIf(!DB)('الماكينة بتغذّي حالها', () => {
     await set('feed.maxPerTick', 20);
   });
 
+  it('سقف التنزيلات المفتوحة feed.downloadsMax: فوقه ما بتضيف تنزيل (حماية من فيض الروابط)', async () => {
+    await reset();
+    await on('feed.chain');
+    await set('feed.chainBackDays', 1);
+    await set('feed.downloadsMax', 2);
+    for (const id of ['DDDDDDDDDD1', 'DDDDDDDDDD2', 'DDDDDDDDDD3', 'DDDDDDDDDD4']) await links.addLink({ url: `https://youtu.be/${id}`, productCode: 'RDY01' }, 'test');
+    expect((await feeder.run()).download).toBe(2);
+    expect((await feeder.run()).download ?? 0).toBe(0);
+    expect(await count('download')).toBe(2);
+    await set('feed.downloadsMax', 30);
+  });
+
   it('الناقص: سيناريو وموسيقى لمنتج ناقص (الفعّال بس)، بأعداد الإعدادات، بمرجع يبدأ بكود المنتج، وبلا زيادة عن السقف أو قبل المدة', async () => {
     await reset();
     await on('feed.gap');
@@ -247,6 +259,14 @@ describe.skipIf(!DB)('الماكينة بتغذّي حالها', () => {
     expect((await jr('GET', '/api/jobs', undefined, tok)).status).toBe(403);
     const test = (await jr('POST', '/api/jobs/keys/test', { role: 'muse' })).body;
     expect(test).toMatchObject({ ok: true, tools: [], keyActive: true });
+  });
+
+  it('مسارات الجلسة الجديدة ما بتقبل طلب من موقع غريب (CSRF): 400', async () => {
+    const id = '11111111-1111-1111-1111-111111111111';
+    for (const path of ['/api/mcp', '/api/jobs/take', `/api/jobs/${id}/finish`, '/api/feed/run']) {
+      const r = await fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json', cookie, origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' }, body: '{}' });
+      expect(r.status, path).toBe(400);
+    }
   });
 
   it('تكافؤ الجلسة: أحمد بياخد وبيخلّص شغلة بالدور الصريح من REST و MCP، والفاعل بيتسجّل جلسة', async () => {

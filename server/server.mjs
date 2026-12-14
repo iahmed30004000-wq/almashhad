@@ -370,7 +370,7 @@ export async function startFromEnv(env = process.env) {
     });
   }, PULL_CHECK_MS);
   puller.unref();
-  const feeder = createFeeder({ pool, settings, jobs, bank, notify });
+  const feeder = createFeeder({ pool, settings, jobs, bank, notify, reasons: types.reasons });
   const feeding = setInterval(() => {
     feeder.auto().catch((e) => console.error('feed failed', e?.code ?? e?.message));
   }, FEED_CHECK_MS);

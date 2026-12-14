@@ -41,6 +41,7 @@ export const DEFS = [
   { key: 'feed.gap', def: 0, min: 0, max: 1, sessionOnly: true }, // 1 = منتج تحت الهدف بالبنك ← شغلات سيناريو وموسيقى تلقائياً
   { key: 'feed.alarm', def: 0, min: 0, max: 1, sessionOnly: true }, // 1 = إنذار اللوحة الفاضية: منتج ناقص وما في شغلة إله على اللوحة، سطر واحد لأحمد
   { key: 'feed.chainBackDays', def: 1, min: 0, max: 365, sessionOnly: true }, // السلسلة بتمشي على الروابط والشغلات اللي انعملت آخر كم يوم بس (0 = ولا شي)، حتى ما يفيض اللوحة برابط قديم
+  { key: 'feed.downloadsMax', def: 30, min: 1, max: 500, sessionOnly: true }, // أقصى تنزيلات مفتوحة: فوقه الماكينة ما بتضيف تنزيل (حماية اللوحة من فيض الروابط)
   { key: 'feed.tickMinutes', def: 5, min: 1, max: 60, sessionOnly: true }, // كل كم دقيقة بتشتغل الماكينة (لو أي مفتاح تشغيل مفتوح)
   { key: 'feed.maxPerTick', def: 20, min: 1, max: 200, sessionOnly: true }, // أقصى شغلات بتنحط بالمرة الوحدة
   { key: 'feed.scenarioPerRun', def: 2, min: 0, max: 50, sessionOnly: true }, // كم شغلة سيناريو لكل منتج ناقص بكل دفعة

@@ -305,6 +305,7 @@ abstract final class S {
   static const String serverLabelsFeedGap = 'الماكينة: (1 = شغّال، 0 = مطفي) منتج تحت الهدف بالبنك ← شغلات سيناريو وموسيقى';
   static const String serverLabelsFeedAlarm = 'الماكينة: إنذار اللوحة الفاضية (1 = شغّال، 0 = مطفي): سطر واحد لأحمد';
   static const String serverLabelsFeedChainBackDays = 'الماكينة: السلسلة بتمشي على اللي انعمل آخر كم يوم بس (روابط وشغلات)';
+  static const String serverLabelsFeedDownloadsMax = 'الماكينة: أقصى تنزيلات مفتوحة بنفس الوقت';
   static const String serverLabelsFeedTickMinutes = 'الماكينة: كل كم دقيقة بتشتغل';
   static const String serverLabelsFeedMaxPerTick = 'الماكينة: أقصى شغلات بتنحط بالمرة الوحدة';
   static const String serverLabelsFeedScenarioPerRun = 'الماكينة: كم سيناريو لكل منتج ناقص بكل دفعة';
